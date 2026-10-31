@@ -64,7 +64,7 @@ export default function Home() {
             </a>
             <a
               className="text-link text-link-muted"
-              href="/assets/Peters-Elijah-CV.pdf"
+              href="/assets/Peters-Elijah-CV-public.pdf"
               download
             >
               Download CV <span aria-hidden="true">↓</span>
@@ -276,9 +276,6 @@ export default function Home() {
           <a href="mailto:peterselijah11@gmail.com">
             peterselijah11@gmail.com <span aria-hidden="true">↗</span>
           </a>
-          <a href="tel:+2349021985375">
-            +234 902 198 5375 <span aria-hidden="true">↗</span>
-          </a>
           <a
             href="https://github.com/Elijahpeters"
             target="_blank"
@@ -295,7 +292,7 @@ export default function Home() {
           >
             LinkedIn <span aria-hidden="true">↗</span>
           </a>
-          <a href="/assets/Peters-Elijah-CV.pdf" download>
+          <a href="/assets/Peters-Elijah-CV-public.pdf" download>
             Download CV <span aria-hidden="true">↓</span>
           </a>
         </div>

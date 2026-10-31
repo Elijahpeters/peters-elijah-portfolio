@@ -32,7 +32,7 @@ test('website README renders the actual project explanations and matching overvi
 });
 
 test('README links resolve public evidence locally and source code to GitHub', () => {
-  assert.equal(readmeLink('public/assets/Peters-Elijah-CV.pdf'), '/assets/Peters-Elijah-CV.pdf');
+  assert.equal(readmeLink('public/assets/Peters-Elijah-CV-public.pdf'), '/assets/Peters-Elijah-CV-public.pdf');
   assert.equal(readmeLink('app/skyeta'), 'https://github.com/Elijahpeters/peters-elijah-portfolio/blob/main/app/skyeta');
   assert.equal(readmeLink('#skyeta'), '#skyeta');
   assert.equal(readmeLink('/projects/aurapass'), '/projects/aurapass');

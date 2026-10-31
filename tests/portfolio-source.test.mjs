@@ -69,7 +69,7 @@ test("portfolio source exposes the complete recruiter path", async () => {
   assert.ok(page.includes("<ExperienceSection />"));
   assert.match(experienceSection, /<section className="section experience" id="experience">/);
   assert.match(page, /<section className="contact" id="contact">/);
-  assert.match(page, /href="tel:\+2349021985375"/);
+  assert.doesNotMatch(page, /href="tel:/);
   assert.match(page, /href="https:\/\/github\.com\/Elijahpeters"/);
   assert.match(
     page,
@@ -86,7 +86,7 @@ test("portfolio source exposes the complete recruiter path", async () => {
   assert.doesNotMatch(page, /AuraPass_V2|AuraPass V2/);
   assert.match(page, /View SkyETA source/);
   assert.match(page, /href="https:\/\/www\.linkedin\.com\/in\/elijahpeters01"/);
-  assert.match(page, /href="\/assets\/Peters-Elijah-CV\.pdf"/);
+  assert.match(page, /href="\/assets\/Peters-Elijah-CV-public\.pdf"/);
   assert.doesNotMatch(page, /DeferredSkyetaDemo/);
   assert.match(skyetaCaseStudy, /skyeta-portfolio-preview/);
   assert.match(deferredDemo, /lazy\(\(\) => import\("\.\/SkyetaDemo"\)\)/);
@@ -197,7 +197,7 @@ test("portfolio source exposes the complete recruiter path", async () => {
   assert.doesNotMatch(page, /Google Sites|Remote Electronics Expert/);
 
   await Promise.all([
-    access(new URL("public/assets/Peters-Elijah-CV.pdf", root)),
+    access(new URL("public/assets/Peters-Elijah-CV-public.pdf", root)),
     access(new URL("public/assets/portrait-web.jpg", root)),
     access(new URL("public/assets/portrait-web-mobile.webp", root)),
     access(new URL("public/assets/portrait-secondary-web.jpg", root)),

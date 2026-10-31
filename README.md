@@ -3,7 +3,7 @@
 **Live site:** [peterselijah.name.ng](https://peterselijah.name.ng) ·
 **SkyETA:** [peterselijah.name.ng/skyeta](https://peterselijah.name.ng/skyeta) ·
 [LinkedIn](https://www.linkedin.com/in/elijahpeters01) ·
-[CV](public/assets/Peters-Elijah-CV.pdf)
+[CV](public/assets/Peters-Elijah-CV-public.pdf)
 
 Peters Elijah Temidayo, professionally known as Elijah Peters.
 
