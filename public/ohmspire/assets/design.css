@@ -18,7 +18,7 @@ button,summary{font:inherit;color:inherit;cursor:pointer}
 @media (min-width:900px){.wave-layout{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(240px,1fr);gap:14px;align-items:stretch}.wave-layout .metrics{grid-template-columns:1fr 1fr;margin:0;align-content:start}.wave-layout .metrics>div{min-height:102px}}
 .btn.outline{display:inline-flex;color:var(--accent);background-color:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
 
-/* A03 visual refinement: same palette and tokens, tighter product layouts. */
+
 .desktop-links{display:flex;align-items:center;gap:8px}
 .mobile-links,.phone-cases,.mobile-legend,.enlarge,.sv-id{display:none}
 .pilot-note{display:flex;align-items:center;gap:8px}
@@ -41,7 +41,7 @@ button,summary{font:inherit;color:inherit;cursor:pointer}
 .work-nav{display:flex;align-items:center;gap:7px;padding:7px 12px;border-bottom:1px solid var(--border)}
 .work-nav a{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:6px 10px;border-radius:7px;color:var(--accent);font-size:13px;font-weight:720;text-decoration:none}
 .work-nav a:hover,.work-nav a:focus-visible{background:var(--pitch)}
-.work-nav svg,.enlarge svg{width:16px;height:16px;flex:none}
+.work-nav svg,.enlarge summary svg{width:16px;height:16px;flex:none}
 .workgrid{grid-template-columns:minmax(0,2.55fr) minmax(230px,1fr)}
 .canvas-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
 .canvas-label b{display:block;font-size:17px;letter-spacing:-.025em;line-height:1.25}
@@ -104,15 +104,17 @@ button,summary{font:inherit;color:inherit;cursor:pointer}
  .enlarge{display:block;border:1px solid var(--border);border-radius:7px;padding:0 7px;background:var(--surface)}
  .enlarge summary{min-height:44px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--accent);list-style:none}.enlarge summary::-webkit-details-marker{display:none}
  .zoom-stage{max-width:100%;overflow:auto;background:var(--paper);border:1px solid var(--border);border-radius:5px}
- .zoom-stage svg{width:625px;max-width:none}.zoom-stage .svg-label{font-size:17px}
+ .zoom-stage .diagram{width:802px;max-width:none;height:auto}.zoom-stage .svg-label{font-size:17px}
  .hero-meta{font-size:9px}
 }
 @media(max-width:350px){.top nav .mobile-links a,.mobile-gone{gap:6px;font-size:13px}.nav-later{font-size:9px}.work-nav a{font-size:11px;padding-inline:3px;gap:4px}.work-nav svg{width:12px;height:12px}}
 
-/* Owner reference: one continuous inset mobile panel with an icon-led row list. */
-.tools .moon{display:none}
+
+.tools summary>[data-theme-icon]{display:none}
+:root:not([data-theme]) .tools summary>[data-theme-icon=system],
+:root[data-theme=light] .tools summary>[data-theme-icon=light],
+:root[data-theme=dark] .tools summary>[data-theme-icon=dark]{display:block}
 @media(max-width:740px){
- .tools .moon{display:block}.tools summary>svg:not(.moon){display:none}
  .top{min-height:62px}
  .topbar:has(#primary[data-open]){position:absolute;left:18px;right:18px;top:10px;width:auto;min-height:76px;padding:0 15px;background:var(--surface);border:1px solid var(--border);border-bottom:0;border-radius:16px 16px 0 0;box-shadow:0 -10px 28px #080f2010}
  .topbar:has(#primary[data-open]) .brand{font-size:22px}.topbar:has(#primary[data-open]) .brand svg{width:38px;height:38px;color:var(--hot)}
@@ -141,7 +143,7 @@ button,summary{font:inherit;color:inherit;cursor:pointer}
  .topbar:has(#primary[data-open]){z-index:1}
 }
 
-/* Homepage hero typography only (private review). */
+
 .hero .hero-copy h1{
   font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   font-size:clamp(52.8px,6.16vw,95.92px);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const preview = join(root, 'public', 'ohmspire');
-const specs = join(root, 'docs', 'a03-four-page');
+const specs = join(root, 'tests', 'fixtures');
 const routes = ['', 'circuit-studio/', 'engineering-validation/', 'about/'];
 const documents = routes.map(route => route + 'index.html');
 const read = file => readFileSync(join(preview, file), 'utf8');
@@ -23,19 +23,22 @@ function manifest(name) {
   return new Map(entries);
 }
 
-test('A03 candidate manifest exactly covers all published Ohmspire bytes', () => {
-  const expected = manifest('APPROVED_ASSETS.sha256');
+test('Preview manifest exactly covers all published Ohmspire bytes', () => {
+  const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 18);
+  assert.equal(expected.size, 9);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
-test('legacy engineering screenshots and asset URLs are preserved byte for byte', () => {
-  const previous = manifest('PRODUCTION_BASELINE.sha256');
-  assert.equal(previous.size, 12);
-  for (const [path, hash] of previous) if (path !== 'index.html') assert.equal(digest(path), hash, path);
-  assert.equal(digest('assets/studio-evidence.webp'), previous.get('assets/studio-desktop.webp'));
+test('only cleared archived waveform captures remain, unchanged', () => {
+  const reviewed = {
+    'assets/reference-waveforms.webp': '3fb1988e3f5194569512aff17c35e2889cf082ab56555f3c712bfae35b95b388',
+    'assets/reference-waveforms-dark.webp': 'f14d84488b9286ffaa0c275497c58f463dd0558f705364feed9f061fb98743c3',
+    'assets/mark.svg': '68a5322c4471f7e8c2af6b7009432024602c4ec1f270cae15851572be6165789',
+  };
+  for (const [path, hash] of Object.entries(reviewed)) assert.equal(digest(path), hash, path);
+  assert.doesNotMatch(read('engineering-validation/index.html'), /studio-evidence|studio-desktop/);
 });
 test('all four documents use only sibling Ohmspire routes and local assets', () => {
   for (const path of documents) {
@@ -84,7 +87,7 @@ test('approved headline, supported preview features and historical waveform are 
   assert.match(studio, /READ-ONLY PREVIEW/);
   const points = studio.match(/<polyline class="curve" points="([^"]+)"/)?.[1];
   assert.equal(points.trim().split(/\s+/).length, 505);
-  assert.match(studio, /Power path only/);
+  assert.match(studio, /Matches the archived PV-001 ngspice topology/);
   assert.match(read('engineering-validation/index.html'), /NOT RUN/);
   assert.equal((read('engineering-validation/index.html').match(/class="case-card"/g) ?? []).length, 6);
   for (const path of documents) for (const value of ['system','light','dark']) assert.ok(read(path).includes('value="' + value + '"'));
