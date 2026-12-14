@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 
 const workerConfig = {
   main: "./worker/index.ts",
+  workers_dev: false,
+  preview_urls: false,
   compatibility_flags: ["nodejs_compat"],
   assets: { binding: "ASSETS" },
   images: { binding: "IMAGES" },
