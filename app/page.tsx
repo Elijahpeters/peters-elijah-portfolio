@@ -132,7 +132,7 @@ export default function Home() {
         <header className="section-heading">
           <p className="section-label">02 / Featured Engineering Projects</p>
           <h2>Selected engineering work.</h2>
-          <p className="section-intro">The problem, the implementation and the evidence. Full technical details are in each case study.</p>
+          <p className="section-intro">The problem, the implementation and the evidence. Full technical details are in each case study. <a href="/ohmspire/" aria-label="Open the Ohmspire AI development preview">Ohmspire AI development preview →</a></p>
         </header>
         <div className={styles.projectGrid}>
           <article className={styles.projectCard} id="aurapass">

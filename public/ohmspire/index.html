@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ohmspire AI is an electronics engineering workbench in development. See the Circuit Studio and its verified ngspice research.">
+  <title>Ohmspire AI · Engineering project preview</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/mark.svg">
+  <script src="./assets/theme.js"></script>
+  <link rel="stylesheet" href="./assets/preview.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="shell top" id="top">
+  <a class="wordmark" href="#top" aria-label="Ohmspire AI, top of page"><img src="./assets/mark.svg" width="32" height="32" alt=""> Ohmspire<span> AI</span></a>
+  <label class="theme-picker" hidden>Theme
+    <select id="preview-theme">
+      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+    </select>
+  </label>
+  <nav aria-label="On this page">
+    <a href="#studio">Studio</a><a href="#evidence">Evidence</a><a href="#feedback">Feedback</a>
+  </nav>
+</header>
+<main class="shell" id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Project preview <span aria-hidden="true">/</span> In development</p>
+      <h1 id="hero-title">Imagine.<br>Design.<br><em>Simulate.</em></h1>
+      <p class="lead">We’re building Ohmspire AI for final-year Electrical and Electronics Engineering students who want to understand how their circuits behave. The initial pilot and beta will both be free.</p>
+      <div class="actions"><a class="button" href="#studio">See Circuit Studio</a><a class="text-link" href="#evidence">Read the engineering evidence <span aria-hidden="true">↘︎</span></a></div>
+      <p class="availability">Ohmspire already has a working ngspice simulation foundation. We're currently integrating it into a streamlined, user-facing circuit design experience. Interactive simulations aren't available in this preview yet.</p>
+    </div>
+    <figure class="hero-capture">
+      <div class="frame-bar"><span>01 / CIRCUIT STUDIO</span><span>CALCULATED · NOT RUN</span></div>
+      <a href="./assets/studio-schematic.webp" aria-label="Open the full-resolution buck schematic">
+        <picture><source media="(max-width: 600px)" srcset="./assets/studio-mobile-schematic.webp" width="740" height="650"><img src="./assets/studio-desktop.webp" width="2880" height="1800" alt="Running Circuit Studio with the calculated 12-to-5-volt buck proposal and selected inductor. At phone width, the image shows only part of the circuit, including the switching node and inductor."></picture>
+      </a>
+      <figcaption>Actual workbench. The desktop view shows the full circuit. On narrow screens, the close-up shows only part of the circuit; some components and labels are outside the frame. The proposal is <strong>calculated, not simulated</strong>. Open the image to see the full schematic.</figcaption>
+    </figure>
+  </section>
+
+  <section class="section" id="studio" aria-labelledby="studio-title">
+    <header class="section-head"><p class="eyebrow">01 / Circuit Studio</p><h2 id="studio-title">From a requirement to a circuit you can inspect.</h2><p>Start with a supported buck-converter request. Edit the inputs, see the calculated values, then inspect how the schematic is connected.</p></header>
+    <div class="walkthrough">
+      <figure class="phone-capture"><div class="frame-bar"><span>EDITABLE REQUIREMENTS</span><span>390 PX</span></div><a href="./assets/studio-mobile.webp" aria-label="Open full-resolution editable requirements"><img src="./assets/studio-mobile.webp" width="780" height="1390" loading="lazy" alt="Dark Circuit Studio close-up with editable 12 V, 5 V, 2 A, 100 kHz and 50 mV fields and calculation-only status."></a><figcaption>Actual workbench at an emulated phone width. This is a new design, not a simulation run.</figcaption></figure>
+      <ol class="steps">
+        <li><span class="step-index" aria-hidden="true">01</span><div><h3>Enter the requirements</h3><p>A rules-based interpreter reads supported voltage, current, switching frequency and ripple inputs. You can inspect and edit the parsed values.</p></div></li>
+        <li><span class="step-index" aria-hidden="true">02</span><div><h3>Inspect the design</h3><p>Calculations and assumptions are shown next to the schematic. Select a component in the workbench to see its value, model and connections.</p></div></li>
+        <li><span class="step-index" aria-hidden="true">03</span><div><h3>Keep the evidence separate</h3><p>New proposals are marked <strong>Not Run</strong>. Measured waveforms belong to the separately identified historical CS-001 reference.</p></div></li>
+      </ol>
+    </div>
+    <figure class="detail-capture">
+      <div class="frame-bar"><span>INDUCTOR L1</span><span>56 µH</span></div>
+      <a href="./assets/studio-inspector.webp" aria-label="Open full-resolution inductor inspector"><img src="./assets/studio-inspector.webp" width="566" height="906" loading="lazy" alt="Selected L1 inductor inspector: 56 microhenries, switching and output nets, and 45 milliohms winding resistance."></a>
+      <figcaption>Close-up of the L1 inspector, not the full circuit. It shows the inductor’s value, winding resistance and connected nets.</figcaption>
+    </figure>
+  </section>
+
+  <section class="section evidence" id="evidence" aria-labelledby="evidence-title">
+    <header class="section-head"><p class="eyebrow">02 / Engineering evidence</p><h2 id="evidence-title">A steady trace can hide a rough startup.</h2><p>The historical CS-001 12 V to 5 V buck reference looked steady after settling. Its startup waveform told a different story.</p></header>
+    <div class="metrics" role="group" aria-label="Historical CS-001 simulator results">
+      <div><strong>18.17 mV</strong><span>Steady-state ripple, peak-to-peak</span></div>
+      <div><strong>44.09%</strong><span>Output overshoot at startup</span></div>
+      <div><strong>5.03 V</strong><span>Mean steady-state output</span></div>
+    </div>
+    <div class="wave-details">
+      <figure class="wave-capture">
+        <div class="frame-bar"><span>CS-001 / HISTORICAL</span><span>OUTPUT VOLTAGE</span></div>
+        <a href="./assets/reference-waveforms.webp" aria-label="Open the full-resolution historical output voltage plot"><img src="./assets/reference-waveforms.webp" width="740" height="522" loading="lazy" alt="Historical CS-001 output voltage plot from 0 to 6 milliseconds, with startup overshoot followed by settling."></a>
+        <figcaption>Archived ngspice trace in the actual workbench at emulated phone width. Axis text was enlarged when capturing it, without changing the trace or values. Simplified simulation, not hardware qualification.</figcaption>
+      </figure>
+      <figure class="wave-capture">
+        <div class="frame-bar"><span>CS-001 / HISTORICAL</span><span>DARK MODE</span></div>
+        <a href="./assets/reference-waveforms-dark.webp" aria-label="Open the dark full-resolution historical output voltage plot"><img src="./assets/reference-waveforms-dark.webp" width="740" height="522" loading="lazy" alt="Dark workbench close-up of the same historical output voltage trace, not a new simulation."></a>
+        <figcaption>Same historical trace in dark mode. <a class="inline-link" href="./assets/reference-overview.webp">Open all four historical plots at full resolution</a>.</figcaption>
+      </figure>
+    </div>
+    <div class="research">
+      <article><p class="eyebrow">Private experiment / M3.3</p><h3>Six corrected buck models</h3><p>PWM timing and a bounded startup ramp improved the six nominal cases. All six ramped variants met their original electrical checks in simulation.</p></article>
+      <article><p class="eyebrow">Private experiment / A02</p><h3>24 of 24 browser cases matched native</h3><p>Real ngspice 47 ran in a browser Worker. Chromium and Linux WebKit each matched native results on the same 24 buck decks. Physical Android, iOS and Firefox are not yet qualified.</p></article>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="progress-title">
+    <header class="section-head"><p class="eyebrow">03 / Project status</p><h2 id="progress-title">What exists today, and what comes next.</h2></header>
+    <dl class="status-list">
+      <div><dt>Implemented</dt><dd>Rules-based buck request parsing, editable inputs, deterministic calculations, an inspectable schematic and historical reference plots.</dd></div>
+      <div><dt>Experimentally demonstrated</dt><dd>Corrected PWM and startup, plus native-to-browser simulator agreement on the frozen buck suite.</dd></div>
+      <div><dt>In development</dt><dd>A bounded path from a supported design to a user-run browser simulation, with show-your-work measurements and clear resource limits.</dd></div>
+      <div><dt>Planned</dt><dd>Constrained design optimization, a trained engineering predictor, PCB Studio, Visual AI and a public beta.</dd></div>
+    </dl>
+  </section>
+
+  <section class="section feedback" id="feedback" aria-labelledby="feedback-title">
+    <div><p class="eyebrow">04 / Early feedback</p><h2 id="feedback-title">Where does circuit design slow you down?</h2><p>We’d like to learn what takes the most time: turning requirements into a circuit, choosing values, or understanding the waveforms.</p></div>
+    <div class="feedback-note"><strong>Feedback is not open yet.</strong><p>This preview doesn’t collect responses. Any future feedback will be voluntary. Contact details would be optional and used for a reply only with your permission.</p></div>
+  </section>
+</main>
+<footer class="shell foot"><p>Ohmspire AI <span aria-hidden="true">/</span> Project preview</p><a href="#top">Back to top</a></footer>
+</body>
+</html>
