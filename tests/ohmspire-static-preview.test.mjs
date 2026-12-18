@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 9);
+  assert.equal(expected.size, 11);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -68,12 +68,14 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
     assert.equal(scripts.length, 1);
-    assert.match(scripts[0][1], /src="(?:\.\/|\.\.\/)assets\/ui\.js"/);
+    // The redesigned home page carries its own script; the other three pages keep ui.js.
+    assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/landing\.js"/ : /src="(?:\.\/|\.\.\/)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
     assert.equal((html.match(/data-upcoming>/g) ?? []).length, 2);
     assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b|\bFeedback\b/i);
   }
   assert.doesNotMatch(read('assets/ui.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
+  assert.doesNotMatch(read('assets/landing.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
 });
 test('approved headline, supported preview features and historical waveform are retained', () => {
   const home = read('index.html');
@@ -87,7 +89,7 @@ test('approved headline, supported preview features and historical waveform are 
   assert.match(studio, /READ-ONLY PREVIEW/);
   const points = studio.match(/<polyline class="curve" points="([^"]+)"/)?.[1];
   assert.equal(points.trim().split(/\s+/).length, 505);
-  assert.match(studio, /Matches the archived PV-001 ngspice topology/);
+  assert.match(studio, /Matches the archived Design 1 ngspice topology/);
   assert.match(read('engineering-validation/index.html'), /NOT RUN/);
   assert.equal((read('engineering-validation/index.html').match(/class="case-card"/g) ?? []).length, 6);
   for (const path of documents) for (const value of ['system','light','dark']) assert.ok(read(path).includes('value="' + value + '"'));
