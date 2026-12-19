@@ -135,3 +135,13 @@ run remains visible/exportable and gives the first actionable simulation blocker
 (e.g. missing component model, unsupported value, source configuration, or browser
 limit). Invalid geometry still cannot display or simulate. Running has a separate
 status; a completed solver run is not an engineering verdict.
+
+### Try the blocker without a project file
+Choose **Try an example: Series RL**, select **Edit values**, and change **VRAIL**
+from `6 V` to `31 V`. Then approve. The genuine schematic still passes; the
+simulation is blocked because that source is outside the supported DC model
+range. Repeat with `7 V` to enable and run the checked graph. Numeric values and
+units on the built-in proposals can be edited before approval; fixed component
+identities, connectivity and layout cannot. Both the schematic and solver use the
+exact approved values. Invalid value syntax prevents approval. Raw project
+submission retains its own existing admission path.

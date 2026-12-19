@@ -56,12 +56,30 @@ if(box&&go&&out&&app){
  function withdraw(){
   if(!waiting)return;
   waiting.button.disabled=true;
+  waiting.lock();
   waiting.status.textContent='Proposal withdrawn. Send your new request to continue.';
   waiting=null;
   explain('Generate a circuit first');
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground'};
+ const units={vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H'};
+ const sampleValue={vdc:'31 V',resistor:'39 Ω',capacitor:'10 µF',inductor:'470 µH',vac:'9 V RMS',pulse:'0 to 5 V'};
+ const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
+ function editValue(part,text){
+  const value=text.trim().replace(/ +/g,' ').replace(/ u(?=[VFHΩ]$)/,' µ');
+  if(value===part.value)return value;
+  if(value.length>24)return null;
+  if(Object.hasOwn(units,part.type)){
+   const m=value.match(new RegExp(String.raw`^(\d+(?:\.\d+)?) ([kmµn]?)`+units[part.type]+'$'));
+   if(!m)return null;
+   const magnitude=Number(m[1])*scale[m[2]];
+   return (magnitude===0&&part.type==='vdc'||magnitude>=1e-12&&magnitude<=1e9)?value:null;
+  }
+  if(part.type==='vac')return /^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
+  if(part.type==='pulse')return /^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/.test(value)?value:null;
+  return null;
+ }
  function resetProposal(){
   withdraw();
   if(!approvedStatus)return;
@@ -85,10 +103,11 @@ if(box&&go&&out&&app){
   }
   const match=matchAsk(text);
   const key=match.kind==='example'?match.example:null;
-  const graph=key==='series-rl'?globalThis.studioSeriesRL?.graph:globalThis.reviewCircuits?.[key]?.project.design_inputs;
-  if(!graph)return null;
-  return {example:key,name:key==='series-rl'?'Series RL circuit':askNames[key],parts:graph.components.map(({ref,type,value})=>({
-   ref,kind:partName[type],value
+  const row=globalThis.reviewCircuits?.[key]?.project;
+  const source=key==='series-rl'?globalThis.studioSeriesRL:row&&{graph:row.design_inputs,layout:row.layout};
+  if(!source?.graph)return null;
+  return {example:key,source,name:key==='series-rl'?'Series RL circuit':askNames[key],parts:source.graph.components.map(({ref,type,value})=>({
+   ref,type,kind:partName[type],value
   }))};
  }
  function send({keepInput=false}={}){
@@ -105,9 +124,20 @@ if(box&&go&&out&&app){
    'Ohmspire: I couldn’t match that request. Today I can match a '+supported+'.';
   if(proposal){
    const list=document.createElement('ul');list.className='studio-ask-out';
+   const fields=[];
    for(const part of proposal.parts){
     const item=document.createElement('li');
-    item.textContent=part.ref+(part.kind?' ('+part.kind+')':'')+': '+part.value;
+    const caption=part.ref+(part.kind?' ('+part.kind+')':'')+': ';
+    const preview=document.createElement('span');
+    preview.textContent=caption+part.value;item.append(preview);
+    if(proposal.source&&Object.hasOwn(sampleValue,part.type)){
+     const label=document.createElement('label'),input=document.createElement('input');
+     label.hidden=true;label.textContent=caption;
+     input.type='text';input.value=part.value;input.size=12;input.maxLength=24;
+     input.spellcheck=false;input.autocomplete='off';
+     label.append(input);item.append(label);
+     fields.push({part,preview,label,input});
+    }
     list.append(item);
    }
    const card=document.createElement('section'),controls=document.createElement('p'),status=document.createElement('p');
@@ -119,21 +149,61 @@ if(box&&go&&out&&app){
    button.type='button';
    button.className='button primary studio-approve';
    button.textContent='Approve and generate';
+   const edit=document.createElement('button');
+   edit.type='button';edit.className='button';edit.textContent='Edit values';
+   const hint='Edit the values and keep their units. The circuit only draws after you approve.';
+   if(fields.length)controls.append(edit,' ');
    controls.append(button);
    card.append(message,list,controls,status);
    reply.append(card);
-   const pending={button,status};
+   let editing=false;
+   function snapshot(paint){
+    const changes=new Map();
+    let problem;
+    for(const {part,input} of fields){
+     const value=editValue(part,input.value);
+     if(value===null)problem??='Enter a valid value and unit for '+part.ref+' (for example, '+sampleValue[part.type]+').';
+     else if(value!==part.value)changes.set(part.ref,value);
+     if(paint)input.setAttribute('aria-invalid',String(value===null));
+    }
+    if(paint){button.disabled=!!problem;status.textContent=problem??hint;}
+    return problem?null:changes;
+   }
+   const pending={button,status,lock:()=>{
+    edit.disabled=true;
+    for(const {input} of fields)input.readOnly=true;
+   }};
+   edit.addEventListener('click',event=>{
+    if(!event.isTrusted||waiting!==pending||editing)return;
+    editing=true;edit.disabled=true;
+    for(const {preview,label,input} of fields){
+     preview.hidden=true;label.hidden=false;
+     input.addEventListener('input',()=>{if(waiting===pending)snapshot(true);});
+    }
+    snapshot(true);fields[0].input.focus();
+   });
    waiting=pending;
    explain('Approve the circuit first');
    button.addEventListener('click',event=>{
     if(!event.isTrusted||waiting!==pending||button.disabled)return;
+    const changes=editing?snapshot(true):new Map();
+    if(!changes)return;
+    let structured=proposal.structured;
+    if(changes.size){
+     // Only replace allowed values in the approved example's graph. Do not
+     // normalize user-supplied JSON or touch topology, pin roles or layout.
+     const {graph,layout}=proposal.source;
+     structured=JSON.stringify({graph:{...graph,components:graph.components.map(part=>
+      changes.has(part.ref)?{...part,value:changes.get(part.ref)}:part)},layout});
+    }
+    pending.lock();
     waiting=null;
     button.disabled=true;
     approvedStatus=status;
     // Direct handoff from this trusted, current approval only. A synthetic
     // event, query parameter or example chip cannot start the compiler.
     generation??=globalThis.createStudioGeneration?.(app);
-    if(generation)void generation.generate({example:proposal.example,structured:proposal.structured,status,button});
+    if(generation)void generation.generate({example:proposal.example,structured,status,button});
     else status.textContent='I couldn’t draw that circuit. The schematic tools didn’t load. Reload to try again.';
    });
   }else reply.append(message);

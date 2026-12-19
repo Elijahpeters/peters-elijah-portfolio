@@ -362,6 +362,49 @@ with local_site() as url, sync_playwright() as pw:
         expect(simulate).to_be_disabled()
         print(f"{theme} unsupported graph remained schematic-only; invalid graph never displayed", flush=True)
 
+        # No structured input: a visitor can test both sides of the gate
+        # by changing the supply on the same proposal before approving.
+        for volts in ("31 V", "7 V"):
+            page.get_by_role("button", name="Try an example: Series RL", exact=True).click()
+            assert_empty(page, "Approve the circuit first")
+            proposal.get_by_role("button", name="Edit values").click()
+            rail = proposal.get_by_role("textbox", name="VRAIL (DC supply):")
+            expect(rail).to_have_value("6 V")
+            approve_edit = proposal.get_by_role("button", name="Approve and generate")
+            rail.fill("31 A")
+            expect(approve_edit).to_be_disabled()
+            expect(proposal.get_by_role("status")).to_contain_text("valid value and unit for VRAIL")
+            expect(rail).to_have_attribute("aria-invalid", "true")
+            rail.fill(volts)
+            expect(approve_edit).to_be_enabled()
+            assert_empty(page, "Approve the circuit first")
+            approve_edit.click()
+            expect(rail).to_have_attribute("readonly", "")
+            expect(page.locator("#schematic .drawing svg")).to_have_count(1)
+            expect(page.locator("#schematic .drawing svg")).to_contain_text(volts)
+            if volts == "31 V":
+                expect(simulate).to_be_disabled()
+                expect(page.locator("#series-unavailable")).to_have_text(
+                    "Simulation blocked: VRAIL is outside the supported value range (0.001–30 V).")
+                expect(page.locator("#series-unavailable")).to_be_visible()
+                expect(page.locator("#simcard")).to_be_hidden()
+            else:
+                expect(simulate).to_be_enabled()
+                expect(page.locator("#series-unavailable")).to_have_text("Ready to simulate")
+                simulate.click()
+                expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
+                expect(page.locator("#sim-i")).to_have_text("7.000")
+            screenshot(page, f"edited-series-rl-{volts.split()[0]}-{theme}")
+            page.get_by_text("Export", exact=True).click()
+            with page.expect_download() as dl:
+                page.get_by_role("button", name="Circuit project .json", exact=True).click()
+            edited = json.loads(dl.value.path().read_text())
+            rail_graph = next(c for c in edited["design_inputs"]["components"] if c["ref"] == "VRAIL")
+            assert rail_graph == {"ref": "VRAIL", "type": "vdc", "value": volts, "pins": {"P": "SUPPLY", "N": "0"}}
+            assert edited["simulation_status"] == ("not_supported" if volts == "31 V" else "completed")
+            assert ("simulation_provenance" in edited) == (volts == "7 V")
+            print(f"{theme} edited Series RL {volts} via proposal: {edited['simulation_status']}", flush=True)
+
         def delayed_worker(route):
             response = route.fetch()
             source = response.text().replace(
