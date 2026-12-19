@@ -1,10 +1,11 @@
-"""Steps 1–3 pass tests against the unmodified static visitor page in Chromium.
+"""Steps 1–4 pass tests against the unmodified static visitor page in Chromium.
 
 From the repository root, with Playwright available:
   CHROMIUM=/path/to/chromium EVIDENCE_DIR=/tmp/step1-evidence python scripts/check-ohmspire-chat.py
 """
 from contextlib import contextmanager
 from functools import partial
+import json
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -215,8 +216,69 @@ with local_site() as url, sync_playwright() as pw:
 
         assert not errors, errors
         assert not workers, workers
-        assert not any(path.endswith(("fixture-review.js", "simulation-ui.js", "ngspice.wasm")) for path in requests)
+        assert not any(path.endswith(("fixture-review.js", "ngspice.wasm")) for path in requests)
         print(f"{theme} six fixture chats, landing handoffs, no solver Worker, no page errors PASS", flush=True)
+        page.unroute("**/compiler-worker.js", broken_worker)
+        page.goto(url + STUDIO)
+        simulate = page.get_by_role("button", name="Simulate", exact=True)
+        expect(simulate).to_be_disabled()
+        page.get_by_role("button", name="Try an example: Series RL", exact=True).click()
+        expect(simulate).to_be_disabled()
+        page.get_by_role("button", name="Approve and generate").click()
+        expect(simulate).to_be_enabled()
+        assert not any(path.endswith("ngspice.wasm") for path in requests)
+        simulate.click()
+        expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
+        expect(page.locator("#sim-i")).to_have_text("153.808")
+        expect(page.locator("#sim-t")).to_have_text("100.0")
+        expect(page.locator("#sim-n")).to_have_text("1011")
+        expect(page.locator("#sim-msg")).to_contain_text("ngspice-47 computed 1011 samples")
+        screenshot(page, f"series-rl-completed-{theme}")
+        page.get_by_text("Export", exact=True).click()
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Circuit project .json", exact=True).click()
+        project = json.loads(dl.value.path().read_text())
+        assert project["simulation_status"] == "completed"
+        provenance = project["simulation_provenance"]
+        assert set(provenance) == {"circuit_revision", "run_id", "deck_sha256", "profile_id",
+                                   "engine_sha256", "engine_version", "sample_count"}
+        assert provenance["circuit_revision"] == page.locator(".studio-app").get_attribute("data-revision")
+        assert provenance["run_id"] == int(page.locator("#series-results").get_attribute("data-run-id"))
+        assert provenance["sample_count"] == 1011
+        assert provenance["deck_sha256"] == "07fbe8f7c7fe2113999eaf1a99d270c91ef32518adc695df245dc57fbcfaec00"
+        print(f"{theme} 4.1 / 4.2 PASS: {provenance}", flush=True)
+        ask.fill("bridge rectifier")
+        expect(page.locator("#simcard")).to_be_hidden()
+        expect(page.locator("#sim-line")).to_have_attribute("points", "")
+        expect(page.locator("#series-results")).to_have_text("")
+        assert_empty(page)
+        ask.press("Enter")
+        page.get_by_role("button", name="Approve and generate").click()
+        expect(page.locator("#series-unavailable")).to_have_text("This circuit can be drawn but not simulated yet")
+        expect(simulate).to_be_disabled()
+        print(f"{theme} 4.4 PASS: new prompt and approval do not retain the old run", flush=True)
+
+        def delayed_worker(route):
+            response = route.fetch()
+            source = response.text().replace(
+                "postMessage({revision:data.revision,",
+                "await new Promise(resolve=>setTimeout(resolve,1800));postMessage({revision:data.revision,",
+            )
+            route.fulfill(response=response, body=source)
+        page.route("**/series-worker.js", delayed_worker)
+        page.goto(url + STUDIO)
+        page.get_by_role("button", name="Try an example: Series RL", exact=True).click()
+        page.get_by_role("button", name="Approve and generate").click()
+        simulate.click()
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        expect(page.locator("#sim-state")).to_have_text("Cancelled")
+        page.wait_for_timeout(2500)  # Beyond the deliberately delayed worker response.
+        expect(page.locator("#sim-line")).to_have_attribute("points", "")
+        expect(page.locator("#series-results")).to_have_text("")
+        expect(simulate).to_be_enabled()
+        expect(page.locator("#schematic .drawing svg")).to_have_count(1)
+        print(f"{theme} 4.3 PASS: Cancel kept the checked drawing and rejected the delayed result", flush=True)
+        assert not errors, errors
         page.close()
 
     page = browser.new_page(viewport={"width": 390, "height": 844})
