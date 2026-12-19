@@ -87,14 +87,21 @@ The required server variables are documented in `.env.example`. Structured
 booking state uses Cloudflare D1; credentials and passenger data must never be
 committed.
 
-## Optional contact-form delivery
+## Contact-form delivery
 
-The recruiter contact form always provides a prepared-email fallback. To send
-directly from the site, configure `RESEND_API_KEY`, `CONTACT_TO_EMAIL`, and
-`CONTACT_FROM_EMAIL` on the server. The sender must use a domain verified with
-Resend; secrets stay server-side and must never be committed. If delivery is
-not configured or cannot be confirmed, the interface does not claim that a
-message was sent.
+The recruiter contact form posts from the browser to FormSubmit's AJAX
+endpoint, using the same private alias as the Ohmspire feedback box, so the
+inbox address never appears in the request code. FormSubmit emails each
+enquiry; nothing is stored on this site. The page CSP allows
+`connect-src https://formsubmit.co` for this. The button stays on "Sending…"
+until FormSubmit answers (up to 60 seconds) and shows "Sent" only after
+FormSubmit confirms success; any real failure shows an error with the
+prepared-email fallback.
+
+The older server route at `/api/contact` (Resend) is no longer called by the
+form. It stays in the code, with its tests, and returns an honest "not
+configured" answer while `RESEND_API_KEY`, `CONTACT_TO_EMAIL` and
+`CONTACT_FROM_EMAIL` are unset.
 
 ## Privacy-friendly analytics
 

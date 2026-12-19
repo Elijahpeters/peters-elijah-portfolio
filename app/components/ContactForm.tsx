@@ -28,19 +28,23 @@ type SubmissionState =
   | { kind: "sending" }
   | { kind: "validation"; message: string }
   | { kind: "success"; message: string }
-  | { kind: "fallback"; message: string }
   | { kind: "error"; message: string };
 
-type ContactResponse = {
-  ok?: boolean;
-  configured?: boolean;
-  accepted?: boolean;
+// FormSubmit emails each enquiry. Nothing is stored on this site.
+// The private alias keeps the inbox address out of the request.
+const FORMSUBMIT_URL =
+  "https://formsubmit.co/ajax/42c4ec36902d87fd758ad1b45c01fd35";
+
+// FormSubmit sends the email before it answers, which can take a while,
+// so the button waits up to a minute for its answer.
+const SEND_WAIT_MS = 60_000;
+
+type FormSubmitResponse = {
+  success?: boolean | string;
   message?: string;
-  error?: {
-    message?: string;
-    fields?: FieldErrors;
-  };
 };
+
+const SUCCESS_MESSAGE = "Thanks, your message was sent. I’ll reply by email.";
 
 const INITIAL_VALUES: FormValues = {
   name: "",
@@ -103,7 +107,8 @@ export default function ContactForm() {
   const [submission, setSubmission] = useState<SubmissionState>({ kind: "idle" });
   const mailtoHref = useMemo(() => preparedEmailHref(values), [values]);
   const isSending = submission.kind === "sending";
-  const showFallback = submission.kind === "fallback" || submission.kind === "error";
+  const isSent = submission.kind === "success";
+  const showFallback = submission.kind === "error";
 
   function updateField(field: keyof FormValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -134,47 +139,82 @@ export default function ContactForm() {
     setErrors({});
     setSubmission({ kind: "sending" });
 
-    try {
-      const response = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
-      const result = (await response.json()) as ContactResponse;
+    // Spam check: people never see or fill the hidden website field.
+    if (values.website.trim()) {
+      setSubmission({ kind: "success", message: SUCCESS_MESSAGE });
+      setValues(INITIAL_VALUES);
+      return;
+    }
 
-      if (response.ok && result.ok && result.accepted) {
-        setSubmission({
-          kind: "success",
-          message: result.message || "Your message was accepted for delivery.",
-        });
+    const reasonLabel =
+      REASONS.find((reason) => reason.value === values.reason)?.label ?? "Other enquiry";
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort();
+        reject(new Error("late"));
+      }, SEND_WAIT_MS);
+    });
+
+    try {
+      const response = await Promise.race([
+        fetch(FORMSUBMIT_URL, {
+          method: "POST",
+          referrerPolicy: "origin",
+          signal: controller?.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            name: values.name.trim(),
+            email: values.email.trim(),
+            company: values.company.trim() || "not given",
+            reason: reasonLabel,
+            message: values.message.trim(),
+            _replyto: values.email.trim(),
+            _subject: `Portfolio contact: ${reasonLabel}`,
+            _template: "box",
+            _captcha: "false",
+            _honey: "",
+          }),
+        }),
+        late,
+      ]);
+      const raw = await Promise.race([response.text(), late]);
+      let result: FormSubmitResponse = {};
+      try {
+        result = JSON.parse(raw) as FormSubmitResponse;
+      } catch {
+        result = {};
+      }
+
+      if (response.ok && String(result.success) === "true") {
+        setSubmission({ kind: "success", message: SUCCESS_MESSAGE });
         setValues(INITIAL_VALUES);
         return;
       }
 
-      if (result.error?.fields) {
-        setErrors(result.error.fields);
-        setSubmission({
-          kind: "validation",
-          message:
-            result.error.message || "Check the highlighted fields and try again.",
-        });
-        focusFirstInvalidContactField(form, result.error.fields);
-        return;
-      }
-      const message =
-        result.message ||
-        result.error?.message ||
-        "Message delivery could not be confirmed. Please use the prepared email option.";
-      setSubmission({
-        kind: result.configured === false ? "fallback" : "error",
-        message,
-      });
-    } catch {
       setSubmission({
         kind: "error",
-        message:
-          "The form could not connect. You can still send the same details with the prepared email option.",
+        message: `The message couldn’t be sent just now. Please try again, or use the prepared email.${
+          response.status ? ` (code ${response.status})` : ""
+        }`,
       });
+    } catch (error) {
+      const timedOut =
+        error instanceof Error &&
+        (error.message === "late" || error.name === "AbortError");
+      setSubmission({
+        kind: "error",
+        message: timedOut
+          ? "The mail service didn’t answer. Please try again, or use the prepared email."
+          : "The message couldn’t be sent. Check your connection and try again, or use the prepared email.",
+      });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -325,8 +365,13 @@ export default function ContactForm() {
         </div>
 
         <div className="contact-form__footer">
-          <button type="submit" disabled={isSending}>
-            {isSending ? "Sending…" : "Send enquiry"}
+          <button
+            type="submit"
+            disabled={isSending || isSent}
+            data-state={submission.kind === "sending" || isSent ? submission.kind : "idle"}
+          >
+            <span className="contact-form__spinner" aria-hidden="true" />
+            <span>{isSending ? "Sending…" : isSent ? "Sent" : "Send enquiry"}</span>
           </button>
           <p className="contact-form__privacy">
             Your details are used only to reply to this enquiry.

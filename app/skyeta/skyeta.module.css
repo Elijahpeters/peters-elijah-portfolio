@@ -9,6 +9,9 @@
     radial-gradient(circle at 88% 24%, rgba(95, 76, 255, 0.2), transparent 30rem),
     linear-gradient(155deg, #09091f 0%, #11113a 52%, #0a0a24 100%);
   color: #f4f7ff;
+  /* SkyETA keeps the system font; the portfolio uses Figtree. */
+  --sans: var(--system-sans);
+  --serif: var(--system-serif);
   font-family: "Segoe UI", var(--sans);
 }
 
