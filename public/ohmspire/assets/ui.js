@@ -176,7 +176,7 @@ if(box&&go&&out&&think&&app){
 const fdlg=document.getElementById('feedback'),fopen=document.getElementById('openF');
 if(fdlg&&fopen){
  // FormSubmit delivers the message by email. Nothing is stored on this site.
- const feedbackUrl='https://formsubmit.co/ajax/peterselijah11@gmail.com';
+ const feedbackUrl='https://formsubmit.co/ajax/42c4ec36902d87fd758ad1b45c01fd35';
  const msg=document.getElementById('fb-msg'),em=document.getElementById('fb-email'),hp=document.getElementById('fb-website'),send=document.getElementById('fb-send'),st=document.getElementById('fb-status');
  let opened=0,sending=false,count=0;
  const fsync=()=>{send.disabled=sending||msg.value.trim().length<3};

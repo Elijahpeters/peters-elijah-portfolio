@@ -94,7 +94,9 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
   const blocks = [];
   for (const file of ['assets/ui.js', 'assets/landing.js']) {
     const js = read(file);
-    const url = js.match(/const feedbackUrl='(https:\/\/formsubmit\.co\/ajax\/[^'\s]+)';/);
+    // FormSubmit's private alias, so no email address shows in the page.
+    const url = js.match(/const feedbackUrl='(https:\/\/formsubmit\.co\/ajax\/[0-9a-f]{32})';/);
+    assert.doesNotMatch(js, /@[a-z0-9-]+\.[a-z]{2,}/i, file);
     assert.ok(url, file);
     // The only network call is the feedback box, sent to FormSubmit.
     assert.doesNotMatch(js.replace(url[0], ''), /XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i, file);
