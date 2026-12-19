@@ -127,3 +127,5 @@ th{font-weight:600}
  .tabs a,.tabs .tb{width:52px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+@media(max-width:1000px){.site-head .bar{padding-right:18px}}
