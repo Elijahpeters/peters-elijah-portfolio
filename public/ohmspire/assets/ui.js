@@ -42,11 +42,21 @@ function matchAsk(text){
  return {kind:'none',example:null};
 }
 /* ask-rules:end */
-// Step 1: only Chat. No visitor prompt, chip or incoming link can start drawing.
+// Chat and Approve. The next step can consume an approved proposal; no drawing is mounted here.
 const $=id=>document.getElementById(id);
 const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
 if(box&&go&&out&&app){
+ const simReason=$('series-unavailable');
+ let waiting=null;
  const sync=()=>{go.disabled=!box.value.trim()};
+ const explain=text=>{if(simReason)simReason.textContent=text};
+ function withdraw(){
+  if(!waiting)return;
+  waiting.button.disabled=true;
+  waiting.status.textContent='Proposal withdrawn. Send your new request to continue.';
+  waiting=null;
+  explain('Generate a circuit first');
+ }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground'};
  function makeMatch(text){
@@ -61,13 +71,14 @@ if(box&&go&&out&&app){
  function send({keepInput=false}={}){
   const text=box.value.trim();
   if(!text)return;
+  withdraw();
+  explain('Generate a circuit first');
   const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
   user.className='studio-ask-out';message.className='studio-ask-out';
   user.textContent='You: '+text;
   const proposal=makeMatch(text);
   message.textContent=proposal?'Ohmspire: Matched '+proposal.name+'. Parts and values:':
    'Ohmspire: I couldn’t match that request. Today I can match a '+supported+'.';
-  reply.append(message);
   if(proposal){
    const list=document.createElement('ul');list.className='studio-ask-out';
    for(const part of proposal.parts){
@@ -75,14 +86,39 @@ if(box&&go&&out&&app){
     item.textContent=part.ref+(part.kind?' ('+part.kind+')':'')+': '+part.value;
     list.append(item);
    }
-   reply.append(list);
-  }
+   const card=document.createElement('section'),controls=document.createElement('p'),status=document.createElement('p');
+   card.setAttribute('aria-label','Circuit proposal');
+   controls.className='studio-ask-out';
+   status.className='studio-ask-out';
+   status.setAttribute('role','status');
+   const button=document.createElement('button');
+   button.type='button';
+   button.className='button primary studio-approve';
+   button.textContent='Approve and generate';
+   controls.append(button);
+   card.append(message,list,controls,status);
+   reply.append(card);
+   const pending={button,status};
+   waiting=pending;
+   explain('Approve the circuit first');
+   button.addEventListener('click',event=>{
+    if(!event.isTrusted||waiting!==pending||button.disabled)return;
+    waiting=null;
+    button.disabled=true;
+    status.textContent='Proposal approved. Drawing will be available in the next step.';
+    explain('Generate a circuit first');
+    // Only the current, explicitly approved proposal is handed to Generate.
+    app.dispatchEvent(new CustomEvent('studio:proposal-approved',{
+     detail:Object.freeze({example:proposal.example})
+    }));
+   });
+  }else reply.append(message);
   out.replaceChildren(user,reply);
   if(!keepInput)box.value='';
   sync();
  }
  go.addEventListener('click',()=>send());
- box.addEventListener('input',sync);
+ box.addEventListener('input',()=>{withdraw();sync()});
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
  for(const chip of document.querySelectorAll('.studio-chips [data-ask]'))chip.addEventListener('click',()=>{
   box.value=chip.dataset.ask;send({keepInput:true});box.focus();

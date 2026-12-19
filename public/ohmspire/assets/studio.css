@@ -68,7 +68,7 @@ section.graph-generator[aria-label]>.button{margin:0}
 
 /* ask note stays small; disabled Simulate reads as unavailable */
 .studio-head-row .studio-ask p{line-height:1.5;max-width:none}.studio-head-row .studio-ask .studio-ask-out{font-size:14px}.studio-head-row .studio-ask .studio-ask-note{font-size:12px}
-#series-run:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+#series-run:disabled,.studio-approve:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
 .run-why{margin:8px 2px 0}
 
 /* ---- Circuit Studio, idea 1: ask on the left, schematic on the right ---- */
