@@ -320,6 +320,16 @@ footer p{margin:0;font-size:14px;color:var(--sub)}
 }
 @media(max-width:360px){.askbox textarea{font-size:15px}.askbox{padding-left:14px}}
 @media(prefers-reduced-motion:reduce){.bot-look{transition:none}}
+
+/* living background behind the robot: a slow drifting glow and a faint circuit grid with a light sweep */
+.aisec{position:relative;overflow:hidden;isolation:isolate}
+.aisec .wrap{position:relative;z-index:1}
+.aisec:before{content:"";position:absolute;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(26% 32% at 50% 42%,color-mix(in srgb,var(--hot) calc(var(--glow)*120%),transparent),transparent 70%),radial-gradient(22% 26% at 30% 62%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 70%),radial-gradient(22% 26% at 72% 30%,color-mix(in srgb,var(--hot) 12%,transparent),transparent 70%);animation:aisec-drift 16s ease-in-out infinite alternate}
+.aisec:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(100deg,transparent 40%,color-mix(in srgb,var(--hot) 22%,transparent) 50%,transparent 60%) 0 0/300% 100% no-repeat,linear-gradient(var(--dot) 1px,transparent 1px) 0 0/48px 48px,linear-gradient(90deg,var(--dot) 1px,transparent 1px) 0 0/48px 48px;opacity:.38;-webkit-mask:radial-gradient(55% 60% at 50% 45%,#000,transparent 75%);mask:radial-gradient(55% 60% at 50% 45%,#000,transparent 75%);animation:aisec-sweep 9s cubic-bezier(.5,0,.5,1) infinite}
+@keyframes aisec-drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(3%,-2%) scale(1.08)}100%{transform:translate(-3%,2%) scale(.96)}}
+@keyframes aisec-sweep{0%{background-position:150% 0,0 0,0 0}100%{background-position:-50% 0,0 0,0 0}}
+@media(max-width:640px){.aisec:after{opacity:.28;animation-duration:12s}.aisec:before{animation-duration:20s}}
+@media(prefers-reduced-motion:reduce){.aisec:before,.aisec:after{animation:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.js .rv{opacity:1;transform:none}.js .b i{transform:none}}
 
 .skip{position:absolute;left:16px;top:8px;padding:9px 14px;z-index:9;background:var(--surface);border-radius:999px;transform:translateY(-200%)}.skip:focus{transform:none}

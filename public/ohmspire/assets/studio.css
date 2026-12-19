@@ -65,3 +65,8 @@ section.graph-generator[aria-label]>.button{margin:0}
  .schem-pane{padding:10px 12px 14px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* ask note stays small; disabled Simulate reads as unavailable */
+.studio-head-row .studio-ask p{line-height:1.5;max-width:none}.studio-head-row .studio-ask .studio-ask-out{font-size:14px}.studio-head-row .studio-ask .studio-ask-note{font-size:12px}
+#series-run:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.run-why{margin:8px 2px 0}
