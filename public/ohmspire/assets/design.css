@@ -157,3 +157,36 @@ button,summary{font:inherit;color:inherit;cursor:pointer}
 @media(max-width:740px){
   .hero .hero-copy h1{font-size:clamp(54.56px,12.32vw,80.08px)}
 }
+/* spacing pass: room between groups, labels kept next to their values */
+.pagehead{margin-bottom:36px}
+.scorecards{gap:16px}
+.result{margin:56px 0}
+.result h2,.about h2{margin:10px 0 14px}
+.metrics{gap:12px;margin:16px 0 24px}
+.supporting{gap:28px;padding:24px}
+.studio-head{padding:36px 0 24px}
+.studio-head-row{gap:20px}
+.studio-head-row h1{margin:10px 0 12px}
+.workbar{padding:14px 20px;gap:16px}
+.schem-pane{padding:16px 20px}
+.about-hero{margin-bottom:48px}
+.about-reference dl{padding:16px 18px;gap:12px 18px}
+.about-story{padding:40px 0}
+.about-story h2{margin:8px 0 24px}
+.story-grid{gap:16px}
+.story-grid article{padding:20px}
+.story-grid article h3{margin-top:10px}
+.story-grid article p{margin-top:8px}
+.about-call{padding:20px 24px;gap:16px}
+.later{gap:12px;margin:24px 0 48px}
+@media(max-width:740px){
+.pagehead{margin-bottom:28px}
+.scorecards{gap:12px}
+.result{margin:44px 0}
+.phone-cases{gap:12px}
+.workbar{padding:14px 16px;align-items:flex-start}
+.schem-pane{padding:12px}
+.about-story{padding:32px 0}
+.about-story h2{margin-bottom:20px}
+.story-grid article{padding:18px}
+}

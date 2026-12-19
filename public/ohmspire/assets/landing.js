@@ -25,7 +25,7 @@ function draw(){
  g+=`<line class="tgt" x1="${L}" x2="${w-R}" y1="${y(5)}" y2="${y(5)}"/>`;
  g+=`<polyline class="curve${drawn?'':' draw'}" points="${pts}"/>`;
  g+=`<circle cx="${px}" cy="${py}" r="4" fill="var(--surface)" stroke="var(--hot)" stroke-width="2"/>`;
- g+=`<text class="ann" x="${lx}" y="${py-14}">Peak 0.74% over target</text>`;
+ g+=w<420?`<text class="ann" x="${w-R}" y="${y(5)+38}" text-anchor="end">Peak 0.74% over target</text>`:`<text class="ann" x="${lx}" y="${py-14}">Peak 0.74% over target</text>`;
  g+=`<text x="${w-R}" y="${y(5)+18}" text-anchor="end">5 V target</text>`;
  g+=`<text x="${L+6}" y="${T+10}">VOUT (V)</text><text x="${w-R}" y="${y(0)-8}" text-anchor="end">Time (ms)</text>`;
  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);

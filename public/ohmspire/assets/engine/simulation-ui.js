@@ -1,7 +1,7 @@
 'use strict';
 {
 const workerUrl=new URL('./series-worker.js',document.currentScript.src);
-globalThis.mountSeriesSimulation=({load,current,changed,verify})=>{
+globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>{
   const profile=createSeriesRLProfile();
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
@@ -25,7 +25,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify})=>{
     const line=document.createElementNS(svg.namespaceURI,'polyline');
     line.setAttribute('points',out.points.map(([t,i])=>(4+390*t/1e-4).toFixed(3)+','+(116-112*i/0.16).toFixed(3)).join(' '));
     line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');line.setAttribute('fill','none');svg.append(line);plot.replaceChildren(svg);
-    status.textContent=out.version+' · simulated in this browser';
+    status.textContent=out.version+' · simulated in this browser. A finished run is not a pass/fail check.';
     status.dataset.deckSha256=out.deckHash;
     status.dataset.solveMs=out.solveMs;
     status.dataset.heapBytes=out.heapBytes;
@@ -34,7 +34,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify})=>{
   function start(){
     try{worker=new Worker(workerUrl);}catch{status.textContent='Browser solver unavailable.';return;}
     const owner=worker;
-    const fail=()=>{if(owner===worker){stop(false);status.textContent='Browser solver could not start. Reload to retry.';}};
+    const fail=()=>{if(owner===worker){const item=phase;stop(false);if(item)report(item,'failed');status.textContent='Browser solver could not start. Reload to retry.';}};
     loadTimer=setTimeout(fail,20000);
     worker.onerror=fail;
     worker.onmessage=({data})=>{
@@ -44,25 +44,26 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify})=>{
       const item=phase;
       if(!item||current()!==item||data.revision!==item.revision)return;
       clear();
-      if(data.error){status.textContent='Simulation failed: '+data.error;return;}
+      if(data.error){report(item,'failed');status.textContent='Simulation failed: '+data.error;return;}
       render(data);
+      report(item,'completed');
     };
   }
   document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
   run.addEventListener('click',async()=>{
     const row=current();
     if(!row||phase||!ready||!profile.admits(row.project.design_inputs))return;
-    phase=row;update();status.textContent='Checking the schematic revision and running ngspice…';
+    phase=row;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
     results.textContent='';delete results.dataset.revision;document.getElementById('series-waveform').hidden=true;
-    timer=setTimeout(()=>{stop();status.textContent='Simulation timed out.';},10000);
+    timer=setTimeout(()=>{stop();report(row,'failed');status.textContent='Simulation timed out.';},10000);
     try{
       const checked=await verify(row);
       if(phase!==row||row!==current())return;
       if(checked.revision!==row.revision)throw Error('Schematic revision changed');
       worker.postMessage({graph:checked.project.design_inputs,revision:checked.revision});
-    }catch(e){if(phase===row){clear();status.textContent='Simulation blocked: '+e.message;}}
+    }catch(e){if(phase===row){clear();report(row,'failed');status.textContent='Simulation blocked: '+e.message;}}
   });
-  cancel.addEventListener('click',()=>{if(phase){stop();status.textContent='Simulation cancelled.';}});
+  cancel.addEventListener('click',()=>{if(phase){const item=phase;stop();report(item,'not_run');status.textContent='Simulation cancelled.';}});
   changed(()=>{
     if(phase)stop();
     results.textContent='';delete results.dataset.revision;delete status.dataset.deckSha256;

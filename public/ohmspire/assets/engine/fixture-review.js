@@ -39,6 +39,24 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
   const input=document.getElementById('graph-request');
   const generate=document.getElementById('graph-generate');
   let updateSimulation=()=>{};
+  // Run state is bound to one admitted revision object: a new, edited or
+  // restored revision always starts as not run, so no older result attaches.
+  let run={row:null,phase:null};
+  const badgeText={schematic_only:'SCHEMATIC ONLY',not_run:'NOT RUN',running:'RUNNING',completed:'RUN COMPLETE',failed:'RUN FAILED'};
+  const exportStatus={schematic_only:'not_supported',not_run:'not_run',running:'running',completed:'completed',failed:'failed'};
+  const simulationNote={schematic_only:'No simulation results for this example.',not_run:'No result yet. Run the series RL simulation first.',running:'Simulation running.',completed:'This revision was simulated. Waveform files can’t be exported yet.',failed:'The last run failed. No result is attached.'};
+  function runStatus(row){
+    if(!row)return null;
+    if(!globalThis.createSeriesRLProfile().admits(row.project.design_inputs))return 'schematic_only';
+    return run.row===row&&run.phase?run.phase:'not_run';
+  }
+  function badge(){
+    const pill=workbar.querySelector('.pill'), status=runStatus(active);
+    if(!status)return;
+    pill.textContent=badgeText[status];pill.dataset.run=status;
+    pill.title=status==='completed'?'The simulation finished. This is not an engineering pass/fail check.':'';
+    const note=panel.querySelector('.export-items .muted');if(note)note.textContent=simulationNote[status];
+  }
   const gate=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
   delete globalThis.reviewCircuits;delete globalThis.reviewPolicy;
   let generation=0, active=null, last=null, pending=null, disposeCanvas=[];
@@ -56,7 +74,8 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
     panel.hidden=id!=='valid';panel.open=false;
     restore.hidden=!(id==='invalid'&&last);
     if(id==='valid'&&globalThis.createSeriesRLProfile().admits(active.project.design_inputs))notice.textContent='Series RL transient available. Ideal components, zero initial inductor current.';
-    workbar.querySelector('.pill').textContent=id==='valid'?'NOT RUN':id==='invalid'?'NOT VALIDATED':'CHECKING';
+    if(id==='valid')badge();
+    else{const pill=workbar.querySelector('.pill');pill.textContent=id==='invalid'?'NOT VALIDATED':'CHECKING';delete pill.dataset.run;pill.title='';}
   }
   function dispose(){ for(const stop of disposeCanvas)stop();disposeCanvas=[]; }
   function draw(row,replace){
@@ -172,7 +191,11 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
       if(row.revision!==item.revision)throw new Error('Outdated revision');
       const filename=(item.key==='generated'?row.project.circuit.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,''):item.key)+'.'+type;
       if(type==='json'){
-        save(new Blob([JSON.stringify(row.project,null,2)+'\n'],{type:'application/json'}),filename);
+        // Same keys and order as the canonical project; only the status reflects
+        // the run state of this exact revision.
+        const status=runStatus(item);
+        const project=status?{...row.project,simulation_status:exportStatus[status]}:row.project;
+        save(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='svg'){
         save(new Blob([row.svg],{type:'image/svg+xml'}),filename);
       }else if(type==='png'){
@@ -204,7 +227,8 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
     load:raw=>{input.value=raw;picker.value='';void select('generated',{request:raw});},
     current:()=>active,
     changed:fn=>{updateSimulation=fn;},
-    verify:row=>gate.verify({svg:row.svg,project:row.project})
+    verify:row=>gate.verify({svg:row.svg,project:row.project}),
+    report:(row,phase)=>{if(row!==active)return;run={row,phase};if(workspace.dataset.integrity==='valid')badge();}
   });
   picker.value='buck';
   void select(picker.value);

@@ -94,7 +94,9 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
 test('approved landing and validation remain; the Studio advertises only the supported simulation', () => {
   const home = read('index.html');
   assert.match(home, /Imagine\.<br>Design\.<br><em>Simulate\.<\/em>/);
-  assert.match(home, /The initial student pilot and beta will be free/);
+  assert.match(home, /Ohmspire Beta · Free for all/);
+  assert.match(home, /A circuit design workspace for engineering students and professionals\./);
+  for (const path of documents) assert.doesNotMatch(read(path), /Simulated evidence, not hardware qualification|final-year/i, path);
   const css = read('assets/design.css');
   assert.match(css, /font-size:clamp\(52\.8px,6\.16vw,95\.92px\);\s*font-weight:700;\s*line-height:1\.12;\s*letter-spacing:-\.04em/);
   const studio = read('circuit-studio/index.html');
