@@ -228,6 +228,100 @@ footer p{margin:0;font-size:14px;color:var(--sub)}
 .sc .lt{grid-column:2;justify-self:start;margin-left:0}
 .sc h3{overflow-wrap:anywhere}
 }
+/* prompt-first hero */
+.ask-hero{padding-bottom:clamp(48px,6vw,88px)}
+.ask-hero .wrap.ask{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0;max-width:860px}
+.ask-hero h1{font-size:clamp(46px,6.4vw,88px);margin:18px 0 18px}
+.ask-hero h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.24em}
+.ask-hero h1 br{display:none}
+.ask-hero .lede{max-width:52ch;margin-inline:auto}
+.bot{width:clamp(150px,18vw,200px);aspect-ratio:1;margin:0 auto 4px;cursor:default;-webkit-tap-highlight-color:transparent}
+.bot-svg{display:block;width:100%;height:100%;overflow:visible}
+.bot-shadow{fill:color-mix(in srgb,var(--ink) 22%,transparent);transform-box:fill-box;transform-origin:center}
+.bot-float{animation:bot-bob 3.6s ease-in-out infinite}
+.bot-shadow{animation:bot-shade 3.6s ease-in-out infinite}
+.bot-tilt{transform-box:view-box;transform-origin:120px 196px;transition:transform .7s cubic-bezier(.3,1.4,.5,1);animation:bot-sway 9s ease-in-out infinite}
+.bh1{stop-color:color-mix(in srgb,var(--surface) 92%,var(--hot))}
+.bh2{stop-color:color-mix(in srgb,var(--pitch) 80%,var(--hot) 8%)}
+.bot-head{stroke:color-mix(in srgb,var(--hot) 22%,var(--border));stroke-width:2}
+.bot-ear{fill:color-mix(in srgb,var(--hot) 70%,var(--surface));opacity:.9}
+.bot-stem{stroke:color-mix(in srgb,var(--hot) 45%,var(--border));stroke-width:4;stroke-linecap:round}
+.bot-light{fill:var(--hot);animation:bot-pulse 2.8s ease-in-out infinite}
+.bot-halo{animation:bot-halo 2.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.bot-gloss{fill:none;stroke:#fff;stroke-opacity:.55;stroke-width:5;stroke-linecap:round}
+:root[data-theme=dark] .bot-gloss{stroke-opacity:.14}
+@media(prefers-color-scheme:dark){:root:not([data-theme]) .bot-gloss{stroke-opacity:.14}}
+.bot-trace{fill:none;stroke:color-mix(in srgb,var(--hot) 40%,transparent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bot-node{fill:color-mix(in srgb,var(--hot) 55%,transparent)}
+.bot-visor{stroke:#0a1530;stroke-width:2}
+.bot-shine{fill:#fff;opacity:.07}
+.bot-eyes{transform-box:fill-box;transform-origin:center;animation:bot-blink 5.2s infinite}
+.bot-eye{fill:#9fc1ff;transform-box:fill-box;transform-origin:center;transition:transform .35s cubic-bezier(.3,1.3,.5,1),opacity .2s}
+.bot-eye{filter:drop-shadow(0 0 6px #6f9dff)}
+.bot-happy{fill:none;stroke:#9fc1ff;stroke-width:6;stroke-linecap:round;opacity:0;transition:opacity .2s}
+.bot-look{transform:translate(var(--lx,0px),var(--ly,0px));transition:transform .45s cubic-bezier(.3,1.2,.5,1)}
+.bot-mouth{fill:none;stroke:#9fc1ff;stroke-width:4.5;stroke-linecap:round;opacity:0;transition:opacity .2s}
+.bot-m-o{fill:#9fc1ff;stroke:none}
+.bot-cheek{fill:#ff8fb1;opacity:0;transition:opacity .3s}
+.bot-dots circle{fill:color-mix(in srgb,var(--hot) 35%,var(--surface));opacity:0;transform-box:fill-box;transform-origin:center}
+/* moods */
+.bot[data-mood=smile] .bot-m-smile,.bot[data-mood=happy] .bot-m-smile{opacity:1}
+.bot[data-mood=happy] .bot-eye{opacity:0}
+.bot[data-mood=happy] .bot-happy,.bot[data-mood=happy] .bot-cheek{opacity:1}
+.bot[data-mood=happy] .bot-cheek{opacity:.55}
+.bot[data-mood=curious] .bot-tilt{animation:none;transform:rotate(-8deg)}
+.bot[data-mood=curious] .bot-eye-r{transform:scale(1.18)}
+.bot[data-mood=curious] .bot-eye-l{transform:scaleY(.82)}
+.bot[data-mood=curious] .bot-m-o{opacity:1}
+.bot[data-mood=think] .bot-look{transform:translate(7px,-7px)}
+.bot[data-mood=think] .bot-eye{transform:scaleY(.6)}
+.bot[data-mood=think] .bot-m-flat{opacity:1}
+.bot[data-mood=think] .bot-light{animation-duration:.7s}
+.bot[data-mood=think] .bot-dots circle{animation:bot-dot 1.2s ease-in-out infinite}
+.bot[data-mood=think] .bot-dots circle:nth-child(2){animation-delay:.18s}
+.bot[data-mood=think] .bot-dots circle:nth-child(3){animation-delay:.36s}
+.bot[data-mood=sorry] .bot-m-flat{opacity:1}
+.bot[data-mood=sorry] .bot-tilt{animation:none;transform:rotate(6deg)}
+.bot[data-mood=sorry] .bot-eye{transform:scaleY(.7) translateY(3px)}
+@keyframes bot-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes bot-shade{0%,100%{transform:scaleX(1);opacity:1}50%{transform:scaleX(.82);opacity:.6}}
+@keyframes bot-sway{0%,100%{transform:rotate(0)}25%{transform:rotate(-3deg)}75%{transform:rotate(3deg)}}
+@keyframes bot-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+@keyframes bot-pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes bot-halo{0%,100%{transform:scale(.8);opacity:.6}50%{transform:scale(1.25);opacity:1}}
+@keyframes bot-dot{0%,100%{opacity:0;transform:scale(.6)}40%{opacity:1;transform:scale(1)}}
+/* prompt box */
+.askbox{position:relative;display:flex;align-items:flex-end;gap:10px;width:min(720px,100%);margin:32px auto 0;padding:10px 10px 10px 22px;border-radius:32px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow);text-align:left;transition:border-color .2s,box-shadow .2s}
+.askbox:focus-within{border-color:color-mix(in srgb,var(--hot) 55%,var(--gline));box-shadow:var(--shadow),0 0 0 4px color-mix(in srgb,var(--hot) 16%,transparent)}
+.askbox textarea{flex:1;min-height:52px;max-height:160px;padding:14px 0;border:0;outline:0;resize:none;background:none;color:var(--ink);font:400 17px/1.45 var(--sans)}
+.askbox textarea::placeholder{color:var(--sub)}
+.ask-go{flex:none;display:grid;place-items:center;width:52px;height:52px;border:0;border-radius:50%;background:var(--hot);color:var(--on);cursor:pointer;transition:transform .18s,opacity .2s,box-shadow .18s}
+.ask-go:hover{transform:translateY(-1px);box-shadow:0 10px 22px -10px var(--hot)}
+.ask-go:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
+.askchips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:18px auto 0;max-width:720px}
+.askchips button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:500 14px var(--sans);cursor:pointer;transition:border-color .2s,transform .2s,background .2s}
+.askchips button:hover{border-color:var(--line);transform:translateY(-1px)}
+.ask-out{min-height:0;margin:18px auto 0;max-width:60ch;font-size:15px;color:var(--ink)}
+.ask-out:empty{margin:0}
+.ask-out a{font-weight:600}
+.ask-note{margin:14px auto 0;font-size:13px;color:var(--sub);max-width:60ch}
+.ask-links{justify-content:center;margin:28px 0 0}
+/* featured run, moved below the hero */
+.feat{padding-bottom:clamp(56px,8vw,104px)}
+.feat-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px clamp(24px,5vw,72px);align-items:end;margin-bottom:clamp(24px,3vw,36px)}
+.feat-head h2{font-size:clamp(30px,3.4vw,46px);line-height:1.06;letter-spacing:-.04em;font-weight:700}
+.feat-head p{margin:0;color:var(--sub);font-size:17px;max-width:52ch}
+.feat .win{max-width:980px;margin-inline:auto}
+@media(max-width:900px){.feat-head{grid-template-columns:1fr}}
+@media(max-width:640px){
+.askbox{padding:8px 8px 8px 18px;border-radius:28px;margin-top:26px}
+.askbox textarea{font-size:16px;min-height:48px;padding:12px 0}
+.ask-go{width:48px;height:48px}
+.askchips{gap:8px}
+.askchips button{font-size:13px;padding:0 14px}
+.ask-links .btn{flex:1 1 auto;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){.bot-look{transition:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.js .rv{opacity:1;transform:none}.js .b i{transform:none}}
 
 .skip{position:absolute;left:16px;top:8px;padding:9px 14px;z-index:9;background:var(--surface);border-radius:999px;transform:translateY(-200%)}.skip:focus{transform:none}

@@ -39,20 +39,76 @@
  </div>
 </dialog>
 <main id="main">
-<section class="hero">
- <div class="wrap">
-  <div>
-   <span class="chip up"><b></b>Engineering preview</span>
-   <h1>Imagine.<br>Design.<br><em>Simulate.</em></h1>
-   <p class="lede up d1">A circuit design workspace for engineering students and professionals. Follow the circuit, inspect the waveform, and see what the design actually did.</p>
-   <div class="actions up d2">
-    <a class="btn p" href="circuit-studio/">Explore Circuit Studio <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-    <a class="btn o" href="engineering-validation/">See validation</a>
-   </div>
-   <p class="note up d3"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Ohmspire Beta · Free for all</p>
+<section class="hero ask-hero">
+ <div class="wrap ask">
+  <div class="bot" id="bot" data-mood="smile" aria-hidden="true">
+   <svg class="bot-svg" viewBox="0 0 240 240" focusable="false">
+    <defs>
+     <linearGradient id="bh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="bh1"/><stop offset="1" class="bh2"/></linearGradient>
+     <linearGradient id="bv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14254a"/><stop offset="1" stop-color="#070f22"/></linearGradient>
+     <radialGradient id="bg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#9fc1ff" stop-opacity=".55"/><stop offset="1" stop-color="#9fc1ff" stop-opacity="0"/></radialGradient>
+     <clipPath id="bvc"><rect x="58" y="80" width="124" height="80" rx="34"/></clipPath>
+    </defs>
+    <ellipse class="bot-shadow" cx="120" cy="222" rx="58" ry="8"/>
+    <g class="bot-float">
+     <g class="bot-tilt">
+      <g class="bot-ant">
+       <path d="M120 54V30" class="bot-stem"/>
+       <circle cx="120" cy="24" r="14" fill="url(#bg)" class="bot-halo"/>
+       <circle cx="120" cy="24" r="7" class="bot-light"/>
+      </g>
+      <rect x="28" y="104" width="16" height="40" rx="8" class="bot-ear"/>
+      <rect x="196" y="104" width="16" height="40" rx="8" class="bot-ear"/>
+      <rect x="38" y="52" width="164" height="140" rx="52" fill="url(#bh)" class="bot-head"/>
+      <path d="M62 72c18-12 38-16 58-16s40 4 58 16" class="bot-gloss"/>
+      <path d="M101 175h13l6-6h19" class="bot-trace"/><circle cx="101" cy="175" r="2.6" class="bot-node"/><circle cx="139" cy="169" r="2.6" class="bot-node"/>
+      <rect x="58" y="80" width="124" height="80" rx="34" fill="url(#bv)" class="bot-visor"/>
+      <g clip-path="url(#bvc)">
+       <path d="M58 92c30-14 94-14 124 0v-12H58z" class="bot-shine"/>
+       <g class="bot-look">
+        <g class="bot-eyes">
+         <rect x="82" y="104" width="22" height="28" rx="11" class="bot-eye bot-eye-l"/>
+         <rect x="136" y="104" width="22" height="28" rx="11" class="bot-eye bot-eye-r"/>
+         <path d="M82 120q11-14 22 0M136 120q11-14 22 0" class="bot-happy"/>
+        </g>
+        <path d="M108 142q12 9 24 0" class="bot-mouth bot-m-smile"/>
+        <circle cx="120" cy="143" r="4.5" class="bot-mouth bot-m-o"/>
+        <path d="M112 143h16" class="bot-mouth bot-m-flat"/>
+       </g>
+       <circle cx="76" cy="140" r="6" class="bot-cheek"/><circle cx="164" cy="140" r="6" class="bot-cheek"/>
+      </g>
+      <g class="bot-dots"><circle cx="196" cy="62" r="4"/><circle cx="210" cy="48" r="5.5"/><circle cx="226" cy="30" r="7"/></g>
+     </g>
+    </g>
+   </svg>
   </div>
+  <span class="chip up"><b></b>Ohmspire Beta · Free for all</span>
+  <h1>Imagine.<br>Design.<br><em>Simulate.</em></h1>
+  <p class="lede up d1">A circuit design workspace for engineering students and professionals. Follow the circuit, inspect the waveform, and see what the design actually did.</p>
+  <div class="askbox up d2">
+   <label class="sr" for="ask">What do you want to build?</label>
+   <textarea id="ask" rows="1" maxlength="300" placeholder="What do you want to build?" autocomplete="off" spellcheck="true"></textarea>
+   <button type="button" id="ask-go" class="ask-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  </div>
+  <div class="askchips up d3" aria-label="Examples">
+   <button type="button" data-ask="Simulate a series RL circuit">Simulate a series RL circuit</button>
+   <button type="button" data-ask="Show me a buck converter">Show me a buck converter</button>
+   <button type="button" data-ask="Full-wave bridge rectifier">Full-wave bridge rectifier</button>
+   <button type="button" data-ask="Lay out a PCB for my board">Lay out a PCB</button>
+  </div>
+  <p class="ask-out" id="ask-out" role="status" aria-live="polite"></p>
+  <p class="ask-note up d3">The AI assistant isn’t live yet. For now, Ohmspire matches your words to what already works.</p>
+  <div class="actions ask-links up d3">
+   <a class="btn p" href="circuit-studio/">Explore Circuit Studio <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+   <a class="btn o" href="engineering-validation/">See validation</a>
+  </div>
+ </div>
+</section>
 
-  <div class="win" aria-label="Featured buck converter example">
+<section class="feat" aria-labelledby="feath">
+ <div class="wrap">
+  <div class="feat-head rv"><h2 id="feath">A recorded run, start to finish.</h2><p>Design 1 from the buck benchmark, simulated in ngspice 47. Switch between the startup waveform and the circuit.</p></div>
+  <div class="win rv" aria-label="Featured buck converter example">
    <div class="wtop">
     <div><h3>Asynchronous buck</h3><p>Design 1 · ngspice 47 · archived run</p></div>
     <span class="pass">Pass</span>
@@ -100,28 +156,6 @@
     <div><span>Startup peak, i(L1)</span><strong><span class="cu" data-v="2.33">2.33</span><small>A</small></strong></div>
    </div>
    <div class="spec num"><span><b>12 V</b> input</span><span><b>5 V</b> target</span><span><b>2 A</b> load</span><span><b>100 kHz</b> switching</span></div>
-  </div>
- </div>
-</section>
-
-<section class="ev" aria-labelledby="evh">
- <div class="wrap">
-  <div class="head rv">
-   <h2 id="evh">See what the numbers mean.</h2>
-   <p>We ran six buck converter designs against the same fixed electrical limits, and three passed as first drawn. Once we added model-based duty correction and a startup ramp, all six passed. The original runs are still on record, failures included.</p>
-  </div>
-  <div class="stats num rv">
-   <div><strong>3 / 6</strong><span>Original designs passed</span></div>
-   <div><strong class="hi">6 / 6</strong><span>Corrected runs passed the same limits</span></div>
-   <div><strong class="hold">Not run</strong><span>No physical hardware has been tested.</span></div>
-  </div>
-  <div class="chart2 rv">
-   <div class="c2top">
-    <h3>Startup overshoot, original against corrected</h3>
-    <div class="key"><span><i class="k1"></i>Original</span><span><i class="k2"></i>Corrected</span></div>
-   </div>
-   <div class="rows num" id="rows"></div>
-   <p class="foot2">Overshoot figures come from the recorded runs. Pass or fail covers every original electrical check, not overshoot alone.</p>
   </div>
  </div>
 </section>
