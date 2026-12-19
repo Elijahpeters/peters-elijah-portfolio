@@ -3,7 +3,7 @@
 :root{--glass:color-mix(in srgb,var(--surface) 62%,transparent);--gline:color-mix(in srgb,var(--border) 75%,#fff 25%);--blur:saturate(1.6) blur(18px);--glow:.22}
 :root[data-theme=dark]{--gline:color-mix(in srgb,var(--border) 80%,#fff 20%);--glow:.16}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){--gline:color-mix(in srgb,var(--border) 80%,#fff 20%);--glow:.16}}
-html{overflow-x:clip}
+html{overflow-x:hidden}
 body{position:relative;-webkit-font-smoothing:antialiased;transition:background-color .45s,color .45s}
 body:before{content:"";position:absolute;inset:0 0 auto;height:760px;z-index:-1;pointer-events:none;background:radial-gradient(40% 50% at 78% 18%,color-mix(in srgb,var(--hot) calc(var(--glow)*100%),transparent),transparent 70%),radial-gradient(60% 60% at 60% 10%,var(--pitch),transparent 75%)}
 .shell{width:min(1200px,100% - 2*max(5vw,16px))}
