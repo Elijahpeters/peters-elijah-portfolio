@@ -65,19 +65,24 @@ if(box&&go&&out&&app){
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground'};
  const units={vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H'};
  const sampleValue={vdc:'31 V',resistor:'39 Ω',capacitor:'10 µF',inductor:'470 µH',vac:'9 V RMS',pulse:'0 to 5 V'};
- const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
  function editValue(part,text){
-  const value=text.trim().replace(/ +/g,' ').replace(/ u(?=[VFHΩ]$)/,' µ');
+  let value=text.trim().replace(/ +/g,' ');
+  // Bare numeric edits retain the proposed unit (and AC/pulse qualifiers).
+  // Range and polarity are checked by the schematic and simulation gates.
+  if(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)){
+   const unit=part.value.slice(part.value.indexOf(' '));
+   const prefix=part.type==='pulse'?part.value.replace(/[+-]?\d+(?:\.\d+)? V$/,''):'';
+   value=part.type==='pulse'?prefix+value+' V':value+unit;
+  }
+  value=value.replace(/(^| to )\+/g,'$1').replace(/(^| to )(-?)\./g,(_,prefix,sign)=>prefix+sign+'0.')
+   .replace(/(\d)\.(?= )/g,'$1').replace(/ u(?=[VFHΩ](?: |$))/,' µ');
   if(value===part.value)return value;
   if(value.length>24)return null;
   if(Object.hasOwn(units,part.type)){
-   const m=value.match(new RegExp(String.raw`^(\d+(?:\.\d+)?) ([kmµn]?)`+units[part.type]+'$'));
-   if(!m)return null;
-   const magnitude=Number(m[1])*scale[m[2]];
-   return (magnitude===0&&part.type==='vdc'||magnitude>=1e-12&&magnitude<=1e9)?value:null;
+   return new RegExp(String.raw`^-?\d+(?:\.\d+)? [kmµn]?`+units[part.type]+'$').test(value)?value:null;
   }
-  if(part.type==='vac')return /^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
-  if(part.type==='pulse')return /^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/.test(value)?value:null;
+  if(part.type==='vac')return /^-?\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
+  if(part.type==='pulse')return /^-?\d{1,9}(?:\.\d{1,8})? to -?\d{1,9}(?:\.\d{1,8})? V$/.test(value)?value:null;
   return null;
  }
  function resetProposal(){
@@ -151,7 +156,7 @@ if(box&&go&&out&&app){
    button.textContent='Approve and generate';
    const edit=document.createElement('button');
    edit.type='button';edit.className='button';edit.textContent='Edit values';
-   const hint='Edit the values and keep their units. The circuit only draws after you approve.';
+   const hint='Type a number to keep the current unit, or include a different unit. Nothing draws until you approve.';
    if(fields.length)controls.append(edit,' ');
    controls.append(button);
    card.append(message,list,controls,status);
@@ -176,9 +181,14 @@ if(box&&go&&out&&app){
    edit.addEventListener('click',event=>{
     if(!event.isTrusted||waiting!==pending||editing)return;
     editing=true;edit.disabled=true;
-    for(const {preview,label,input} of fields){
+    for(const {part,preview,label,input} of fields){
      preview.hidden=true;label.hidden=false;
      input.addEventListener('input',()=>{if(waiting===pending)snapshot(true);});
+     input.addEventListener('blur',()=>{
+      if(waiting!==pending)return;
+      const value=editValue(part,input.value);
+      if(value!==null)input.value=value;
+     });
     }
     snapshot(true);fields[0].input.focus();
    });

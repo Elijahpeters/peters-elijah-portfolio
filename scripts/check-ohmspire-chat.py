@@ -375,11 +375,12 @@ with local_site() as url, sync_playwright() as pw:
             expect(approve_edit).to_be_disabled()
             expect(proposal.get_by_role("status")).to_contain_text("valid value and unit for VRAIL")
             expect(rail).to_have_attribute("aria-invalid", "true")
-            rail.fill(volts)
+            rail.fill(volts.split()[0])  # Bare number inherits V.
             expect(approve_edit).to_be_enabled()
             assert_empty(page, "Approve the circuit first")
             approve_edit.click()
             expect(rail).to_have_attribute("readonly", "")
+            expect(rail).to_have_value(volts)
             expect(page.locator("#schematic .drawing svg")).to_have_count(1)
             expect(page.locator("#schematic .drawing svg")).to_contain_text(volts)
             if volts == "31 V":
@@ -404,6 +405,17 @@ with local_site() as url, sync_playwright() as pw:
             assert edited["simulation_status"] == ("not_supported" if volts == "31 V" else "completed")
             assert ("simulation_provenance" in edited) == (volts == "7 V")
             print(f"{theme} edited Series RL {volts} via proposal: {edited['simulation_status']}", flush=True)
+
+        page.get_by_role("button", name="Try an example: Series RL", exact=True).click()
+        proposal.get_by_role("button", name="Edit values").click()
+        proposal.get_by_role("textbox", name="RDAMP (resistor):").fill("-1")
+        approve_edit = proposal.get_by_role("button", name="Approve and generate")
+        expect(approve_edit).to_be_enabled()
+        approve_edit.click()
+        expect(proposal.get_by_role("status")).to_contain_text("I couldn’t draw that circuit.")
+        expect(simulate).to_be_disabled()
+        expect(page.locator("#schematic svg")).to_have_count(0)
+        print(f"{theme} negative resistance reaches schematic validation and fails closed", flush=True)
 
         def delayed_worker(route):
             response = route.fetch()

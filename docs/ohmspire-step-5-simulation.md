@@ -138,10 +138,12 @@ status; a completed solver run is not an engineering verdict.
 
 ### Try the blocker without a project file
 Choose **Try an example: Series RL**, select **Edit values**, and change **VRAIL**
-from `6 V` to `31 V`. Then approve. The genuine schematic still passes; the
+from `6 V` by typing just `31`. The proposal keeps volts. Then approve. The genuine schematic still passes; the
 simulation is blocked because that source is outside the supported DC model
-range. Repeat with `7 V` to enable and run the checked graph. Numeric values and
+range. Repeat with `7` to enable and run the checked graph. Numeric values and
 units on the built-in proposals can be edited before approval; fixed component
 identities, connectivity and layout cannot. Both the schematic and solver use the
-exact approved values. Invalid value syntax prevents approval. Raw project
+exact approved values. Invalid units or malformed text prevent approval; signed and out-of-range numeric
+values reach the ordinary validation gates rather than being silently blocked in
+the edit form. Raw project
 submission retains its own existing admission path.
