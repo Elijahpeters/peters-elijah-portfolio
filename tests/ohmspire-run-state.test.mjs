@@ -93,7 +93,7 @@ function buildPage() {
 const stable = (x) => x === null || typeof x !== 'object' ? JSON.stringify(x) : Array.isArray(x) ? '[' + x.map(stable).join(',') + ']' : '{' + Object.keys(x).sort().map((k) => JSON.stringify(k) + ':' + stable(x[k])).join(',') + '}';
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-async function boot() {
+async function boot({ startupFails = false } = {}) {
   const page = buildPage();
   const downloads = [];
   const solver = { mode: 'ok', hold: false, pending: [] };
@@ -113,7 +113,7 @@ async function boot() {
   g.URL.createObjectURL = (blob) => { downloads.push(blob); return 'blob:test'; };
   g.URL.revokeObjectURL = () => {};
   g.Worker = class {
-    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') setTimeout(() => this.onmessage?.({ data: { ready: true } }), 0); }
+    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') setTimeout(() => this.onmessage?.({ data: startupFails ? { fatal: 'Engine unavailable' } : { ready: true } }), 0); }
     terminate() { this.dead = true; }
     postMessage(msg) {
       if (this.kind === 'compiler') {
@@ -195,6 +195,9 @@ test('badge and JSON export follow the run state of the current revision', async
   ids['graph-request'].dispatchEvent({ type: 'input' });
   assert.equal(pill.textContent, 'NOT VALIDATED');
   assert.equal(ids['series-results'].textContent, '');
+  assert.equal(ids['series-results'].dataset.revision, undefined);
+  assert.deepEqual(ids['series-status'].dataset, {});
+  assert.equal(ids['series-waveform'].hidden, true);
   assert.equal(panel.hidden, true);
 
   // Restoring the same circuit does not bring the old result back
@@ -258,4 +261,20 @@ test('Simulate is active whenever a schematic is shown and never invents a resul
   await tick(5);
   assert.deepEqual(seen, ['unsupported', 'unsupported']);
   assert.equal(ids['series-results'].textContent, '');
+});
+
+
+test('solver startup failure does not masquerade as loading or attach a run', async () => {
+  const s = await boot({ startupFails: true });
+  const events = [];
+  s.ids['series-results'].addEventListener('simulation:unavailable', () => events.push('unavailable'));
+  s.ids['series-results'].addEventListener('simulation:loading', () => events.push('loading'));
+  s.ids['series-load'].click();
+  await tick(10);
+  s.ids['series-run'].click();
+  assert.deepEqual(events, ['unavailable']);
+  assert.match(s.ids['series-status'].textContent, /could not start/);
+  assert.equal(s.pill.dataset.run, 'not_run');
+  assert.equal((await s.exportJson()).simulation_status, 'not_run');
+  assert.equal(s.ids['series-results'].textContent, '');
 });

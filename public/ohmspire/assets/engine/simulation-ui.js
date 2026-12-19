@@ -6,6 +6,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
   let worker=null,ready=false,phase=null,timer=null,loadTimer=null;
+  let startupError=null;
   // Simulate is active whenever a schematic is on screen; only a run in progress or no schematic disables it.
   const tell=(type)=>results.dispatchEvent(new CustomEvent(type,{bubbles:true}));
   const update=()=>{run.hidden=false;run.disabled=!current()||!!phase;cancel.hidden=!phase;};
@@ -34,9 +35,19 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:out}));
   }
   function start(){
-    try{worker=new Worker(workerUrl);}catch{status.textContent='Browser solver unavailable.';return;}
+    startupError=null;
+    const unavailable=()=>{
+      startupError='Browser solver could not start. Reload to retry.';
+      status.textContent=startupError;
+    };
+    try{worker=new Worker(workerUrl);}catch{unavailable();return;}
     const owner=worker;
-    const fail=()=>{if(owner===worker){const item=phase;stop(false);if(item)report(item,'failed');status.textContent='Browser solver could not start. Reload to retry.';}};
+    const fail=()=>{
+      if(owner!==worker)return;
+      const item=phase;
+      stop(false);unavailable();
+      if(item)report(item,'failed');
+    };
     loadTimer=setTimeout(fail,20000);
     worker.onerror=fail;
     worker.onmessage=({data})=>{
@@ -56,9 +67,10 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     const row=current();
     if(!row||phase)return;
     if(!profile.admits(row.project.design_inputs)){tell('simulation:unsupported');return;}
+    if(startupError){status.textContent=startupError;tell('simulation:unavailable');return;}
     if(!ready){tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
     phase=row;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
-    results.textContent='';delete results.dataset.revision;document.getElementById('series-waveform').hidden=true;
+    clearResult();
     timer=setTimeout(()=>{stop();report(row,'failed');status.textContent='Simulation timed out.';},10000);
     try{
       const checked=await verify(row);
@@ -68,11 +80,18 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     }catch(e){if(phase===row){clear();report(row,'failed');status.textContent='Simulation blocked: '+e.message;}}
   });
   cancel.addEventListener('click',()=>{if(phase){const item=phase;stop();report(item,'not_run');status.textContent='Simulation cancelled.';}});
+  function clearResult(){
+    results.textContent='';
+    delete results.dataset.revision;
+    for(const key of ['deckSha256','solveMs','heapBytes'])delete status.dataset[key];
+    const plot=document.getElementById('series-waveform');
+    plot.hidden=true;plot.replaceChildren();
+  }
   changed(()=>{
     if(phase)stop();
-    results.textContent='';delete results.dataset.revision;delete status.dataset.deckSha256;
-    const plot=document.getElementById('series-waveform');plot.hidden=true;plot.replaceChildren();status.textContent='';
+    clearResult();status.textContent=startupError??'';
     update();
+    tell('simulation:reset');
   });
   update();start();
 };
