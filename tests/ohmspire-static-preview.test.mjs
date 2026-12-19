@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 11);
+  assert.equal(expected.size, 34);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -56,9 +56,20 @@ test('all four documents use only sibling Ohmspire routes and local assets', () 
     assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
   }
 });
-test('only the four canonical HTML routes receive the original strict headers', () => {
+test('Ohmspire HTML and worker headers are scoped; only solver Worker can compile WASM', () => {
   const lines = readFileSync(join(root, 'public', '_headers'), 'utf8').trimEnd().split('\n').filter(line => !line.startsWith('#'));
-  assert.deepEqual(lines, routes.flatMap(route => ['/ohmspire/' + route, '  Content-Security-Policy: ' + csp, '  Referrer-Policy: no-referrer']));
+  assert.deepEqual(lines, routes.flatMap(route => ['/ohmspire/' + route,
+    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self'; worker-src 'self'" : ''),
+    '  Referrer-Policy: no-referrer']).concat([
+    '/ohmspire/assets/engine/series-worker.js',
+    "  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'",
+    '  X-Content-Type-Options: nosniff','  Referrer-Policy: no-referrer',
+    '/ohmspire/assets/engine/compiler-worker.js',
+    "  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'none'; base-uri 'none'",
+    '  X-Content-Type-Options: nosniff','  Referrer-Policy: no-referrer',
+    '/ohmspire/assets/engine/ngspice.wasm',
+    '  Content-Type: application/wasm','  X-Content-Type-Options: nosniff',
+  ]));
 });
 test('no indexing, tracking, inline script, embedded service or feedback collection', () => {
   for (const path of documents) {
@@ -67,8 +78,11 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, 1);
-    // The redesigned home page carries its own script; the other three pages keep ui.js.
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 10 : 1);
+    for (const [, attrs, body] of scripts) {
+      assert.match(attrs, /src="(?:\.\/|\.\.\/)assets\/(?:engine\/)?[a-z.-]+\.js"/);
+      assert.equal(body, '');
+    }
     assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/landing\.js"/ : /src="(?:\.\/|\.\.\/)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
     assert.equal((html.match(/data-upcoming>/g) ?? []).length, 2);
@@ -77,7 +91,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
   assert.doesNotMatch(read('assets/ui.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
   assert.doesNotMatch(read('assets/landing.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
 });
-test('approved headline, supported preview features and historical waveform are retained', () => {
+test('approved landing and validation remain; the Studio advertises only the supported simulation', () => {
   const home = read('index.html');
   assert.match(home, /Imagine\.<br>Design\.<br><em>Simulate\.<\/em>/);
   assert.match(home, /The initial student pilot and beta will be free/);
@@ -85,12 +99,22 @@ test('approved headline, supported preview features and historical waveform are 
   assert.match(css, /font-size:clamp\(52\.8px,6\.16vw,95\.92px\);\s*font-weight:700;\s*line-height:1\.12;\s*letter-spacing:-\.04em/);
   const studio = read('circuit-studio/index.html');
   assert.match(studio, /Ohmspire already has a working ngspice simulation foundation\./);
-  assert.match(studio, /Interactive simulations aren't available in this preview yet\./);
-  assert.match(studio, /READ-ONLY PREVIEW/);
-  const points = studio.match(/<polyline class="curve" points="([^"]+)"/)?.[1];
-  assert.equal(points.trim().split(/\s+/).length, 505);
-  assert.match(studio, /Matches the archived Design 1 ngspice topology/);
+  assert.match(studio, /The series RL example runs entirely on your device/);
+  assert.match(studio, /Other circuits in this preview are schematic-only/);
+  assert.match(studio, /Simulate series RL/);
+  assert.equal(digest('assets/engine/ngspice.wasm'),'82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018');
+  const archiveDigest = createHash('sha256');
+  for (const suffix of ['01', '02']) archiveDigest.update(readFileSync(join(preview, 'assets/engine/build-source/ngspice-47.tar.gz.part' + suffix)));
+  assert.equal(archiveDigest.digest('hex'),'894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f');
   assert.match(read('engineering-validation/index.html'), /NOT RUN/);
   assert.equal((read('engineering-validation/index.html').match(/class="case-card"/g) ?? []).length, 6);
   for (const path of documents) for (const value of ['system','light','dark']) assert.ok(read(path).includes('value="' + value + '"'));
+});
+
+test('Ohmspire visitor text does not expose internal design identifiers', () => {
+  for (const path of documents) {
+    assert.doesNotMatch(read(path), /\bPV[-_ ]?00[1-6]\b|\bA0[1-9]\.\d+\b|\bM[1-8]\.\d+\b(?=\s*(?:<|$))/i, path);
+  }
+  const validation = read('engineering-validation/index.html');
+  for (let i = 1; i <= 6; i++) assert.match(validation, new RegExp('Design ' + i + '\\b'));
 });

@@ -1,0 +1,378 @@
+'use strict';
+// Browser-side compiler; deliberately does not import or execute the integrity gate.
+(function () {
+const {hasOwn} = Object;
+const encoder = new TextEncoder();
+const identical = (a,b) => a===b || (Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>identical(x,b[i])));
+const require = (ok,reason) => { if(!ok) throw new Error(reason); };
+const object = o => o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.getPrototypeOf(o)===null;
+const sorted = (items,cmp) => [...items].sort(cmp);
+const cmp = (a,b) => a<b?-1:a>b?1:0;
+const tuple = (a,b) => { for(let i=0;i<a.length&&i<b.length;i++){const c=cmp(a[i],b[i]);if(c)return c;}return cmp(a.length,b.length); };
+const fields = (o,keys,maybe=[]) => {
+  keys=[...keys];
+  require(object(o)&&keys.every(k=>hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||maybe.includes(k)),
+    'Unsupported graph or layout fields');
+};
+const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)&&s!=='SCHEMATIC_RETURN';
+const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
+const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
+const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
+const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET'};
+const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
+const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`};
+const aliases={IN:'VIN',OUT:'VOUT'};
+const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
+class FloatToken {constructor(value){this.value=value;}}
+// Parse before normalization, so duplicate escaped keys and float/int token
+// distinctions cannot be erased by the native JSON parser.
+function decode(raw) {
+  require(typeof raw==='string'&&encoder.encode(raw).length>0&&encoder.encode(raw).length<=32768,'Schematic request exceeds 32 KiB');
+  let i=0;
+  const skip=()=>{while(i<raw.length&&' \n\t\r'.includes(raw[i]))i++;};
+  const pos=()=>{
+    const before=raw.slice(0,i), lines=before.split('\n');
+    return `line ${lines.length} column ${[...lines.at(-1)].length+1} (char ${[...before].length})`;
+  };
+  const fail=reason=>{throw Error(`${reason}: ${pos()}`);};
+  const string=()=>{
+    const start=i++;
+    for(;i<raw.length;i++){
+      if(raw[i]==='"')return JSON.parse(raw.slice(start,++i));
+      if(raw[i]==='\\'){
+        const p=i; const ch=raw[++i];
+        if(ch===undefined){i=start;fail('Unterminated string starting at');}
+        if(ch==='u'&&!/^[0-9a-fA-F]{4}$/.test(raw.slice(i+1,i+5)))fail('Invalid \\uXXXX escape');
+        if(!'"\\/bfnrtu'.includes(ch)){i=p;fail('Invalid \\escape');}
+      }else if(raw.charCodeAt(i)<32)fail('Invalid control character at');
+    }
+    i=start;fail('Unterminated string starting at');
+  };
+  // A stack of explicit containers keeps valid diagnostic work independent
+  // of browser call-stack size. The 32 KiB byte cap bounds the whole parse.
+  // Python's recursion ceiling varies with OS/build/call depth near its limit.
+  const frames=[];
+  let v;
+  const append=x=>{
+    const outer=frames.at(-1);
+    if(!outer){v=x;return;}
+    if(outer.list)outer.items.push(x);
+    else outer.items.push([outer.key,x]);
+    outer.state='after';
+  };
+  const finish=()=>{
+    const frame=frames.pop();
+    if(frame.list)return append(frame.items);
+    const out=Object.create(null);
+    for(const [k,x] of frame.items){require(!hasOwn(out,k),'Duplicate JSON field');out[k]=x;}
+    append(out);
+  };
+  function consume(){
+    skip();
+    if(raw[i]==='"')return append(string());
+    if(raw[i]==='['||raw[i]==='{'){
+      const list=raw[i++]==='[';
+      if(frames.length>=9990)
+        throw Error('maximum recursion depth exceeded while decoding a JSON '+(list?'array':'object')+' from a unicode string');
+      frames.push({list,state:'first',items:[]});
+      return;
+    }
+    const a=raw.slice(i);
+    if(/^(NaN|Infinity|-Infinity)/.test(a))throw Error('Non-finite JSON number');
+    for(const [word,result] of [['true',true],['false',false],['null',null]])
+      if(a.startsWith(word)){i+=word.length;return append(result);}
+    const m=a.match(/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
+    if(!m)fail('Expecting value');
+    i+=m[0].length;
+    const decimal=/[.eE]/.test(m[0]),digits=m[0].length-Number(m[0].startsWith('-'));
+    if(!decimal&&digits>4300)throw Error(`Exceeds the limit (4300 digits) for integer string conversion: value has ${digits} digits; use sys.set_int_max_str_digits() to increase the limit`);
+    const n=Number(m[0]);
+    append(decimal?new FloatToken(n):n);
+  }
+  consume();
+  while(frames.length){
+    skip();
+    const frame=frames.at(-1),close=frame.list?']':'}';
+    if(frame.state==='after'){
+      if(raw[i]===close){i++;finish();continue;}
+      if(raw[i]!==',')fail("Expecting ',' delimiter");
+      i++;frame.state='item';continue;
+    }
+    if(frame.state==='first'&&raw[i]===close){i++;finish();continue;}
+    if(!frame.list){
+      if(raw[i]!=='"')fail('Expecting property name enclosed in double quotes');
+      frame.key=string();
+      skip();if(raw[i]!==':')fail("Expecting ':' delimiter");
+      i++;
+    }
+    consume();
+  }
+  skip();if(i!==raw.length)fail('Extra data');
+  require(object(v)&&Object.keys(v).length===2&&hasOwn(v,'graph')&&hasOwn(v,'layout'),'Expected only a graph and layout');
+  return v;
+}
+function validate(graph,layout,bank){
+  fields(graph,['schema','title','mode','components'],['id']);
+  require(graph.schema===1&&graph.mode==='schematic-only','Only schematic-only graphs are admitted');
+  require(typeof graph.title==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ()/.,+'_-]{0,79}(?![\s\S])/.test(graph.title)&&graph.title===graph.title.trim(),'Invalid circuit title');
+  require(!hasOwn(graph,'id')||typeof graph.id==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,23}(?![\s\S])/.test(graph.id),'Invalid optional design ID');
+  const parts=graph.components, refs=new Set(), counts=new Map();
+  require(Array.isArray(parts)&&parts.length>=2&&parts.length<=24,'Component budget exceeded');
+  for(const item of parts){
+    fields(item,['ref','type','value','pins']);
+    const {ref,type,value,pins}=item;
+    require(name(ref)&&!refs.has(ref),'Invalid or repeated designator');refs.add(ref);
+    require(typeof type==='string'&&hasOwn(bank,type),'Unsupported component type');
+    require(typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_-]{0,23}(?![\s\S])/.test(value)&&value===value.trim(),'Invalid component value text');
+    require(!hasOwn(fixed,type)||fixed[type]===value,'Unverified part or mismatched symbol descriptor');
+    require(!hasOwn(stimuli,type)||new RegExp('^'+stimuli[type]+'(?![\\s\\S])','u').test(value),'Unsupported stimulus or motor label');
+    fields(pins,Object.keys(bank[type].pins));
+    const nets=Object.values(pins);
+    require(nets.every(n=>n==='0'||name(n)),'Invalid or reserved net name');
+    require(new Set(nets).size===nets.length,'Local pin short outside supported subset');
+    require(type!=='ground'||pins.REF==='0'&&value==='0 V','Reference symbol must use 0 V');
+    require(!['and','schmitt'].includes(type)||pins.GND==='0','Logic ground must be circuit reference');
+    for(const n of nets)counts.set(n,(counts.get(n)||0)+1);
+  }
+  require(parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2&&[...counts.values()].every(v=>v>=2),'Missing reference or dangling net');
+  const reachable=new Set(['0']);
+  for(const _ of parts)for(const p of parts){
+    const n=Object.values(p.pins);if(n.some(k=>reachable.has(k)))n.forEach(k=>reachable.add(k));
+  }
+  require(reachable.size===counts.size,'Disconnected circuit island');
+  const nets=new Map();
+  const components=parts.map(({ref,type,value:display,pins})=>{
+    const canonicalPins=Object.entries(bank[type].pins).map(([role,[,,pin_id]])=>{
+      const name=pins[role]==='0'?'SCHEMATIC_RETURN':pins[role];
+      if(!nets.has(name))nets.set(name,[]);
+      nets.get(name).push({component_ref:ref,pin_id});
+      return {pin_id,name:role,role:null,no_connect:false};
+    });
+    let value=null,part_number=null;
+    if(hasOwn(dims,type)){
+      const [suffix,unit]=dims[type], m=display.match(new RegExp(`^(\\d+(?:\\.\\d+)?) ([kmµn]?)${suffix}(?![\\s\\S])`));
+      require(m,'Expected explicit bounded SI display value');
+      value={magnitude:Number(m[1])*scale[m[2]],unit};
+      require(value.magnitude>0||type==='vdc','1 validation error for CircuitComponent');
+    }
+    if(type==='and'||type==='schmitt'){
+      require(display===(type==='and'?'SN74LVC1G08':'SN74LVC1G14'),'Unqualified symbol to part mapping');
+      part_number=display;
+    }
+    if(type==='schmitt')canonicalPins.push({pin_id:'1',name:'NC',role:null,no_connect:true});
+    return {reference:ref,kind:hasOwn(special,type)?special[type]:type,value,model_parameters:null,part_number,pins:canonicalPins};
+  });
+  for(const p of components)if(p.value){
+    const m=p.value.magnitude;
+    require(Number.isFinite(m)&&(m===0&&p.kind==='vdc'||m>=1e-12&&m<=1e9),'Value outside the bounded schematic range');
+  }
+  fields(layout,['sheet','placements','label_at'],['net_labels']);
+  pair(layout.sheet,600,3200,50);
+  fields(layout.placements,refs);
+  fields(layout.label_at,parts.filter(p=>p.type!=='ground').map(p=>p.ref));
+  for(const a of Object.values(layout.placements)){
+    require(Array.isArray(a)&&(a.length===3||a.length===4),'Invalid placement');
+    pair(a.slice(0,2),0,3200,50);
+    require([0,90,180,270].includes(a[2])&&(a.length===3||typeof a[3]==='boolean'),'Invalid symbol orientation');
+  }
+  for(const a of Object.values(layout.label_at))pair(a,0,3200);
+  if(hasOwn(layout,'net_labels')){
+    require(object(layout.net_labels)&&Object.keys(layout.net_labels).length<=Math.min(24,counts.size)&&
+      Object.keys(layout.net_labels).every(k=>k!=='0'&&counts.has(k)),'Invalid or excessive port labels');
+    for(const [n,l] of Object.entries(layout.net_labels)){
+      fields(l,['at','offset'],['display']);pair(l.at,0,3200,50);
+      if(Array.isArray(l.offset))l.offset=l.offset.map(x=>x instanceof FloatToken?x.value:x);
+      require((identical(l.offset,[12,-12])||identical(l.offset,[12,52]))&&
+        (!hasOwn(l,'display')||l.display===n||(hasOwn(aliases,n)&&l.display===aliases[n])),'Invalid port label placement or alias');
+    }
+  }
+  return {name:graph.title,ground_net:'SCHEMATIC_RETURN',components,nets:[...nets].map(([name,connections])=>({name,connections}))};
+}
+const plus=(p,q)=>[p[0]+q[0],p[1]+q[1]];
+const key=(p)=>p.join(',');
+const pt=(k)=>k.split(',').map(Number);
+const man=(p,q)=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1]);
+const steps=[[50,0],[0,50],[-50,0],[0,-50]];
+const box=ps=>[Math.min(...ps.map(p=>p[0])),Math.min(...ps.map(p=>p[1])),Math.max(...ps.map(p=>p[0])),Math.max(...ps.map(p=>p[1]))];
+const corners=([x,y,r,b])=>[[x,y],[x,b],[r,y],[r,b]];
+const meet=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+const mult=([a,b,c,d],[x,y])=>[a*x+c*y,b*x+d*y];
+function* cover([x,y,r,b],pad){
+  for(let i=Math.ceil((x-pad)/50)*50;i<=r+pad;i+=50)
+    for(let j=Math.ceil((y-pad)/50)*50;j<=b+pad;j+=50)yield [i,j];
+}
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'})[c]);
+const render=(tag,attr,body)=>`<${tag}${Object.entries(attr).map(([k,v])=>` ${k}="${escape(v)}"`).join('')}${body===undefined?'/>':`>${body}</${tag}>`}`;
+const line=(p,q,attrs)=>render('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],...attrs});
+const repr=(p)=>`(${p[0]}, ${p[1]})`;
+const pyAtom=x=>x===undefined?'None':Array.isArray(x)?'('+x.map(v=>typeof v==='string'?"'"+v+"'":Array.isArray(v)?repr(v):v).join(', ')+')':typeof x==='string'?"'"+x+"'":String(x);
+class Heap{
+  constructor(){this.items=[];}
+  push(row){
+    const h=this.items;let i=h.length;h.push(row);
+    while(i){const p=(i-1)>>1;if(tuple(h[p],row)<=0)break;h[i]=h[p];i=p;}
+    h[i]=row;
+  }
+  pop(){
+    const h=this.items,min=h[0],v=h.pop();
+    if(h.length){let i=0;while(i*2+1<h.length){let k=i*2+1;if(k+1<h.length&&tuple(h[k+1],h[k])<0)k++;if(tuple(v,h[k])<=0)break;h[i]=h[k];i=k;}h[i]=v;}
+    return min;
+  }
+}
+function route(begin,goals,blocked,limits,forbid,crossings,guard){
+  const h=new Heap(), id=(p,head)=>key(p)+','+head;
+  const beginId=id(begin,-1);
+  h.push([0,...begin,-1]);
+  const prev=new Map([[beginId,null]]), dist=new Map([[beginId,0]]);
+  while(h.items.length){
+    guard();
+    const [cost,x,y,head]=h.pop(),p=[x,y], state=id(p,head);
+    if(cost!==dist.get(state))continue;
+    if(goals.has(key(p))){
+      const path=[];
+      for(let s=state;s!==null;s=prev.get(s))path.push(pt(s).slice(0,2));
+      return path.reverse();
+    }
+    for(let i=0;i<4;i++){
+      const d=steps[i];let q=plus(p,d),k=key(q);
+      const jump=crossings.has(k)&&crossings.get(k)!==i%2;
+      if(jump){q=plus(q,d);k=key(q);}
+      if(blocked.has(k)||forbid.has(k)||q[0]<50||q[1]<50||q[0]>limits[0]-50||q[1]>limits[1]-50)continue;
+      const next=id(q,i),n=cost+10+(head!==-1&&head!==i?6:0)+(jump?30:0);
+      if(n<(dist.get(next)??1e9)){dist.set(next,n);prev.set(next,state);h.push([n,...q,i]);}
+    }
+  }
+  return null;
+}
+function draw(graph,layout,bank,guard){
+  const dim=layout.sheet,inst=new Map(), anchors=new Map(), occupied=new Map(), groups=new Map();
+  for(const item of graph.components){
+    const {ref,type}=item,sy=bank[type], [x,y,angle,flip]=layout.placements[ref];
+    const m=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0]][angle/90].map((n,k)=>flip&&k>=2?-n:n);
+    const at=p=>plus([x,y],mult(m,p)),body=box(corners(sy.body).map(at));
+    require([...inst.values()].every(old=>!meet(body,old.body)),'Component-body collision');
+    inst.set(ref,{body,m,x,y,sy,item,at});
+    for(const p of cover(body,12)){
+      const pk=key(p);require((occupied.get(pk)??ref)===ref,'Body intersects another symbol or pin lead');
+      occupied.set(pk,ref);
+    }
+    for(const [role,[local,normal]] of Object.entries(sy.pins)){
+      const net=item.pins[role],p=at(local),q=plus(p,mult(m,normal)),pk=key(p);
+      require(!anchors.has(pk)&&p.every(v=>v%50===0),'Overlapping or off-grid pin');
+      require(q[0]>=50&&q[0]<=dim[0]-50&&q[1]>=50&&q[1]<=dim[1]-50,'Pin outside sheet');
+      anchors.set(pk,{ref,role,net,p,q});
+      if(!groups.has(net))groups.set(net,[]);
+      groups.get(net).push([p,q]);
+      for(const v of cover(box([p,at(sy.leads[role])]),10)){
+        const k=key(v);if(k===pk)continue;
+        require(!occupied.has(k)||occupied.get(k)===ref,'Pin lead crosses another component');
+        occupied.set(k,ref);
+      }
+    }
+  }
+  for(const {p,q,ref} of anchors.values()){
+    const k=key(q),m=occupied.get(k),a=anchors.get(k);
+    require((occupied.get(key(p))??ref)===ref&&!m&&!a,
+      `Pin obstructed: ${ref} p=${repr(p)} q=${repr(q)} occupancy.get(q)=${pyAtom(m)} anchors.get(q)=${pyAtom(a&&[a.ref,a.role,a.net,a.q])}`);
+  }
+  const wires=new Map(),reserved=new Map(),used=new Map(), jumped=new Set();
+  const put=(p,q,net)=>{
+    if(tuple(p,q)>0)[p,q]=[q,p];wires.set(key(p)+';'+key(q),[p,q,net]);
+  };
+  for(const {p,q,net} of anchors.values()){
+    require(!reserved.has(key(q)),'Pin escapes collide');reserved.set(key(q),net);put(p,q,net);used.set(key(p),net);
+  }
+  for(const [k,v] of reserved)used.set(k,v);
+  for(const [net,pairs] of sorted(groups,(a,b)=>Number(a[0]==='0')-Number(b[0]==='0')||a[1].length-b[1].length||cmp(a[0],b[0]))){
+    const goals=new Set([key(pairs[0][1])]);
+    for(const [,start] of pairs.slice(1)){
+      guard();
+      const forbid=new Set([...used].filter(([,n])=>n!==net).map(([k])=>k));
+      for(const [,q] of pairs){const k=key(q);if(k!==key(start)&&!goals.has(k))forbid.add(k);}
+      const crossings=new Map();
+      for(const p of sorted([...forbid].filter(k=>!anchors.has(k)&&!occupied.has(k)&&!jumped.has(k)&&!reserved.has(k)).map(pt),tuple)){
+        guard();
+        const incident=[];
+        for(const [a,b] of wires.values())if(identical(p,a))incident.push(b);else if(identical(p,b))incident.push(a);
+        if(incident.length===2&&identical(plus(...incident),[2*p[0],2*p[1]])&&incident.every(q=>man(p,q)===50))crossings.set(key(p),incident[0][1]===p[1]?0:1);
+      }
+      const path=route(start,goals,occupied,dim,new Set([...forbid,...anchors.keys(),...jumped]),crossings,guard);
+      if(!path)throw Error(`net='${net}' start=${repr(start)} goals={${[...goals].map(k=>repr(pt(k))).join(', ')}}: No unambiguous route; adjust placement, not electrical connectivity`.slice(0,160));
+      for(let i=1;i<path.length;i++){
+        const p=path[i-1],q=path[i];
+        if(man(p,q)===100)jumped.add(key([(p[0]+q[0])/2,(p[1]+q[1])/2]));
+        put(p,q,net);used.set(key(p),net);used.set(key(q),net);
+        require(wires.size<=1400,'Schematic wire budget exceeded');
+      }
+      path.forEach(p=>goals.add(key(p)));
+    }
+  }
+  const blocked=[...inst.values()].map(r=>r.body);
+  for(const {p,ref,role} of anchors.values()){const {at,sy}=inst.get(ref);blocked.push(box([p,at(sy.leads[role])]));}
+  const offsets=[[0,0],[0,-50],[0,50],[50,0],[-50,0],[0,-100],[0,100],[100,0],[-100,0],[0,-150],[0,150],[150,0],[-150,0]];
+  const rest=[];
+  for(let x=-300;x<=300;x+=50)for(let y=-250;y<=250;y+=50)if(!offsets.some(o=>identical(o,[x,y])))rest.push([x,y]);
+  offsets.push(...rest.sort((a,b)=>man(a,[0,0])-man(b,[0,0])||Math.abs(a[1])-Math.abs(b[1])||tuple(a,b)));
+  function label(ref,x,y,title,value,fixed=false){
+    const width=Math.trunc(Math.max(title.length*0.68,value.length*0.62)*48)+20;
+    for(const [dx,dy] of fixed?[[0,0]]:offsets){
+      guard();
+      const xx=x+dx,yy=y+dy,r=[xx,yy-49,xx+width,yy+(value?55:10)];
+      if(r[0]<10||r[1]<10||r[2]>dim[0]-10||r[3]>dim[1]-10||blocked.some(b=>meet(b,r))||
+        [...wires.values()].some(([p,q])=>meet(r,box([p,q]))))continue;
+      blocked.push(r);
+      return render('g',{'data-label':ref},render('text',{x:xx,y:yy},escape(title))+
+        (value?render('text',{x:xx,y:yy+49,class:'ss-value'},escape(value)):''));
+    }
+    throw Error('No readable label placement: '+ref);
+  }
+  const labels=[];
+  for(const [ref,{item}] of inst)if(item.type!=='ground')labels.push(label(ref,...layout.label_at[ref],ref,item.value));
+  for(const {p,ref,role} of anchors.values()){
+    const {item,sy}=inst.get(ref);
+    if(['and','schmitt'].includes(item.type)&&['GND','VCC'].includes(role))
+      labels.push(label(ref+'.'+role,p[0]+60,p[1]+18,role+' '+sy.pins[role][2],''));
+  }
+  for(const [net,row] of Object.entries(layout.net_labels??{})){
+    const p=row.at,[dx,dy]=row.offset,pk=key(p);
+    require(groups.has(net)&&[...wires.values()].some(([a,b,n])=>n===net&&(identical(a,p)||identical(b,p)))&&
+      !anchors.has(pk)&&!jumped.has(pk),'Net label is not anchored on its wire');
+    labels.push(render('g',{'data-net-anchor':p.join(' ')},label('@'+net,p[0]+dx,p[1]+dy,row.display??net,'',true)));
+  }
+  const degree=new Map();
+  for(const [p,q] of wires.values())for(const k of [key(p),key(q)])degree.set(k,(degree.get(k)||0)+1);
+  const lines=sorted(wires.values(),(a,b)=>tuple(a[0],b[0])||tuple(a[1],b[1])).map(([p,q,n])=>{
+    if(man(p,q)===50)return line(p,q,{'data-wire':n});
+    const [x,y]=p,[u,v]=q, dx=Math.floor((u-x)/100),dy=Math.floor((v-y)/100);
+    return render('path',{d:`M${x} ${y}L${x+31*dx} ${y+31*dy}M${u-31*dx} ${v-31*dy}L${u} ${v}`,'data-wire':n,'data-crossing':'unjoined'});
+  }).join('');
+  const art=[...inst].map(([ref,{item,m,x,y,sy}])=>{
+    let a=sy.art;
+    if(['vdc','vac','pulse'].includes(item.type)&&m[1])a=a.replace(/<text x="(-?\d+)" y="(-?\d+)"[^<>]*>[+−]<\/text>/g,(mark,xx,yy)=>{
+      const x=Number(xx),y=Number(yy),[a,b,c,d]=m;
+      return mark.replace('<text',`<text transform="matrix(${[a,c,b,d,x-a*x-b*y,y-c*x-d*y].join(' ')})"`);
+    });
+    return render('g',{'data-ref':ref,'data-kind':item.type,transform:`matrix(${[...m,x,y].join(' ')})`},a);
+  }).join('');
+  const dots=sorted([...degree].filter(([,d])=>d>=3).map(([k])=>pt(k)),tuple).map(([cx,cy])=>render('circle',{cx,cy,r:15,'data-join':'true'})).join('');
+  guard();
+  return render('svg',{xmlns:'http://www.w3.org/2000/svg',class:'diagram shared-schematic',viewBox:`0 0 ${dim.join(' ')}`,role:'img','aria-label':graph.title},
+    render('title',{},escape(graph.title))+render('desc',{},'Electrical schematic. See the circuit project for exact pin and net mappings.')+
+    render('g',{class:'ss-wires',fill:'none',stroke:'currentColor','stroke-width':7,'stroke-linecap':'round'},lines)+
+    render('g',{class:'ss-symbols',fill:'none',stroke:'currentColor','stroke-width':7},art)+
+    render('g',{class:'ss-labels',fill:'currentColor','font-family':'system-ui,sans-serif','font-size':46},labels.join(''))+
+    render('g',{class:'ss-nodes',fill:'currentColor'},dots));
+}
+globalThis.ohmspireCompile = function(raw,bank){
+  const started=performance.now(), {graph,layout}=decode(raw);
+  const routingStarted=performance.now();
+  const guard=()=>require(performance.now()-routingStarted<=2000,'Schematic compilation exceeded its time budget');
+  const circuit=validate(graph,layout,bank);guard();
+  const svg=draw(graph,layout,bank,guard);
+  require(encoder.encode(svg).length<=180000,'Schematic exceeds serialized size budget');
+  const project={format:'ohmspire-schematic-project-v1',circuit,design_inputs:graph,layout,simulation_status:'not_supported'};
+  const candidate={svg,project,compile_ms:performance.now()-started};
+  require(encoder.encode(JSON.stringify(candidate)).length<=320000,'Schematic response exceeds size budget');
+  return candidate;
+};
+})();

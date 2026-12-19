@@ -1,9 +1,9 @@
-# Apply only to the four canonical Ohmspire HTML documents.
+# Ohmspire HTML and scoped Circuit Studio worker protections.
 /ohmspire/
   Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
   Referrer-Policy: no-referrer
 /ohmspire/circuit-studio/
-  Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'
   Referrer-Policy: no-referrer
 /ohmspire/engineering-validation/
   Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
@@ -11,3 +11,14 @@
 /ohmspire/about/
   Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
   Referrer-Policy: no-referrer
+/ohmspire/assets/engine/series-worker.js
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/ohmspire/assets/engine/compiler-worker.js
+  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'none'; base-uri 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/ohmspire/assets/engine/ngspice.wasm
+  Content-Type: application/wasm
+  X-Content-Type-Options: nosniff

@@ -1,0 +1,146 @@
+'use strict';
+/* Presentation only: the exact admitted SVG remains untouched. */
+globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
+  const toolbar=document.createElement('div');
+  toolbar.className='schematic-toolbar';
+  toolbar.setAttribute('role','group');
+  toolbar.setAttribute('aria-label','Schematic navigation');
+  const controls=[
+    ['zoom-out','−','Zoom out'],['zoom-in','+','Zoom in'],
+    ['fit','Fit','Fit entire schematic'],['reset','Reset','Reset zoom']
+  ];
+  const percent=document.createElement('output');
+  percent.className='canvas-percent';
+  percent.setAttribute('aria-label','Zoom level');
+  const viewport=document.createElement('div');
+  viewport.className='schematic-viewport';
+  viewport.tabIndex=0;
+  viewport.setAttribute('aria-label','Schematic canvas. Use arrow keys to pan, plus or minus to zoom, or zero to fit.');
+  const layer=document.createElement('div');
+  layer.className='schematic-layer';
+  const [sheetX,sheetY,sheetW,sheetH]=diagram.getAttribute('viewBox').split(/\s+/).map(Number);
+  layer.style.width=sheetW+'px'; layer.style.height=sheetH+'px';
+  layer.append(diagram);
+  viewport.append(layer);
+  const project=Object.create(null);
+  const pointers=new Map();
+  let extent=null, fit=null, w=0,h=0, scale=1,x=0,y=0, frame=0, atFit=true;
+  const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+  function paint(){
+    if(frame)return;
+    frame=requestAnimationFrame(()=>{
+      frame=0;
+      layer.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+      const value=Math.round(100*scale/fit)+'%';
+      if(percent.value!==value) percent.value=value;
+    });
+  }
+  function constrain(){
+    const axis=(shift,min,max,span)=>{
+      const a=min*scale,b=max*scale;
+      // Keep part of the drawing recoverably in view, but allow empty margin.
+      const leash=Math.min(60,span/4);
+      return clamp(shift,leash-b,span-leash-a);
+    };
+    x=axis(x,extent.left,extent.right,w); y=axis(y,extent.top,extent.bottom,h);
+  }
+  function center(){
+    if(!fit)return;
+    scale=fit; x=w/2-extent.cx*scale; y=h/2-extent.cy*scale;
+    atFit=true; paint();
+  }
+  function reset(){center();}
+  function measure(){
+    if(!host.isConnected || !host.clientWidth)return;
+    if(!extent){
+      const b=diagram.getBBox();
+      if(!b.width||!b.height)return;
+      const pad=18; // SVG logical units: allow for strokes and junction emphasis.
+      const left=b.x-sheetX-pad,top=b.y-sheetY-pad,right=left+b.width+2*pad,bottom=top+b.height+2*pad;
+      extent={left,top,right,bottom,cx:(left+right)/2,cy:(top+bottom)/2};
+    }
+    const viewW=viewport.clientWidth;
+    const maxH=expanded?Math.max(200,Math.min(650,innerHeight*.62)):Math.max(200,Math.min(510,innerHeight*.52));
+    const minH=expanded?Math.min(300,maxH):Math.min(180,maxH);
+    const ideal=(viewW-28)*(extent.bottom-extent.top)/(extent.right-extent.left)+28;
+    viewport.style.height=clamp(ideal,minH,maxH)+'px';
+    const viewH=viewport.clientHeight;
+    if(!viewW||!viewH||(w===viewW&&h===viewH))return;
+    const old=fit, priorCenter=old?[(w/2-x)/scale,(h/2-y)/scale]:null;
+    w=viewW;h=viewH;
+    fit=Math.min((w-28)/(extent.right-extent.left),(h-28)/(extent.bottom-extent.top));
+    if(atFit||!old) center();
+    else{
+      scale=clamp(scale/old,.5,6)*fit;
+      x=w/2-priorCenter[0]*scale;y=h/2-priorCenter[1]*scale;
+      constrain();paint();
+    }
+  }
+  function zoom(factor,fromX=w/2,fromY=h/2,toX=fromX,toY=fromY){
+    if(!fit||!Number.isFinite(factor)||factor<=0)return;
+    const newScale=clamp(scale*factor,fit*.5,fit*6);
+    x=toX-(fromX-x)*newScale/scale;
+    y=toY-(fromY-y)*newScale/scale;
+    scale=newScale;atFit=false;constrain();paint();
+  }
+  function pan(dx,dy){
+    if(!fit)return;
+    x+=dx;y+=dy;atFit=false;constrain();paint();
+  }
+  Object.assign(project,{'zoom-in':()=>zoom(1.25),'zoom-out':()=>zoom(.8),fit:center,reset});
+  for(const [id,label,name] of controls){
+    const button=document.createElement('button');
+    button.type='button';button.dataset.canvas=id;button.textContent=label;
+    button.setAttribute('aria-label',name);
+    button.addEventListener('click',project[id]);
+    toolbar.append(button);
+  }
+  toolbar.insertBefore(percent,toolbar.children[2]);
+  host.append(toolbar,viewport);
+  viewport.addEventListener('wheel',event=>{
+    if(event.ctrlKey||event.metaKey)return; // leave browser zoom shortcuts intact
+    event.preventDefault();
+    const r=viewport.getBoundingClientRect(), unit=event.deltaMode===1?16:event.deltaMode===2?h:1;
+    zoom(Math.exp(-clamp(event.deltaY*unit,-320,320)*.0017),event.clientX-r.left,event.clientY-r.top);
+  },{passive:false});
+  viewport.addEventListener('keydown',event=>{
+    if(event.ctrlKey||event.metaKey||event.altKey)return;
+    const key={
+      ArrowLeft:()=>pan(32,0),ArrowRight:()=>pan(-32,0),ArrowUp:()=>pan(0,32),ArrowDown:()=>pan(0,-32),
+      '+':project['zoom-in'],'=':project['zoom-in'],'-':project['zoom-out'],'0':center,Home:reset
+    }[event.key];
+    if(typeof key==='function'){event.preventDefault();key();}
+  });
+  function location(event){
+    const r=viewport.getBoundingClientRect();return [event.clientX-r.left,event.clientY-r.top];
+  }
+  const span=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  viewport.addEventListener('pointerdown',event=>{
+    if(!fit||pointers.size>=2||(event.pointerType==='mouse'&&event.button!==0))return;
+    pointers.set(event.pointerId,location(event));viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add('panning');
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if(!pointers.has(event.pointerId))return;
+    const before=pointers.get(event.pointerId), after=location(event);
+    if(pointers.size===1)pan(after[0]-before[0],after[1]-before[1]);
+    else{
+      const other=[...pointers.entries()].find(([id])=>id!==event.pointerId)[1];
+      const old=span(before,other), next=span(after,other);
+      if(old>5&&next>5)zoom(next/old,...midpoint(before,other),...midpoint(after,other));
+    }
+    pointers.set(event.pointerId,after);
+  });
+  const release=event=>{
+    pointers.delete(event.pointerId);if(!pointers.size)viewport.classList.remove('panning');
+  };
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(type,release);
+  const observer=new ResizeObserver(measure);observer.observe(host);
+  window.addEventListener('resize',measure);
+  measure();
+  return ()=>{
+    observer.disconnect();window.removeEventListener('resize',measure);
+    if(frame)cancelAnimationFrame(frame);
+  };
+};

@@ -1,0 +1,27 @@
+Ohmspire browser engine preview: distribution notices
+
+ngspice 47
+- Copyright notices and applicable licenses: ngspice-LICENSE.txt
+- Exact upstream source (two downloads): build-source/ngspice-47.tar.gz.part01
+  and build-source/ngspice-47.tar.gz.part02. From the download directory, run:
+  cat ngspice-47.tar.gz.part01 ngspice-47.tar.gz.part02 > ngspice-47.tar.gz
+  Verify the reconstructed archive against the source SHA-256 below.
+- Complete build recipe and relinking wrapper: build-source/build.sh and build-source/ngwrap.c
+- The separately licensed numparam and cppduals portions and their source are in the
+  upstream archive. The distributed engine is unmodified from the qualified build.
+- Source SHA-256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+- WASM SHA-256: 82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018
+- To relink, keep ngwrap.c and build.sh together, set WORK to a directory
+  containing the supplied tarball, and run bash build.sh with Emscripten 6.0.12
+  in a disposable tree at tools/wasm/ngspice/. It writes to site/static/wasm/ngspice.
+  For experiments with a modified library, use a separate SOURCE archive/hash,
+  or modify the extracted source before the configure command in the recipe.
+
+KiCad-derived source symbols
+- Copyright the KiCad community. Based on KiCad symbol libraries at
+  https://gitlab.com/kicad/libraries/kicad-symbols/-/tree/4e17d7595f9691d45d97aea8ad64572652fb5bed
+- The compiler symbol collection (compiler-symbols.js) and normalized symbol
+  geometry portions of the schematic policy are licensed CC BY-SA 4.0, with
+  the KiCad library exception reproduced in LICENSE-KiCad.txt.
+- Normalized SVG geometry and annotations differ from original KiCad artwork.
+- No Xschem switch geometry is distributed in this browser preview.
