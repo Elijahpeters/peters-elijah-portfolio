@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Circuit Studio | Ohmspire AI</title><link rel="stylesheet" href="../assets/design.css"><link rel="stylesheet" href="../assets/site.css"><script src="../assets/ui.js" defer></script><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' https://formsubmit.co; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="../assets/engine/fixture-review.css"><link rel="stylesheet" href="../assets/studio.css"><script src="../assets/engine/fixture-data.js" defer></script><script src="../assets/engine/fixture-policy.js" defer></script><script src="../assets/engine/graph-admission.js" defer></script><script src="../assets/engine/integrity-gate.js" defer></script><script src="../assets/engine/schematic-canvas.js" defer></script><script src="../assets/engine/series-rl.js" defer></script><script src="../assets/engine/simulation-profile.js" defer></script><script src="../assets/engine/simulation-ui.js" defer></script><script src="../assets/engine/fixture-review.js" defer></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Circuit Studio | Ohmspire AI</title><link rel="stylesheet" href="../assets/design.css"><link rel="stylesheet" href="../assets/site.css"><script src="../assets/ui.js" defer></script><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' https://formsubmit.co; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="../assets/engine/fixture-review.css"><link rel="stylesheet" href="../assets/studio.css"><script src="../assets/engine/fixture-data.js" defer></script><script src="../assets/engine/series-rl.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to content</a><header class="site-head">
  <div class="wrap bar">
   <a class="brand" href="../" aria-label="Ohmspire AI home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8" fill="currentColor"/><path d="M6 18h5l4-9 4 12 3-5h3" fill="none" stroke="var(--mark)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ohmspire<i> AI</i></span></a>
@@ -55,10 +55,9 @@
   <div class="studio-ask" aria-label="Ask Ohmspire">
    <div class="studio-ask-top"><svg class="mini-bot" width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 8V3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="3" r="2.4" fill="currentColor"/><rect x="5" y="8" width="30" height="26" rx="11" fill="currentColor"/><rect x="9" y="13" width="22" height="15" rx="7" class="mini-visor"/><rect x="13" y="17" width="4" height="6" rx="2" class="mini-eye"/><rect x="23" y="17" width="4" height="6" rx="2" class="mini-eye"/></svg><label for="studio-ask">What do you want to build?</label></div>
    <div class="studio-askbox"><textarea id="studio-ask" rows="3" maxlength="300" placeholder="For example, a series RL circuit" autocomplete="off"></textarea><button type="button" id="studio-ask-go" class="studio-ask-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
-   <div class="studio-chips" aria-label="Examples"><button type="button" data-ask="Simulate a series RL circuit">Series RL circuit</button><button type="button" data-ask="Show me a buck converter">Buck converter</button><button type="button" data-ask="Full-wave bridge rectifier">Bridge rectifier</button><button type="button" data-ask="Lay out a PCB">PCB layout</button></div>
-   <ol class="think" id="think" aria-live="polite" hidden></ol>
-   <p id="studio-ask-out" class="studio-ask-out" role="status" aria-live="polite"></p>
-   <p class="studio-ask-note">The AI assistant isn’t live yet. These steps are what the page really does: it matches your words to the circuits Ohmspire already has.</p>
+   <div class="studio-chips" aria-label="Examples"><button type="button" data-ask="series RL circuit">Try an example: Series RL</button></div>
+   <div id="studio-ask-out" role="log" aria-label="Circuit chat" aria-live="polite"></div>
+   <p class="studio-ask-note">The AI assistant isn’t live yet: this chat matches keywords to circuits Ohmspire already has.</p>
   </div>
   <div class="simcard" id="simcard" hidden aria-label="Simulator">
    <div class="sim-top"><div><h3>Simulator</h3><p id="sim-sub">ngspice 47 · in this browser</p></div><span class="sim-state" id="sim-state">Idle</span></div>
@@ -81,18 +80,12 @@
     <section class="schem-pane" id="schematic" aria-label="Circuit schematic"></section></div>
   </div>
   <div class="simrow" aria-label="Simulation">
-   <button id="series-run" type="button" class="button primary sim-go" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg> Simulate</button>
+   <button id="series-run" type="button" class="button primary sim-go" aria-describedby="series-unavailable" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg> Simulate</button>
+   <p id="series-unavailable" class="studio-ask-note">Generate a circuit first</p>
    <button id="series-cancel" type="button" class="button" hidden>Cancel</button>
   </div>
  </div>
- <div class="engine" hidden>
-  <div class="workbar" id="workbar"><div><b>Circuit workspace</b><span>SCHEMATIC ONLY</span></div><span class="pill">NOT RUN</span></div>
-  <select id="fixture" aria-label="Circuit"><option value="">Choose a circuit</option></select>
-  <textarea id="graph-request" aria-label="Circuit graph"></textarea><button id="graph-generate" type="button">Generate schematic</button>
-  <p id="fixture-notice"></p><button id="fixture-restore" type="button" hidden>Restore previous circuit</button>
-  <button id="series-load" type="button">Load series RL example</button>
-  <p id="series-status"></p><p id="series-results"></p><figure id="series-waveform" hidden></figure>
- </div>
+
 </section>
 <h1 class="studio-title">Circuit Studio<span class="stop">.</span></h1>
 <section class="later" aria-label="Coming later"><span data-upcoming>PCB Studio <b>Coming Later</b></span><span data-upcoming>Documentation <b>Coming Later</b></span></section></main><footer class="site-foot"><div class="wrap"><a class="brand" href="../" aria-label="Ohmspire AI home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8" fill="currentColor"/><path d="M6 18h5l4-9 4 12 3-5h3" fill="none" stroke="var(--mark)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ohmspire<i> AI</i></span></a><p><a class="licences" href="../assets/engine/NOTICES.txt">Engine and symbol licences</a></p></div></footer></body></html>

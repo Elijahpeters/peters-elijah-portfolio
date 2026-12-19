@@ -52,5 +52,6 @@ test('the prompt boxes say plainly that the assistant is not live', () => {
   const studio = readFileSync(join(process.cwd(), 'public/ohmspire/circuit-studio/index.html'), 'utf8');
   assert.match(home, /The AI assistant isn’t live yet/);
   assert.match(studio, /The AI assistant isn’t live yet/);
-  for (const file of ['landing.js', 'ui.js']) assert.match(readFileSync(join(assets, file), 'utf8'), /AI assistant isn’t live yet/);
+  assert.match(studio, /this chat matches keywords to circuits Ohmspire already has/);
+  assert.match(readFileSync(join(assets, 'landing.js'), 'utf8'), /AI assistant isn’t live yet/);
 });

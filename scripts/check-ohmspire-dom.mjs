@@ -20,7 +20,13 @@ const blocked = process.argv.includes('--blocked');
 const file = path => baseline ? execFileSync('git',['show','b62a3241ed0a343bd279edae8733222c3fdb88b0:'+path],{cwd:root,maxBuffer:12_000_000}) : readFileSync(resolve(root,path));
 const site = 'public/ohmspire/';
 const prefix = site+'assets/engine/';
-const dom = new JSDOM(file(site+'circuit-studio/index.html').toString(), {
+let studioHtml = file(site+'circuit-studio/index.html').toString();
+// Engine-only regression fixture. There is no test mode in the visitor page.
+if(!baseline){
+ const [scripts,controls]=readFileSync(resolve(root,'scripts/fixtures/ohmspire-studio-engine.inc.html'),'utf8').split('<!-- WORKSPACE -->');
+ studioHtml=studioHtml.replace('</head>',scripts+'</head>').replace('</section>\n<h1 class="studio-title">',controls+'</section>\n<h1 class="studio-title">');
+}
+const dom = new JSDOM(studioHtml, {
  url:'https://example.test/ohmspire/circuit-studio/', pretendToBeVisual:true, runScripts:'outside-only'
 });
 const w=dom.window, d=w.document, id=x=>d.getElementById(x);
@@ -53,9 +59,19 @@ try {
   w.eval(file('public'+new URL(el.src).pathname).toString());
  }
  const wait=async cond=>{for(let i=0;i<500;i++){if(cond())return;await new Promise(r=>setTimeout(r,10));}throw Error('DOM condition timed out: '+id('fixture-notice').textContent+' '+id('studio-ask-out').textContent);};
- const ask=async text=>{id('studio-ask').value=text;id('studio-ask').dispatchEvent(new w.Event('input'));id('studio-ask-go').click();await wait(()=>!id('studio-ask-go').disabled&&id('panel').dataset.stage==='shown');};
+ const select=async key=>{
+  if(baseline){
+   id('studio-ask').value=key==='series-rl'?'Simulate a series RL circuit':'bridge rectifier';
+   id('studio-ask').dispatchEvent(new w.Event('input'));id('studio-ask-go').click();
+   await wait(()=>!id('studio-ask-go').disabled&&id('panel').dataset.stage==='shown');return;
+  }
+  if(key==='series-rl')id('series-load').click();
+  else {id('fixture').value=key;id('fixture').dispatchEvent(new w.Event('change'));}
+  await wait(()=>d.querySelector('.workspace').dataset.integrity==='valid');
+  id('panel').dataset.stage=d.querySelector('.workspace').dataset.stage='shown';
+ };
  const json=async()=>{saved=null;d.querySelector('[data-export=json]').click();await wait(()=>saved);return JSON.parse(await saved.text());};
- await ask('Simulate a series RL circuit');
+ await select('series-rl');
  if(blocked){
   await wait(()=>id('series-status').textContent.includes('could not start'));
   const untouched=await json();
@@ -83,8 +99,8 @@ try {
   id('fixture-restore').click();
   await wait(()=>!id('fixture-export').hidden);
   assert.equal((await json()).simulation_status,'not_run');
-  await ask('bridge rectifier');
-  assert.match(id('studio-ask-out').textContent,/Simulation isn’t available/);
+  await select('bridge');
+  assert.equal(id('workbar').querySelector('.pill').dataset.run,'schematic_only');
   id('series-run').click();
   assert.equal(id('sim-state').textContent,'Not available');
   assert.equal((await json()).simulation_status,'not_supported');

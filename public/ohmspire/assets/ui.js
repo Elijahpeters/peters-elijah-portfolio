@@ -42,73 +42,70 @@ function matchAsk(text){
  return {kind:'none',example:null};
 }
 /* ask-rules:end */
-// Circuit Studio flow. Every step shown is a step the page really takes:
-// read the words, match them to a circuit Ohmspire already has, run the
-// connection check, then draw. Nothing here designs a circuit or invents numbers.
+// Step 1: only Chat. No visitor prompt, chip or incoming link can start drawing.
 const $=id=>document.getElementById(id);
-const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),think=$('think'),app=document.querySelector('.studio-app');
-if(box&&go&&out&&think&&app){
- const panel=$('panel'),nameEl=$('circuit-name'),emptyText=$('panel-empty-text'),schem=$('schematic'),picker=$('fixture'),loadRL=$('series-load'),runBtn=$('series-run'),pill=document.querySelector('#workbar .pill'),card=$('simcard');
- const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const wait=ms=>new Promise(r=>setTimeout(r,still?0:ms));
- let busy=false,token=0;
- const sync=()=>{go.disabled=busy||!box.value.trim()};
- const say=t=>{out.textContent=t};
- function stage(s){panel.dataset.stage=s;app.dataset.stage=s;runBtn.inert=s!=='shown';}
- function steps(list){think.replaceChildren();think.hidden=false;return list.map(t=>{const li=document.createElement('li');li.textContent=t;think.append(li);return li;});}
- function mark(li,state,text){li.dataset.state=state;if(text)li.textContent=text;}
- function settle(){return new Promise(resolve=>{
-  let seen=false;
-  const done=v=>{mo.disconnect();clearTimeout(t);resolve(v)};
-  const mo=new MutationObserver(()=>{const v=app.dataset.integrity;if(v==='checking')seen=true;else if(seen&&(v==='valid'||v==='invalid'))done(v);});
-  mo.observe(app,{attributes:true,attributeFilter:['data-integrity']});
-  const t=setTimeout(()=>done(app.dataset.integrity==='valid'?'valid':'timeout'),20000);
- });}
- function open(example){
-  if(example==='series-rl'){loadRL.click();return true}
-  if(![...picker.options].some(o=>o.value===example))return false;
-  picker.value=example;picker.dispatchEvent(new Event('change'));return true;
+const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
+if(box&&go&&out&&app){
+ const sync=()=>{go.disabled=!box.value.trim()};
+ const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
+ const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground'};
+ function makeMatch(text){
+  const match=matchAsk(text);
+  const key=match.kind==='example'?match.example:null;
+  const graph=key==='series-rl'?globalThis.studioSeriesRL?.graph:globalThis.reviewCircuits?.[key]?.project.design_inputs;
+  if(!graph)return null;
+  return {example:key,name:key==='series-rl'?'Series RL circuit':askNames[key],parts:graph.components.map(({ref,type,value})=>({
+   ref,kind:partName[type],value
+  }))};
  }
- function finish(){busy=false;sync();}
- async function run(text){
-  const my=++token;busy=true;sync();say('');card.hidden=true;
-  if(panel.dataset.stage!=='shown'){stage('empty');emptyText.textContent='Working on your request…';}
-  const [s1,s2,s3,s4]=steps(['Reading your request','Matching it to circuits Ohmspire has','Checking the schematic’s connections','Drawing schematic']);
-  mark(s1,'active');await wait(450);if(my!==token)return;mark(s1,'done');
-  mark(s2,'active');await wait(600);if(my!==token)return;
-  const m=matchAsk(text);
-  if(!m.example){
-   mark(s2,'stop',m.kind==='pcb'?'PCB Studio is coming later':'No matching circuit yet');s3.remove();s4.remove();
-   say(m.kind==='pcb'?'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. Ask for a circuit instead, like a series RL circuit or a buck converter.':m.kind==='studio'?'There’s no ready-made circuit for that yet. Try a series RL circuit, a buck converter, a bridge rectifier, an amplifier, an oscillator, a motor driver or a logic gate.':'The AI assistant isn’t live yet, so it can’t design from a description. Try a series RL circuit, a buck converter or a bridge rectifier.');
-   if(panel.dataset.stage!=='shown')emptyText.textContent='Describe a circuit on the left and Ohmspire will draw it here.';
-   finish();return;
+ function send({keepInput=false}={}){
+  const text=box.value.trim();
+  if(!text)return;
+  const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
+  user.className='studio-ask-out';message.className='studio-ask-out';
+  user.textContent='You: '+text;
+  const proposal=makeMatch(text);
+  message.textContent=proposal?'Ohmspire: Matched '+proposal.name+'. Parts and values:':
+   'Ohmspire: I couldn’t match that request. Today I can match a '+supported+'.';
+  reply.append(message);
+  if(proposal){
+   const list=document.createElement('ul');list.className='studio-ask-out';
+   for(const part of proposal.parts){
+    const item=document.createElement('li');
+    item.textContent=part.ref+(part.kind?' ('+part.kind+')':'')+': '+part.value;
+    list.append(item);
+   }
+   reply.append(list);
   }
-  mark(s2,'done','Matched: '+askNames[m.example]);
-  mark(s3,'active');stage('working');nameEl.textContent='';emptyText.textContent='Checking the schematic’s connections…';
-  const settled=settle();
-  if(!open(m.example)){mark(s3,'stop','That circuit isn’t available here');s4.remove();stage('empty');finish();return;}
-  const v=await settled;if(my!==token)return;
-  if(v!=='valid'){
-   mark(s3,'stop','The schematic didn’t pass the connection check');s4.remove();stage('empty');
-   emptyText.textContent='Ohmspire only shows schematics that pass its connection check.';
-   say('That schematic didn’t pass the check, so it isn’t shown. Try again or ask for another circuit.');finish();return;
-  }
-  mark(s3,'done');mark(s4,'active');
-  schem.classList.remove('flow-draw');void schem.offsetWidth;schem.classList.add('flow-draw');stage('drawing');
-  await wait(1900);if(my!==token)return;
-  mark(s4,'done','Schematic drawn');
-  nameEl.textContent=document.querySelector('#workbar b').textContent;stage('shown');
-  const next=pill.dataset.run==='schematic_only'?'Simulation isn’t available for this circuit.':'Press Simulate to run it.';
-  say((m.kind==='pcb'?'PCB Studio is coming later, so here is the schematic for the '+askNames[m.example]+'.':'Schematic ready.')+' '+next);
-  finish();
+  out.replaceChildren(user,reply);
+  if(!keepInput)box.value='';
+  sync();
  }
- function send(){const t=box.value.trim();if(t&&!busy)run(t);}
- go.addEventListener('click',send);
+ go.addEventListener('click',()=>send());
  box.addEventListener('input',sync);
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
- for(const c of document.querySelectorAll('.studio-chips [data-ask]'))c.addEventListener('click',()=>{if(busy)return;box.value=c.dataset.ask;sync();send();});
- stage('empty');sync();
+ for(const chip of document.querySelectorAll('.studio-chips [data-ask]'))chip.addEventListener('click',()=>{
+  box.value=chip.dataset.ask;send({keepInput:true});box.focus();
+ });
+ sync();
 
+ // Handoff from the homepage/editor uses the same Chat path, never the engine.
+ addEventListener('load',()=>{
+  const p=new URLSearchParams(location.search),ask=(p.get('ask')||'').slice(0,300),example=p.get('example');
+  if(!ask&&!example)return;
+  p.delete('ask');p.delete('example');
+  const remaining=p.toString();
+  history.replaceState(null,'',location.pathname+(remaining?'?'+remaining:'')+location.hash);
+  box.value=ask||(example==='series-rl'?'series RL circuit':Object.hasOwn(askNames,example)?askNames[example]:'');
+  send({keepInput:true});
+ });
+}
+
+{
+const app=document.querySelector('.studio-app'),card=$('simcard'),runBtn=$('series-run'),pill=document.querySelector('#workbar .pill');
+// Existing simulator presentation is initialized only when a circuit engine is mounted.
+if(app&&card&&runBtn&&pill){
+ const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  // Simulator card: opens on Simulate and replays the samples ngspice really computed.
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
  let anim=0;
@@ -154,13 +151,7 @@ if(box&&go&&out&&think&&app){
   if(r==='not_run'&&card.dataset.state==='running')cardState('idle','Cancelled','Simulation cancelled. No result is shown.');
  }).observe(pill,{attributes:true,attributeFilter:['data-run']});
 
- // a request handed over from the homepage
- addEventListener('load',()=>{
-  const p=new URLSearchParams(location.search),ask=(p.get('ask')||'').slice(0,300),example=p.get('example');
-  if(!ask&&!example)return;
-  history.replaceState(null,'',location.pathname);
-  box.value=ask||(example in askNames?askNames[example]:'');sync();send();
- });
+}
 }
 
 // Editor page: the same honest matching. Editing isn't switched on, so this never claims to change anything.
