@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 34);
+  assert.equal(expected.size, 35);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -100,9 +100,9 @@ test('approved landing and validation remain; the Studio advertises only the sup
   const css = read('assets/design.css');
   assert.match(css, /font-size:clamp\(52\.8px,6\.16vw,95\.92px\);\s*font-weight:700;\s*line-height:1\.12;\s*letter-spacing:-\.04em/);
   const studio = read('circuit-studio/index.html');
-  assert.match(studio, /Ohmspire already has a working ngspice simulation foundation\./);
-  assert.match(studio, /The series RL example runs entirely on your device/);
-  assert.match(studio, /Other circuits in this preview are schematic-only/);
+  assert.doesNotMatch(studio, /What you can try today/);
+  assert.match(studio, /Run a series RL simulation in your browser/);
+  assert.match(studio, /href="\.\.\/assets\/engine\/NOTICES\.txt">Engine and symbol licences/);
   assert.match(studio, /Simulate series RL/);
   assert.equal(digest('assets/engine/ngspice.wasm'),'82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018');
   const archiveDigest = createHash('sha256');

@@ -320,6 +320,7 @@ footer p{margin:0;font-size:14px;color:var(--sub)}
 .askchips button{font-size:13px;padding:0 14px}
 .ask-links .btn{flex:1 1 auto;justify-content:center}
 }
+@media(max-width:360px){.askbox textarea{font-size:15px}.askbox{padding-left:14px}}
 @media(prefers-reduced-motion:reduce){.bot-look{transition:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.js .rv{opacity:1;transform:none}.js .b i{transform:none}}
 
