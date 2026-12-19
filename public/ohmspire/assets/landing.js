@@ -134,8 +134,8 @@ if(fdlg&&fopen){
  // FormSubmit delivers the message by email. Nothing is stored on this site.
  const feedbackUrl='https://formsubmit.co/ajax/42c4ec36902d87fd758ad1b45c01fd35';
  const msg=document.getElementById('fb-msg'),em=document.getElementById('fb-email'),hp=document.getElementById('fb-website'),send=document.getElementById('fb-send'),lbl=document.getElementById('fb-label'),st=document.getElementById('fb-status');
- // FormSubmit often delivers the email well before it answers the page, so a slow answer is not a failure
- const slowMs=45000,giveUpMs=120000;
+ // FormSubmit sends the email before it answers, which can take a while, so wait up to a minute for its answer
+ const waitMs=60000;
  let opened=0,state='idle',count=0;
  const fsync=()=>{send.dataset.state=state;send.disabled=state!=='idle'||msg.value.trim().length<3;};
  const setLabel=t=>{lbl.textContent=t};
@@ -158,24 +158,19 @@ if(fdlg&&fopen){
   if(count>=3){note('err','Thanks, we’ve got your messages. Please try again later.');return;}
   state='sending';setLabel('Sending…');clearNote();fsync();
   const ctl=typeof AbortController==='function'?new AbortController():null;
-  let slow=false;
-  const slowTimer=setTimeout(()=>{
-   if(state!=='sending')return;
-   slow=true;count++;state='idle';setLabel('Send');msg.value='';em.value='';fsync();
-   note('wait','This is taking longer than usual. Your message has most likely gone through, so there’s no need to send it again.');
-  },slowMs);
-  const stopTimer=setTimeout(()=>{if(ctl)ctl.abort()},giveUpMs);
+  let timer=0;
+  const late=new Promise((_,no)=>{timer=setTimeout(()=>{if(ctl)ctl.abort();no(new Error('late'))},waitMs)});
   try{
-   const r=await fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',signal:ctl?ctl.signal:undefined,headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})});
-   const raw=await r.text();
+   const r=await Promise.race([fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',signal:ctl?ctl.signal:undefined,headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})}),late]);
+   const raw=await Promise.race([r.text(),late]);
    let d={};try{d=JSON.parse(raw)}catch{}
-   if(r.ok&&String(d.success)==='true'){if(!slow)count++;if(!slow||(state==='idle'&&!msg.value.trim()))done();}
-   else if(slow){/* the calm note stays: the email most likely arrived even if the late answer is odd */}
+   if(r.ok&&String(d.success)==='true'){count++;done();}
    else if(/activat/i.test(String(d.message||''))){failed('Feedback is being switched on. Please try again a little later.');}
    else{failed('The message couldn’t be sent just now. Please try again.'+(r.status?' (code '+r.status+')':''));}
   }catch(e){
-   if(!slow)failed('The message couldn’t be sent. Check your connection and try again.');
-  }finally{clearTimeout(slowTimer);clearTimeout(stopTimer);}
+   if(e&&(e.message==='late'||e.name==='AbortError'))failed('The mail service didn’t answer. Please try again.');
+   else failed('The message couldn’t be sent. Check your connection and try again.');
+  }finally{clearTimeout(timer);}
  });
  fsync();
 }
