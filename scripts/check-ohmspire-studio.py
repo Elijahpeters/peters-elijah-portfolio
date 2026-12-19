@@ -81,6 +81,76 @@ def download(page, fmt, case=None):
     return data
 
 
+def read_project(page, state, case=None):
+    project = json.loads(download(page, "json", case))
+    assert project["simulation_status"] == state, project
+    assert ("simulation_provenance" in project) == (state == "completed"), project
+    return project
+
+
+def edit_resistor_and_restore(page, revision):
+    page.locator("#graph-request").evaluate("""el => {
+      const raw = JSON.parse(el.value);
+      raw.graph.components.find(c => c.type === 'resistor').value = "47 Ω";
+      el.value = JSON.stringify(raw);
+      el.dispatchEvent(new Event('input', {bubbles:true}));
+    }""")
+    expect(page.locator(".workspace")).to_have_attribute("data-integrity", "invalid")
+    expect(page.locator("#fixture-export")).to_be_hidden()
+    assert_cleared(page)
+    page.locator("#fixture-restore").evaluate("el => el.click()")
+    expect(page.locator(".workspace")).to_have_attribute("data-revision", revision)
+    expect(page.locator(".workspace")).to_have_attribute("data-integrity", "valid")
+
+
+def delay_real_worker(page):
+    # Keep the first real Worker alive after Studio requests termination, then
+    # release its actual ngspice result from inside that worker. No DOM event
+    # or captured result is replayed by the page.
+    page.add_init_script("""(() => {
+      const Native = globalThis.Worker;
+      window.race = {cancelled: false, held: null, delivered: null};
+      globalThis.Worker = class extends Native {
+        constructor(url, options) {
+          super(url, options);
+          if (!String(url).endsWith('/series-worker.js') || race.old) return;
+          race.old = this;
+          this.addEventListener('message', ({data}) => {
+            if (data.testHeld) race.held = data;
+            if (data.points) race.delivered = {
+              id:data.runId, revision:data.revision, count:data.points.length
+            };
+          });
+          this.terminate = () => { race.cancelled = true; };
+          race.cleanup = () => Native.prototype.terminate.call(this);
+        }
+      };
+    })()""")
+
+    def intercept(route):
+        response = route.fetch()
+        source = response.text()
+        prelude = """'use strict';
+        const sendActual = self.postMessage.bind(self);
+        let heldResult = null;
+        self.addEventListener('message', event => {
+          if (event.data?.testRelease !== true) return;
+          event.stopImmediatePropagation();
+          if (!heldResult) throw Error('Expected a real worker result');
+          sendActual(heldResult);
+          heldResult = null;
+        });
+        self.postMessage = message => {
+          if (!message.points || message.runId !== 1) return sendActual(message);
+          heldResult = message;
+          sendActual({testHeld:true, id:message.runId, revision:message.revision});
+        };
+        """
+        route.fulfill(response=response, body=prelude + source)
+
+    page.route("**/series-worker.js", intercept)
+
+
 def clicked_run(page):
     for _ in range(40):
         page.locator("#series-run").click()
@@ -134,7 +204,7 @@ with local_site() as url, sync_playwright() as pw:
     revision = page.locator(".workspace").get_attribute("data-revision")
     expected = page.evaluate("""() => compilePrivateSchematic(
         JSON.stringify(studioSeriesRL), new AbortController().signal)""")
-    before = json.loads(download(page, "json", "before"))
+    before = read_project(page, "not_run", "before")
     assert before == {**expected["project"], "simulation_status": "not_run"}
     svg = download(page, "svg", "series-rl")
     assert svg == expected["svg"].encode()
@@ -165,40 +235,63 @@ with local_site() as url, sync_playwright() as pw:
             json.dumps(out["points"], separators=(",", ":")) + "\n")
     expect(page.locator("#series-results")).to_have_attribute("data-run-id", "1")
     expect(page.locator("#series-status")).to_have_attribute("data-deck-sha256", DECK)
-    assert json.loads(download(page, "json", "completed")) == {**before, "simulation_status": "completed"}
+    proof = {
+        "circuit_revision": revision, "run_id": 1, "deck_sha256": DECK,
+        "profile_id": "series-rl-transient-v1", "engine_sha256": ENGINE,
+        "engine_version": "ngspice-47", "sample_count": 1011,
+    }
+    assert read_project(page, "completed", "completed") == {
+        **before, "simulation_status": "completed", "simulation_provenance": proof,
+    }
     assert download(page, "svg") == svg
     assert Image.open(BytesIO(download(page, "png"))).convert("RGBA").tobytes() == pixels.tobytes()
     print("Series RL:", out["version"], len(out["points"]), out["points"][-1],
           "revision", revision, "profile", out["profileId"], "deck", DECK, "binary", ENGINE, flush=True)
 
-    # Exercise the existing nonvisual edit/restore paths without changing layout.
-    page.locator("#graph-request").evaluate("""el => {
-      const raw = JSON.parse(el.value);
-      raw.graph.components.find(c => c.type === 'resistor').value = "47 Ω";
-      el.value = JSON.stringify(raw);
-      el.dispatchEvent(new Event('input', {bubbles:true}));
-    }""")
-    expect(page.locator(".workspace")).to_have_attribute("data-integrity", "invalid")
-    expect(page.locator("#fixture-export")).to_be_hidden()
+    edit_resistor_and_restore(page, revision)
+    assert read_project(page, "not_run", "restored") == before
     assert_cleared(page)
-    page.locator("#fixture-restore").evaluate("el => el.click()")
-    expect(page.locator(".workspace")).to_have_attribute("data-revision", revision)
-    assert json.loads(download(page, "json", "restored")) == before
-    page.locator("#series-results").evaluate("""el => el.dispatchEvent(
-        new CustomEvent('simulation:completed', {bubbles:true,detail:window.actual}))""")
-    assert_cleared(page)
-    print("Edit and same-revision restore clear outputs; delayed completion ignored: PASS", flush=True)
+    print("Editing and restoring the same revision clears UI and JSON evidence: PASS", flush=True)
 
     for query in ("buck converter", "bridge rectifier", "common-emitter amplifier",
                   "Schmitt oscillator", "low-side motor driver", "AND gate"):
         ask(page, query)
         assert_cleared(page)
-        assert json.loads(download(page, "json"))["simulation_status"] == "not_supported"
+        read_project(page, "not_supported")
         page.locator("#series-run").click()
         expect(page.locator("#sim-state")).to_have_text("Not available")
         assert page.locator("#sim-line").get_attribute("points") == ""
     print("Six existing schematic-only examples: PASS", flush=True)
     page.close()
+
+    race_page = open_studio(browser, url, setup=delay_real_worker)
+    ask(race_page, "series RL circuit")
+    assert race_page.locator(".workspace").get_attribute("data-revision") == revision
+    clicked_run(race_page)
+    race_page.wait_for_function("() => window.race.held !== null")
+    assert race_page.evaluate("({id:race.held.id, revision:race.held.revision})") == {
+        "id": 1, "revision": revision,
+    }
+    assert race_page.evaluate("race.delivered") is None
+    assert read_project(race_page, "running", "worker-held")
+    edit_resistor_and_restore(race_page, revision)
+    assert race_page.evaluate("race.cancelled") is True
+    assert read_project(race_page, "not_run", "before-delayed-worker")
+    race_page.evaluate("race.old.postMessage({testRelease:true})")
+    race_page.wait_for_function("() => window.race.delivered !== null")
+    delivered = race_page.evaluate("race.delivered")
+    assert delivered == {"id": 1, "revision": revision, "count": 1011}
+    assert_cleared(race_page)
+    assert read_project(race_page, "not_run", "after-delayed-worker")
+    race_page.evaluate("race.cleanup()")
+    clicked_run(race_page)
+    expect(race_page.locator("#sim-state")).to_have_text("Complete", timeout=15000)
+    assert read_project(race_page, "completed", "after-fresh-run")["simulation_provenance"] == {
+        **proof, "run_id": 2,
+    }
+    print("Genuine delayed Worker message discarded after same-revision restore:", delivered,
+          "; only fresh run 2 exported evidence: PASS", flush=True)
+    race_page.close()
 
     replay = open_studio(browser, url, reduced="no-preference")
     ask(replay, "series RL circuit")
@@ -213,10 +306,11 @@ with local_site() as url, sync_playwright() as pw:
     blocked = open_studio(browser, url, setup=lambda p: p.route("**/ngspice.wasm", lambda r: r.abort()))
     ask(blocked, "series RL circuit")
     expect(blocked.locator("#series-status")).to_contain_text("could not start")
+    read_project(blocked, "not_run", "startup-no-attempt")
     blocked.locator("#series-run").click()
     expect(blocked.locator("#sim-state")).to_have_text("Failed")
     expect(blocked.locator("#sim-msg")).to_contain_text("could not start")
-    assert json.loads(download(blocked, "json", "startup-failed"))["simulation_status"] == "not_run"
+    read_project(blocked, "startup_failed", "startup-failed")
     assert blocked.locator("#sim-line").get_attribute("points") == ""
     print("Unavailable solver: accurate visible error, no run and no waveform: PASS", flush=True)
     blocked.close()
@@ -234,7 +328,7 @@ with local_site() as url, sync_playwright() as pw:
     clicked_run(mismatch)
     expect(mismatch.locator("#sim-state")).to_have_text("Failed")
     expect(mismatch.locator("#sim-msg")).to_contain_text("could not be verified")
-    assert json.loads(download(mismatch, "json", "wrong-deck"))["simulation_status"] == "failed"
+    read_project(mismatch, "failed", "wrong-deck")
     assert mismatch.locator("#sim-line").get_attribute("points") == ""
     mismatch.close()
     print("Mismatched deck identity: visible run failure, failed JSON, no waveform: PASS", flush=True)

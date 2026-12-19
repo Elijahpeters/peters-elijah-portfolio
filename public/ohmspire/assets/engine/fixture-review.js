@@ -41,14 +41,14 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
   let updateSimulation=()=>{};
   // Run state is bound to one admitted revision object: a new, edited or
   // restored revision always starts as not run, so no older result attaches.
-  let run={row:null,phase:null};
-  const badgeText={schematic_only:'SCHEMATIC ONLY',not_run:'NOT RUN',running:'RUNNING',completed:'RUN COMPLETE',failed:'RUN FAILED'};
-  const exportStatus={schematic_only:'not_supported',not_run:'not_run',running:'running',completed:'completed',failed:'failed'};
-  const simulationNote={schematic_only:'No simulation results for this example.',not_run:'No result yet. Run the series RL simulation first.',running:'Simulation running.',completed:'This revision was simulated. Waveform files can’t be exported yet.',failed:'The last run failed. No result is attached.'};
+  let run=null;
+  const badgeText={schematic_only:'SCHEMATIC ONLY',not_run:'NOT RUN',running:'RUNNING',completed:'RUN COMPLETE',startup_failed:'SOLVER UNAVAILABLE',failed:'RUN FAILED'};
+  const exportStatus={schematic_only:'not_supported',not_run:'not_run',running:'running',completed:'completed',startup_failed:'startup_failed',failed:'failed'};
+  const simulationNote={schematic_only:'No simulation results for this example.',not_run:'No result yet. Run the series RL simulation first.',running:'Simulation running.',completed:'This revision was simulated. Waveform files can’t be exported yet.',startup_failed:'The solver could not start. No result is attached.',failed:'The last run failed. No result is attached.'};
   function runStatus(row){
     if(!row)return null;
     if(!globalThis.createSeriesRLProfile().admits(row.project.design_inputs))return 'schematic_only';
-    return run.row===row&&run.phase?run.phase:'not_run';
+    return run?.row===row?run.phase:'not_run';
   }
   function badge(){
     const pill=workbar.querySelector('.pill'), status=runStatus(active);
@@ -112,7 +112,7 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
   }
   function invalidate(){
     pending?.abort();pending=null;
-    ++generation;active=null;delete workspace.dataset.revision;
+    ++generation;active=null;run=null;delete workspace.dataset.revision;
     return generation;
   }
   async function select(key,{recover=false,request=null}={}){
@@ -191,10 +191,11 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
       if(row.revision!==item.revision)throw new Error('Outdated revision');
       const filename=(item.key==='generated'?row.project.circuit.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,''):item.key)+'.'+type;
       if(type==='json'){
-        // Same keys and order as the canonical project; only the status reflects
-        // the run state of this exact revision.
+        // This is a download-only projection. Don't mutate the canonical
+        // project or include provenance for incomplete or historical runs.
         const status=runStatus(item);
         const project=status?{...row.project,simulation_status:exportStatus[status]}:row.project;
+        if(status==='completed'&&run?.row===item)project.simulation_provenance=run.provenance;
         save(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='svg'){
         save(new Blob([row.svg],{type:'image/svg+xml'}),filename);
@@ -217,7 +218,7 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
       if(persists())evidence('export:'+type,{...row,key:item.key});
     }catch{
       if(persists()){
-        ++generation;active=null;delete workspace.dataset.revision;
+        ++generation;active=null;run=null;delete workspace.dataset.revision;
         state('invalid','Export verification failed. Restore the previous validated circuit to try again.');
         retainPrevious();
       }
@@ -228,7 +229,7 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
     current:()=>active,
     changed:fn=>{updateSimulation=fn;},
     verify:row=>gate.verify({svg:row.svg,project:row.project}),
-    report:(row,phase)=>{if(row!==active)return;run={row,phase};if(workspace.dataset.integrity==='valid')badge();}
+    report:(row,phase,provenance)=>{if(row!==active)return;run={row,phase,provenance};if(workspace.dataset.integrity==='valid')badge();}
   });
   picker.value='buck';
   void select(picker.value);

@@ -6,7 +6,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
   let worker=null,ready=false,phase=null,timer=null,loadTimer=null;
-  let startupError=null, sequence=0;
+  let startupError=null, startupAttempt=null, sequence=0;
   // Simulate is active whenever a schematic is on screen; only a run in progress or no schematic disables it.
   const tell=(type)=>results.dispatchEvent(new CustomEvent(type,{bubbles:true}));
   const update=()=>{run.hidden=false;run.disabled=!current()||!!phase;cancel.hidden=!phase;};
@@ -49,15 +49,18 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     const fail=()=>{
       if(owner!==worker)return;
       const item=phase;
+      const attempted=startupAttempt;
+      startupAttempt=null;
       stop(false);unavailable();
       if(item)report(item.row,'failed');
+      else if(attempted&&current()===attempted){report(attempted,'startup_failed');tell('simulation:unavailable');}
     };
     loadTimer=setTimeout(fail,20000);
     worker.onerror=fail;
     worker.onmessage=({data})=>{
       if(owner!==worker)return;
       if(data.fatal){fail();return;}
-      if(data.ready){clearTimeout(loadTimer);ready=true;update();return;}
+      if(data.ready){clearTimeout(loadTimer);startupAttempt=null;ready=true;update();return;}
       const job=phase;
       if(!job||current()!==job.row||data.revision!==job.row.revision||data.runId!==job.id)return;
       clear();
@@ -68,8 +71,14 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
         status.textContent='Simulation result could not be verified for this circuit revision.';
         return;
       }
+      const provenance=Object.freeze({
+        circuit_revision:job.row.revision, run_id:job.id,
+        deck_sha256:job.deckHash, profile_id:data.profileId,
+        engine_sha256:data.engineHash, engine_version:data.version,
+        sample_count:data.points.length
+      });
+      report(job.row,'completed',provenance);
       render(data);
-      report(job.row,'completed');
     };
   }
   document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
@@ -77,8 +86,8 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     const row=current();
     if(!row||phase)return;
     if(!profile.admits(row.project.design_inputs)){tell('simulation:unsupported');return;}
-    if(startupError){status.textContent=startupError;tell('simulation:unavailable');return;}
-    if(!ready){tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
+    if(startupError){status.textContent=startupError;report(row,'startup_failed');tell('simulation:unavailable');return;}
+    if(!ready){startupAttempt=row;tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
     const job={row,id:++sequence,deckHash:null};
     phase=job;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
     clearResult();
@@ -103,6 +112,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     plot.hidden=true;plot.replaceChildren();
   }
   changed(()=>{
+    startupAttempt=null;
     if(phase)stop();
     clearResult();status.textContent=startupError??'';
     update();

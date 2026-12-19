@@ -97,7 +97,7 @@ async function until(check) {
   assert.ok(check(), 'worker did not finish the expected step');
 }
 
-async function boot({ startupFails = false } = {}) {
+async function boot({ startupFails = false, startupHeld = false } = {}) {
   const page = buildPage();
   const downloads = [];
   const solver = { mode: 'ok', hold: false, pending: [] };
@@ -117,7 +117,11 @@ async function boot({ startupFails = false } = {}) {
   g.URL.createObjectURL = (blob) => { downloads.push(blob); return 'blob:test'; };
   g.URL.revokeObjectURL = () => {};
   g.Worker = class {
-    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') setTimeout(() => this.onmessage?.({ data: startupFails ? { fatal: 'Engine unavailable' } : { ready: true } }), 0); }
+    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') {
+        const reply = () => this.onmessage?.({ data: startupFails ? { fatal: 'Engine unavailable' } : { ready: true } });
+        if (startupHeld) solver.finishStartup = reply;
+        else setTimeout(reply, 0);
+      } }
     terminate() { this.dead = true; }
     postMessage(msg) {
       if (this.kind === 'compiler') {
@@ -183,7 +187,9 @@ test('badge and JSON export follow the run state of the current revision', async
   ids['series-run'].click();
   assert.equal(pill.textContent, 'RUNNING');
   await tick(5);
-  assert.equal((await s.exportJson()).simulation_status, 'running');
+  const running = await s.exportJson();
+  assert.equal(running.simulation_status, 'running');
+  assert.equal(Object.hasOwn(running, 'simulation_provenance'), false);
   await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
   await until(() => s.pill.dataset.run === 'completed');
@@ -192,7 +198,17 @@ test('badge and JSON export follow the run state of the current revision', async
   assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
   const done = await s.exportJson();
   assert.equal(done.simulation_status, 'completed');
-  assert.deepEqual(Object.keys(done), ['format', 'circuit', 'design_inputs', 'layout', 'simulation_status']);
+  assert.deepEqual(Object.keys(done), ['format', 'circuit', 'design_inputs', 'layout', 'simulation_status', 'simulation_provenance']);
+  const profile = createSeriesRLProfile();
+  assert.deepEqual(done.simulation_provenance, {
+    circuit_revision: s.workspace.dataset.revision,
+    run_id: 1,
+    deck_sha256: createHash('sha256').update(profile.makeDeck(done.design_inputs)).digest('hex'),
+    profile_id: profile.id,
+    engine_sha256: profile.engineHash,
+    engine_version: 'ngspice-47',
+    sample_count: 1011,
+  });
   assert.doesNotMatch(JSON.stringify(done), /pass/i);
 
   // Editing the graph clears the result from the UI and blocks export
@@ -210,7 +226,9 @@ test('badge and JSON export follow the run state of the current revision', async
   await tick(10);
   assert.equal(pill.textContent, 'NOT RUN');
   assert.equal(ids['series-results'].textContent, '');
-  assert.equal((await s.exportJson()).simulation_status, 'not_run');
+  const restored = await s.exportJson();
+  assert.equal(restored.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(restored, 'simulation_provenance'), false);
 
   // A failed run
   s.solver.mode = 'error';
@@ -277,11 +295,14 @@ test('solver startup failure does not masquerade as loading or attach a run', as
   s.ids['series-results'].addEventListener('simulation:loading', () => events.push('loading'));
   s.ids['series-load'].click();
   await tick(10);
+  assert.equal((await s.exportJson()).simulation_status, 'not_run');
   s.ids['series-run'].click();
   assert.deepEqual(events, ['unavailable']);
   assert.match(s.ids['series-status'].textContent, /could not start/);
-  assert.equal(s.pill.dataset.run, 'not_run');
-  assert.equal((await s.exportJson()).simulation_status, 'not_run');
+  assert.equal(s.pill.dataset.run, 'startup_failed');
+  const failed = await s.exportJson();
+  assert.equal(failed.simulation_status, 'startup_failed');
+  assert.equal(Object.hasOwn(failed, 'simulation_provenance'), false);
   assert.equal(s.ids['series-results'].textContent, '');
 });
 
@@ -296,4 +317,39 @@ test('a mismatched result is rejected and cannot enter the export state', async 
   assert.match(s.ids['series-status'].textContent, /could not be verified/);
   assert.equal(s.ids['series-results'].textContent, '');
   assert.equal((await s.exportJson()).simulation_status, 'failed');
+});
+
+
+test('startup failure eventually resolves an attempted loading state but not a restored revision', async () => {
+  const s = await boot({ startupFails: true, startupHeld: true });
+  s.ids['series-load'].click();
+  await tick(10);
+  s.ids['series-run'].click();
+  assert.equal(s.pill.dataset.run, 'not_run');
+  s.solver.finishStartup();
+  assert.equal(s.pill.dataset.run, 'startup_failed');
+  s.ids['graph-request'].dispatchEvent({ type: 'input' });
+  s.ids['fixture-restore'].click();
+  await tick(10);
+  assert.equal(s.pill.dataset.run, 'not_run');
+  const exported = await s.exportJson();
+  assert.equal(exported.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
+});
+
+test('startup failure arriving after same-revision restore does not attach to the restored revision', async () => {
+  const s = await boot({ startupFails: true, startupHeld: true });
+  s.ids['series-load'].click();
+  await tick(10);
+  const revision = s.workspace.dataset.revision;
+  s.ids['series-run'].click();
+  s.ids['graph-request'].dispatchEvent({ type: 'input' });
+  s.ids['fixture-restore'].click();
+  await tick(10);
+  assert.equal(s.workspace.dataset.revision, revision);
+  s.solver.finishStartup();
+  assert.equal(s.pill.dataset.run, 'not_run');
+  const exported = await s.exportJson();
+  assert.equal(exported.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
 });

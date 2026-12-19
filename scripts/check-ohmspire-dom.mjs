@@ -60,8 +60,8 @@ try {
   await wait(()=>id('series-status').textContent.includes('could not start'));
   id('series-run').click();
   assert.equal(id('sim-state').textContent,'Failed');
-  assert.equal((await json()).simulation_status,'not_run');
-  console.log('PASS: startup failure displays Failed and no run is recorded');
+  assert.equal((await json()).simulation_status,'startup_failed');
+  console.log('PASS: startup failure displays Failed and no completed-run provenance is recorded');
  }else{
   await wait(()=>id('workbar').querySelector('.pill').dataset.run==='not_run');
   assert.equal((await json()).simulation_status,'not_run');
