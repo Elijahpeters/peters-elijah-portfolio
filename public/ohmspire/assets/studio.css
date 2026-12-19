@@ -114,7 +114,7 @@ section.graph-generator[aria-label]>.button{margin:0}
 .panel .schem-pane{padding:14px;visibility:hidden}
 .panel[data-stage=drawing] .schem-pane,.panel[data-stage=shown] .schem-pane{visibility:visible}
 .panel .paper{border:0;background:none;border-radius:0}
-.panel .paperbar,.panel .paperfoot,.panel .enlarge,.panel .example-parts,.panel .prior-revision{display:none}
+#panel .paperbar,#panel .paperfoot,#panel .enlarge,#panel .example-parts,#panel .prior-revision{display:none}
 .panel .drawing{background:none;padding:0}
 .panel .schematic-toolbar{background:none;border:0;padding:0 0 8px;justify-content:flex-end}
 .flow-draw .ss-wires{animation:flow-wire 1.2s cubic-bezier(.4,0,.2,1) .1s both}
