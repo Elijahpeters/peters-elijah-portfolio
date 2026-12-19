@@ -92,8 +92,12 @@ function buildPage() {
 
 const stable = (x) => x === null || typeof x !== 'object' ? JSON.stringify(x) : Array.isArray(x) ? '[' + x.map(stable).join(',') + ']' : '{' + Object.keys(x).sort().map((k) => JSON.stringify(k) + ':' + stable(x[k])).join(',') + '}';
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function until(check) {
+  for (let i = 0; i < 100 && !check(); i++) await tick(5);
+  assert.ok(check(), 'worker did not finish the expected step');
+}
 
-async function boot() {
+async function boot({ startupFails = false, startupHeld = false } = {}) {
   const page = buildPage();
   const downloads = [];
   const solver = { mode: 'ok', hold: false, pending: [] };
@@ -113,7 +117,11 @@ async function boot() {
   g.URL.createObjectURL = (blob) => { downloads.push(blob); return 'blob:test'; };
   g.URL.revokeObjectURL = () => {};
   g.Worker = class {
-    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') setTimeout(() => this.onmessage?.({ data: { ready: true } }), 0); }
+    constructor(url) { this.kind = String(url).includes('series-worker') ? 'series' : 'compiler'; if (this.kind === 'series') {
+        const reply = () => this.onmessage?.({ data: startupFails ? { fatal: 'Engine unavailable' } : { ready: true } });
+        if (startupHeld) solver.finishStartup = reply;
+        else setTimeout(reply, 0);
+      } }
     terminate() { this.dead = true; }
     postMessage(msg) {
       if (this.kind === 'compiler') {
@@ -124,9 +132,9 @@ async function boot() {
       }
       const reply = () => {
         if (this.dead) return;
-        if (solver.mode === 'error') { this.onmessage?.({ data: { revision: msg.revision, error: 'ngspice did not complete the transient analysis' } }); return; }
+        if (solver.mode === 'error') { this.onmessage?.({ data: { revision: msg.revision, runId: msg.runId, error: 'ngspice did not complete the transient analysis' } }); return; }
         const points = Array.from({ length: 1011 }, (_, k) => [k === 1010 ? 1e-4 : k * 0.099e-6, k === 1010 ? 0.153808 : 0.15 * k / 1010]);
-        this.onmessage?.({ data: { revision: msg.revision, points, version: 'ngspice-47', deckHash: 'd', engineHash: 'e', solveMs: 1, heapBytes: 1 } });
+        this.onmessage?.({ data: { revision: msg.revision, runId: msg.runId, points, version: 'ngspice-47', profileId: msg.profileId, deckHash: solver.mode==='wrong-deck'?'0'.repeat(64):msg.deckHash, engineHash: createSeriesRLProfile().engineHash, solveMs: 1, heapBytes: 1 } });
       };
       if (solver.hold) solver.pending.push(reply); else setTimeout(reply, 0);
     }
@@ -179,15 +187,29 @@ test('badge and JSON export follow the run state of the current revision', async
   ids['series-run'].click();
   assert.equal(pill.textContent, 'RUNNING');
   await tick(5);
-  assert.equal((await s.exportJson()).simulation_status, 'running');
+  const running = await s.exportJson();
+  assert.equal(running.simulation_status, 'running');
+  assert.equal(Object.hasOwn(running, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(running, 'simulation_startup_error'), false);
+  await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
-  await tick(5);
+  await until(() => s.pill.dataset.run === 'completed');
   assert.equal(pill.textContent, 'RUN COMPLETE');
   assert.match(pill.title, /not an engineering pass\/fail check/);
   assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
   const done = await s.exportJson();
   assert.equal(done.simulation_status, 'completed');
-  assert.deepEqual(Object.keys(done), ['format', 'circuit', 'design_inputs', 'layout', 'simulation_status']);
+  assert.deepEqual(Object.keys(done), ['format', 'circuit', 'design_inputs', 'layout', 'simulation_status', 'simulation_provenance']);
+  const profile = createSeriesRLProfile();
+  assert.deepEqual(done.simulation_provenance, {
+    circuit_revision: s.workspace.dataset.revision,
+    run_id: 1,
+    deck_sha256: createHash('sha256').update(profile.makeDeck(done.design_inputs)).digest('hex'),
+    profile_id: profile.id,
+    engine_sha256: profile.engineHash,
+    engine_version: 'ngspice-47',
+    sample_count: 1011,
+  });
   assert.doesNotMatch(JSON.stringify(done), /pass/i);
 
   // Editing the graph clears the result from the UI and blocks export
@@ -195,6 +217,9 @@ test('badge and JSON export follow the run state of the current revision', async
   ids['graph-request'].dispatchEvent({ type: 'input' });
   assert.equal(pill.textContent, 'NOT VALIDATED');
   assert.equal(ids['series-results'].textContent, '');
+  assert.equal(ids['series-results'].dataset.revision, undefined);
+  assert.deepEqual(ids['series-status'].dataset, {});
+  assert.equal(ids['series-waveform'].hidden, true);
   assert.equal(panel.hidden, true);
 
   // Restoring the same circuit does not bring the old result back
@@ -202,12 +227,14 @@ test('badge and JSON export follow the run state of the current revision', async
   await tick(10);
   assert.equal(pill.textContent, 'NOT RUN');
   assert.equal(ids['series-results'].textContent, '');
-  assert.equal((await s.exportJson()).simulation_status, 'not_run');
+  const restored = await s.exportJson();
+  assert.equal(restored.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(restored, 'simulation_provenance'), false);
 
   // A failed run
   s.solver.mode = 'error';
   ids['series-run'].click();
-  await tick(10);
+  await until(() => pill.dataset.run === 'failed');
   assert.equal(pill.textContent, 'RUN FAILED');
   assert.equal((await s.exportJson()).simulation_status, 'failed');
 
@@ -243,8 +270,9 @@ test('Simulate is active whenever a schematic is shown and never invents a resul
   s.solver.hold = true;
   run.click();
   assert.equal(run.disabled, true);
+  await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
-  await tick(5);
+  await until(() => s.pill.dataset.run === 'completed');
   assert.equal(run.disabled, false);
   assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
   // Changed values: still active, but pressing it gives no result
@@ -258,4 +286,76 @@ test('Simulate is active whenever a schematic is shown and never invents a resul
   await tick(5);
   assert.deepEqual(seen, ['unsupported', 'unsupported']);
   assert.equal(ids['series-results'].textContent, '');
+});
+
+
+test('solver startup failure does not masquerade as loading or attach a run', async () => {
+  const s = await boot({ startupFails: true });
+  const events = [];
+  s.ids['series-results'].addEventListener('simulation:unavailable', () => events.push('unavailable'));
+  s.ids['series-results'].addEventListener('simulation:loading', () => events.push('loading'));
+  s.ids['series-load'].click();
+  await tick(10);
+  const untouched = await s.exportJson();
+  assert.equal(untouched.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(untouched, 'simulation_startup_error'), false);
+  s.ids['series-run'].click();
+  assert.deepEqual(events, ['unavailable']);
+  assert.match(s.ids['series-status'].textContent, /could not start/);
+  assert.equal(s.pill.dataset.run, 'startup_failed');
+  const failed = await s.exportJson();
+  assert.deepEqual(failed, { ...untouched, simulation_startup_error: 'solver_unavailable' });
+  assert.equal(Object.hasOwn(failed, 'simulation_provenance'), false);
+  assert.equal(s.ids['series-results'].textContent, '');
+  assert.equal(s.ids['series-waveform'].hidden, true);
+});
+
+test('a mismatched result is rejected and cannot enter the export state', async () => {
+  const s = await boot();
+  s.ids['series-load'].click();
+  await tick(10);
+  s.solver.mode = 'wrong-deck';
+  s.ids['series-run'].click();
+  await until(() => s.pill.dataset.run === 'failed');
+  assert.equal(s.pill.dataset.run, 'failed');
+  assert.match(s.ids['series-status'].textContent, /could not be verified/);
+  assert.equal(s.ids['series-results'].textContent, '');
+  assert.equal((await s.exportJson()).simulation_status, 'failed');
+});
+
+
+test('startup failure eventually resolves an attempted loading state but not a restored revision', async () => {
+  const s = await boot({ startupFails: true, startupHeld: true });
+  s.ids['series-load'].click();
+  await tick(10);
+  s.ids['series-run'].click();
+  assert.equal(s.pill.dataset.run, 'not_run');
+  s.solver.finishStartup();
+  assert.equal(s.pill.dataset.run, 'startup_failed');
+  s.ids['graph-request'].dispatchEvent({ type: 'input' });
+  s.ids['fixture-restore'].click();
+  await tick(10);
+  assert.equal(s.pill.dataset.run, 'not_run');
+  const exported = await s.exportJson();
+  assert.equal(exported.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(exported, 'simulation_startup_error'), false);
+});
+
+test('startup failure arriving after same-revision restore does not attach to the restored revision', async () => {
+  const s = await boot({ startupFails: true, startupHeld: true });
+  s.ids['series-load'].click();
+  await tick(10);
+  const revision = s.workspace.dataset.revision;
+  s.ids['series-run'].click();
+  s.ids['graph-request'].dispatchEvent({ type: 'input' });
+  s.ids['fixture-restore'].click();
+  await tick(10);
+  assert.equal(s.workspace.dataset.revision, revision);
+  s.solver.finishStartup();
+  assert.equal(s.pill.dataset.run, 'not_run');
+  const exported = await s.exportJson();
+  assert.equal(exported.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(exported, 'simulation_startup_error'), false);
 });

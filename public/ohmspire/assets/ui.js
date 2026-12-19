@@ -98,7 +98,8 @@ if(box&&go&&out&&think&&app){
   await wait(1900);if(my!==token)return;
   mark(s4,'done','Schematic drawn');
   nameEl.textContent=document.querySelector('#workbar b').textContent;stage('shown');
-  say(m.kind==='pcb'?'PCB Studio is coming later, so here is the schematic for the '+askNames[m.example]+'. Press Simulate to run it.':'Schematic ready. Press Simulate to run it.');
+  const next=pill.dataset.run==='schematic_only'?'Simulation isn’t available for this circuit.':'Press Simulate to run it.';
+  say((m.kind==='pcb'?'PCB Studio is coming later, so here is the schematic for the '+askNames[m.example]+'.':'Schematic ready.')+' '+next);
   finish();
  }
  function send(){const t=box.value.trim();if(t&&!busy)run(t);}
@@ -120,11 +121,16 @@ if(box&&go&&out&&think&&app){
  });
  const xy=([t,i])=>(30+362*t/1e-4).toFixed(1)+','+(135-125*i/0.16).toFixed(1);
  document.addEventListener('simulation:completed',e=>{
-  const out=e.detail,pts=out.points,total=pts.length;if(!total)return;
+  const out=e.detail,pts=out.points,total=pts.length;
+  const result=$('series-results');
+  const isCurrent=()=>app.dataset.integrity==='valid'&&app.dataset.revision===out.revision&&
+   result.dataset.revision===out.revision&&Number.isSafeInteger(out.runId)&&result.dataset.runId===String(out.runId);
+  if(!total||!isCurrent())return;
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still?0:2400,t0=performance.now();
   const step=now=>{
+   if(!isCurrent())return;
    const k=dur?Math.min(total,Math.max(1,Math.round(total*(now-t0)/dur))):total;
    const p=pts[k-1];
    T.textContent=(1e6*p[0]).toFixed(1);I.textContent=(1e3*p[1]).toFixed(3);N.textContent=String(k);
@@ -133,6 +139,12 @@ if(box&&go&&out&&think&&app){
    cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.');
   };
   cancelAnimationFrame(anim);anim=requestAnimationFrame(step);
+ });
+ document.addEventListener('simulation:reset',()=>{
+  reset();card.hidden=true;cardState('idle','Idle','Press Simulate to run the circuit.');
+ });
+ document.addEventListener('simulation:unavailable',()=>{
+  reset();card.hidden=false;cardState('failed','Failed',$('series-status').textContent);
  });
  document.addEventListener('simulation:unsupported',()=>{reset();card.hidden=false;cardState('na','Not available','Simulation isn’t available for this circuit yet.');});
  document.addEventListener('simulation:loading',()=>{reset();card.hidden=false;cardState('na','Loading','The simulator is still loading in your browser. Try again in a moment.');});
