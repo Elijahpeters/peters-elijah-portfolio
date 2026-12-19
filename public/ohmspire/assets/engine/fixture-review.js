@@ -74,7 +74,11 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
     panel.hidden=id!=='valid';panel.open=false;
     restore.hidden=!(id==='invalid'&&last);
     if(id==='valid'&&globalThis.createSeriesRLProfile().admits(active.project.design_inputs))notice.textContent='Series RL transient available. Ideal components, zero initial inductor current.';
-    if(id==='valid')badge();
+    if(id==='valid'){
+      const format=panel.querySelector('[data-export="asc"]');
+      if(format)format.hidden=!createSeriesRLProfile().admits(active.project.design_inputs);
+      badge();
+    }
     else{const pill=workbar.querySelector('.pill');pill.textContent=id==='invalid'?'NOT VALIDATED':'CHECKING';delete pill.dataset.run;pill.title='';}
   }
   function dispose(){ for(const stop of disposeCanvas)stop();disposeCanvas=[]; }
@@ -183,6 +187,7 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
   for(const button of panel.querySelectorAll('[data-export]')) button.addEventListener('click',async()=>{
     const item=active, epoch=generation, type=button.dataset.export;
     if(!item||workspace.dataset.integrity!=='valid')return;
+    if(type==='asc'&&!createSeriesRLProfile().admits(item.project.design_inputs))return;
     const persists=()=>epoch===generation&&item===active;
     panel.open=false;
     try {
@@ -198,6 +203,12 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
         save(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='svg'){
         save(new Blob([row.svg],{type:'image/svg+xml'}),filename);
+      }else if(type==='asc'){
+        // The approved menu is unchanged. This adapter is ready for an
+        // explicitly approved control using the existing export contract.
+        const {exportSeriesRLAsc}=await import('./ltspice-asc.js');
+        if(!persists())return;
+        save(new Blob([exportSeriesRLAsc(row.project.design_inputs)],{type:'text/plain'}),filename);
       }else if(type==='png'){
         const url=URL.createObjectURL(new Blob([row.svg],{type:'image/svg+xml'}));
         try {
