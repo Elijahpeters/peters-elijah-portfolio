@@ -126,3 +126,40 @@ if(bot&&box&&go&&out){
  sync();
 }
 }
+
+/* feedback:start */
+{
+const fdlg=document.getElementById('feedback'),fopen=document.getElementById('openF');
+if(fdlg&&fopen){
+ // FormSubmit delivers the message by email. Nothing is stored on this site.
+ const feedbackUrl='https://formsubmit.co/ajax/peterselijah11@gmail.com';
+ const msg=document.getElementById('fb-msg'),em=document.getElementById('fb-email'),hp=document.getElementById('fb-website'),send=document.getElementById('fb-send'),st=document.getElementById('fb-status');
+ let opened=0,sending=false,count=0;
+ const fsync=()=>{send.disabled=sending||msg.value.trim().length<3};
+ const fclose=()=>{if(fdlg.close)fdlg.close();else fdlg.removeAttribute('open')};
+ const done=()=>{st.dataset.state='ok';st.textContent='Thank you. Your message was sent.';msg.value='';em.value='';};
+ fopen.addEventListener('click',()=>{opened=Date.now();st.textContent='';delete st.dataset.state;if(fdlg.showModal)fdlg.showModal();else fdlg.setAttribute('open','');msg.focus();});
+ document.getElementById('closeF').addEventListener('click',fclose);
+ fdlg.addEventListener('click',e=>{if(e.target===fdlg)fclose()});
+ msg.addEventListener('input',fsync);
+ send.addEventListener('click',async()=>{
+  const text=msg.value.trim(),reply=em.value.trim();
+  if(sending||text.length<3)return;
+  if(text.length>2000){st.dataset.state='err';st.textContent='Keep the message under 2,000 characters.';return;}
+  if(reply&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(reply)){st.dataset.state='err';st.textContent='That email address doesn’t look right.';return;}
+  // spam checks: a hidden field people never fill, a box sent too fast to be typed, and a cap per visit
+  if(hp.value||Date.now()-opened<1500){done();return;}
+  if(count>=3){st.dataset.state='err';st.textContent='Thanks, we’ve got your messages. Please try again later.';return;}
+  sending=true;fsync();delete st.dataset.state;st.textContent='Sending…';
+  try{
+   const r=await fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok&&String(d.success)==='true'){count++;done();}
+   else{st.dataset.state='err';st.textContent='The message couldn’t be sent just now. Please try again later.';}
+  }catch{st.dataset.state='err';st.textContent='The message couldn’t be sent. Check your connection and try again.';}
+  sending=false;fsync();
+ });
+ fsync();
+}
+}
+/* feedback:end */

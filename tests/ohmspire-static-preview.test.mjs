@@ -59,7 +59,7 @@ test('all four documents use only sibling Ohmspire routes and local assets', () 
 test('Ohmspire HTML and worker headers are scoped; only solver Worker can compile WASM', () => {
   const lines = readFileSync(join(root, 'public', '_headers'), 'utf8').trimEnd().split('\n').filter(line => !line.startsWith('#'));
   assert.deepEqual(lines, routes.flatMap(route => ['/ohmspire/' + route,
-    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self'; worker-src 'self'" : "; font-src 'self'"),
+    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self' https://formsubmit.co; worker-src 'self'" : "; font-src 'self'; connect-src 'self' https://formsubmit.co"),
     '  Referrer-Policy: no-referrer']).concat([
     '/ohmspire/assets/engine/series-worker.js',
     "  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'",
@@ -86,10 +86,23 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/landing\.js"/ : /src="(?:\.\/|(?:\.\.\/)+)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
     assert.equal((html.match(/data-upcoming>/g) ?? []).length, 2);
-    assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b|\bFeedback\b/i);
+    assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b/i);
+    // The one way to send anything is the feedback box, which posts only to this site.
+    assert.match(html, /id="openF"/);
+    assert.doesNotMatch(html, /@gmail\.|mailto:/i);
   }
-  assert.doesNotMatch(read('assets/ui.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
-  assert.doesNotMatch(read('assets/landing.js'), /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i);
+  const blocks = [];
+  for (const file of ['assets/ui.js', 'assets/landing.js']) {
+    const js = read(file);
+    const url = js.match(/const feedbackUrl='(https:\/\/formsubmit\.co\/ajax\/[^'\s]+)';/);
+    assert.ok(url, file);
+    // The only network call is the feedback box, sent to FormSubmit.
+    assert.doesNotMatch(js.replace(url[0], ''), /XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//i, file);
+    assert.deepEqual([...js.matchAll(/\bfetch\s*\(([^,)]*)/g)].map(m => m[1].trim()), ['feedbackUrl'], file);
+    blocks.push(js.slice(js.indexOf('/* feedback:start */'), js.indexOf('/* feedback:end */')));
+  }
+  assert.ok(blocks[0].length > 200);
+  assert.equal(blocks[0], blocks[1]);
 });
 test('approved landing and validation remain; the Studio advertises only the supported simulation', () => {
   const home = read('index.html');
