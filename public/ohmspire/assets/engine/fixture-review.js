@@ -43,7 +43,7 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
   // restored revision always starts as not run, so no older result attaches.
   let run=null;
   const badgeText={schematic_only:'SCHEMATIC ONLY',not_run:'NOT RUN',running:'RUNNING',completed:'RUN COMPLETE',startup_failed:'SOLVER UNAVAILABLE',failed:'RUN FAILED'};
-  const exportStatus={schematic_only:'not_supported',not_run:'not_run',running:'running',completed:'completed',startup_failed:'startup_failed',failed:'failed'};
+  const exportStatus={schematic_only:'not_supported',not_run:'not_run',running:'running',completed:'completed',startup_failed:'not_run',failed:'failed'};
   const simulationNote={schematic_only:'No simulation results for this example.',not_run:'No result yet. Run the series RL simulation first.',running:'Simulation running.',completed:'This revision was simulated. Waveform files can’t be exported yet.',startup_failed:'The solver could not start. No result is attached.',failed:'The last run failed. No result is attached.'};
   function runStatus(row){
     if(!row)return null;
@@ -195,6 +195,9 @@ globalThis.compilePrivateSchematic = (raw, signal) => new Promise((resolve,rejec
         // project or include provenance for incomplete or historical runs.
         const status=runStatus(item);
         const project=status?{...row.project,simulation_status:exportStatus[status]}:row.project;
+        // An attempted startup failure never started an electrical run.
+        // This optional code distinguishes it from an untouched revision.
+        if(status==='startup_failed')project.simulation_startup_error='solver_unavailable';
         if(status==='completed'&&run?.row===item)project.simulation_provenance=run.provenance;
         save(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='svg'){

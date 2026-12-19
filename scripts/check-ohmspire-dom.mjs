@@ -58,9 +58,15 @@ try {
  await ask('Simulate a series RL circuit');
  if(blocked){
   await wait(()=>id('series-status').textContent.includes('could not start'));
+  const untouched=await json();
+  assert.equal(untouched.simulation_status,'not_run');
+  assert.equal(Object.hasOwn(untouched,'simulation_startup_error'),false);
   id('series-run').click();
   assert.equal(id('sim-state').textContent,'Failed');
-  assert.equal((await json()).simulation_status,'startup_failed');
+  const attempted=await json();
+  assert.deepEqual(attempted,{...untouched,simulation_startup_error:'solver_unavailable'});
+  assert.equal(Object.hasOwn(attempted,'simulation_provenance'),false);
+  assert.equal(id('sim-line').getAttribute('points'),'');
   console.log('PASS: startup failure displays Failed and no completed-run provenance is recorded');
  }else{
   await wait(()=>id('workbar').querySelector('.pill').dataset.run==='not_run');

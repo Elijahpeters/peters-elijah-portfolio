@@ -81,10 +81,14 @@ def download(page, fmt, case=None):
     return data
 
 
-def read_project(page, state, case=None):
+def read_project(page, state, case=None, *, startup_error=None):
     project = json.loads(download(page, "json", case))
     assert project["simulation_status"] == state, project
     assert ("simulation_provenance" in project) == (state == "completed"), project
+    if startup_error is None:
+        assert "simulation_startup_error" not in project, project
+    else:
+        assert state == "not_run" and project["simulation_startup_error"] == startup_error, project
     return project
 
 
@@ -306,13 +310,24 @@ with local_site() as url, sync_playwright() as pw:
     blocked = open_studio(browser, url, setup=lambda p: p.route("**/ngspice.wasm", lambda r: r.abort()))
     ask(blocked, "series RL circuit")
     expect(blocked.locator("#series-status")).to_contain_text("could not start")
-    read_project(blocked, "not_run", "startup-no-attempt")
+    blocked_before = read_project(blocked, "not_run", "startup-no-attempt")
     blocked.locator("#series-run").click()
     expect(blocked.locator("#sim-state")).to_have_text("Failed")
     expect(blocked.locator("#sim-msg")).to_contain_text("could not start")
-    read_project(blocked, "startup_failed", "startup-failed")
+    expect(blocked.locator("#workbar .pill")).to_have_text("SOLVER UNAVAILABLE")
+    assert read_project(blocked, "not_run", "startup-failed", startup_error="solver_unavailable") == {
+        **blocked_before, "simulation_startup_error": "solver_unavailable",
+    }
     assert blocked.locator("#sim-line").get_attribute("points") == ""
-    print("Unavailable solver: accurate visible error, no run and no waveform: PASS", flush=True)
+    assert blocked.locator("#sim-n").inner_text() == "0"
+    blocked_revision = blocked.locator(".workspace").get_attribute("data-revision")
+    edit_resistor_and_restore(blocked, blocked_revision)
+    assert read_project(blocked, "not_run", "restored-after-startup-failure") == blocked_before
+    ask(blocked, "bridge rectifier")
+    assert_cleared(blocked)
+    read_project(blocked, "not_supported", "unsupported-after-startup-failure")
+    print("Unavailable solver: visible error; not_run plus startup code only after attempt; no result leakage: PASS",
+          flush=True)
     blocked.close()
 
     def wrong_deck(route):

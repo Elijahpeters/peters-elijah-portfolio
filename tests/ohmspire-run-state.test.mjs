@@ -190,6 +190,7 @@ test('badge and JSON export follow the run state of the current revision', async
   const running = await s.exportJson();
   assert.equal(running.simulation_status, 'running');
   assert.equal(Object.hasOwn(running, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(running, 'simulation_startup_error'), false);
   await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
   await until(() => s.pill.dataset.run === 'completed');
@@ -295,15 +296,18 @@ test('solver startup failure does not masquerade as loading or attach a run', as
   s.ids['series-results'].addEventListener('simulation:loading', () => events.push('loading'));
   s.ids['series-load'].click();
   await tick(10);
-  assert.equal((await s.exportJson()).simulation_status, 'not_run');
+  const untouched = await s.exportJson();
+  assert.equal(untouched.simulation_status, 'not_run');
+  assert.equal(Object.hasOwn(untouched, 'simulation_startup_error'), false);
   s.ids['series-run'].click();
   assert.deepEqual(events, ['unavailable']);
   assert.match(s.ids['series-status'].textContent, /could not start/);
   assert.equal(s.pill.dataset.run, 'startup_failed');
   const failed = await s.exportJson();
-  assert.equal(failed.simulation_status, 'startup_failed');
+  assert.deepEqual(failed, { ...untouched, simulation_startup_error: 'solver_unavailable' });
   assert.equal(Object.hasOwn(failed, 'simulation_provenance'), false);
   assert.equal(s.ids['series-results'].textContent, '');
+  assert.equal(s.ids['series-waveform'].hidden, true);
 });
 
 test('a mismatched result is rejected and cannot enter the export state', async () => {
@@ -335,6 +339,7 @@ test('startup failure eventually resolves an attempted loading state but not a r
   const exported = await s.exportJson();
   assert.equal(exported.simulation_status, 'not_run');
   assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(exported, 'simulation_startup_error'), false);
 });
 
 test('startup failure arriving after same-revision restore does not attach to the restored revision', async () => {
@@ -352,4 +357,5 @@ test('startup failure arriving after same-revision restore does not attach to th
   const exported = await s.exportJson();
   assert.equal(exported.simulation_status, 'not_run');
   assert.equal(Object.hasOwn(exported, 'simulation_provenance'), false);
+  assert.equal(Object.hasOwn(exported, 'simulation_startup_error'), false);
 });
