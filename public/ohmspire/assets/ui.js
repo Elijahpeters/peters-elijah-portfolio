@@ -42,7 +42,7 @@ function matchAsk(text){
  return {kind:'none',example:null};
 }
 /* ask-rules:end */
-// Chat, explicit approval and checked generation. Simulation is not mounted here.
+// Chat, explicit approval and checked generation.
 const $=id=>document.getElementById(id);
 const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
 if(box&&go&&out&&app){
@@ -146,16 +146,16 @@ if(box&&go&&out&&app){
 
 {
 const app=document.querySelector('.studio-app'),card=$('simcard'),runBtn=$('series-run'),pill=document.querySelector('#workbar .pill');
-// Existing simulator presentation is initialized only when a circuit engine is mounted.
-if(app&&card&&runBtn&&pill){
+// Connect the approved simulator presentation to the visitor run state or legacy QA controls.
+if(app&&card&&runBtn){
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  // Simulator card: opens on Simulate and replays the samples ngspice really computed.
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
  let anim=0;
  function cardState(s,label,text){card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
  function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='0.0';I.textContent='0.000';N.textContent='0';OF.textContent='/ 0';}
- runBtn.addEventListener('click',()=>{
-  if(runBtn.disabled||runBtn.inert)return;
+ runBtn.addEventListener('click',event=>{
+  if(runBtn.disabled||runBtn.inert||(!pill&&!event.isTrusted))return;
   reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
   cardState('running','Running','Simulation running, please wait…');
  });
@@ -188,7 +188,12 @@ if(app&&card&&runBtn&&pill){
  });
  document.addEventListener('simulation:unsupported',()=>{reset();card.hidden=false;cardState('na','Not available','Simulation isn’t available for this circuit yet.');});
  document.addEventListener('simulation:loading',()=>{reset();card.hidden=false;cardState('na','Loading','The simulator is still loading in your browser. Try again in a moment.');});
- new MutationObserver(()=>{
+ if(!pill)app.addEventListener('studio:simulation-state',event=>{
+  const {phase,message}=event.detail;
+  if(phase==='failed'||phase==='startup_failed'){reset();card.hidden=false;cardState('failed','Failed',message);}
+  if(phase==='not_run'){reset();card.hidden=false;cardState('idle','Cancelled',message);}
+ });
+ if(pill)new MutationObserver(()=>{
   const r=pill.dataset.run;
   if(r==='failed'&&card.dataset.state==='running')cardState('failed','Failed',$('series-status').textContent||'The simulation failed. No result is shown.');
   if(r==='not_run'&&card.dataset.state==='running')cardState('idle','Cancelled','Simulation cancelled. No result is shown.');

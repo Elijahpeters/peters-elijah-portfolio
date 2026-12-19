@@ -78,7 +78,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 10 : 1);
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 11 : 1);
     for (const [, attrs, body] of scripts) {
       assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');
@@ -118,7 +118,8 @@ test('approved landing and validation remain; the Studio advertises only the sup
   assert.doesNotMatch(studio, /What you can try today/);
   assert.match(studio, /What do you want to build\?/);
   assert.match(studio, /href="editor\/"/);
-  assert.doesNotMatch(studio, /simulation-ui\.js|series-worker\.js/);
+  assert.match(studio, /simulation-ui\.js/);
+  assert.doesNotMatch(studio, /series-worker\.js/);
   assert.doesNotMatch(studio, /Generate from circuit graph|Circuit example|Component values/);
   assert.match(studio, /href="\.\.\/assets\/engine\/NOTICES\.txt">Engine and symbol licences/);
   assert.match(studio, /id="series-run"[^>]*>(?:<svg[^]*?<\/svg>)?\s*Simulate</);

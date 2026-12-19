@@ -5,12 +5,28 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
   const menu=get('fixture-export'), reason=get('series-unavailable');
-  let gate, job, admitted, epoch=0, stop=[];
+  let gate, job, admitted, run, epoch=0, stop=[];
+  let resetSimulation=()=>{};
+  const checkedText='Check passed: connections, ground and part values.';
+  mountSeriesSimulation({
+    visitor:true,
+    current:()=>app.dataset.integrity==='valid'?admitted:null,
+    changed:fn=>{resetSimulation=fn;},
+    verify:row=>gate.verify({svg:row.svg,project:row.project}),
+    report:(row,phase,provenance)=>{
+      if(row!==admitted)return;
+      run={row,phase,provenance};
+      const message=get('series-status').textContent;
+      if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
+      else row.status.textContent=checkedText;
+      app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
+    }
+  });
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
-    ++epoch;job?.abort();job=null;admitted=null;
-    delete app.dataset.revision;delete app.dataset.integrity;
+    ++epoch;job?.abort();job=null;admitted=null;run=null;
+    delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
     schematic.replaceChildren();schematic.setAttribute('aria-label','Circuit schematic');
@@ -72,8 +88,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       admitted={...result,example,status,canSimulate};app.dataset.revision=result.revision;
       app.dataset.integrity='valid';menu.hidden=false;
       const unavailable='This circuit can be drawn but not simulated yet';
-      status.textContent='Check passed: connections, ground and part values.'+(canSimulate?'':' '+unavailable+'.');
-      reason.textContent=canSimulate?'Simulation is not enabled in this step':unavailable;
+      status.textContent=checkedText+(canSimulate?'':' '+unavailable+'.');
+      reason.textContent=canSimulate?'Ready to simulate':unavailable;
+      resetSimulation();
       menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable+'.';
     }catch(err){
       if(!current())return;
@@ -111,7 +128,11 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const filename=row.example+'.'+type;
       if(type==='svg')download(new Blob([verified.svg],{type:'image/svg+xml'}),filename);
       else if(type==='json'){
-        const project={...verified.project,simulation_status:row.canSimulate?'not_run':'not_supported'};
+        const phase=run?.row===row?run.phase:'not_run';
+        const status=phase==='startup_failed'?'not_run':phase;
+        const project={...verified.project,simulation_status:row.canSimulate?status:'not_supported'};
+        if(row.canSimulate&&phase==='startup_failed')project.simulation_startup_error='solver_unavailable';
+        if(row.canSimulate&&phase==='completed')project.simulation_provenance=run.provenance;
         download(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='png'){
         const url=URL.createObjectURL(new Blob([verified.svg],{type:'image/svg+xml'}));

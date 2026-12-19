@@ -1,20 +1,20 @@
 'use strict';
 {
 const workerUrl=new URL('./series-worker.js',document.currentScript.src);
-globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>{
+globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},visitor=false})=>{
   const profile=createSeriesRLProfile();
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
   let worker=null,ready=false,phase=null,timer=null,loadTimer=null;
   let startupError=null, startupAttempt=null, sequence=0;
-  // Simulate is active whenever a schematic is on screen; only a run in progress or no schematic disables it.
+  const eligible=row=>row&&(!visitor||profile.admits(row.project.design_inputs));
   const tell=(type)=>results.dispatchEvent(new CustomEvent(type,{bubbles:true}));
-  const update=()=>{run.hidden=false;run.disabled=!current()||!!phase;cancel.hidden=!phase;};
+  const update=()=>{run.hidden=false;run.disabled=!eligible(current())||!!phase;cancel.hidden=!phase;};
   function clear(){phase=null;clearTimeout(timer);update();}
   function stop(restart=true){
     clearTimeout(loadTimer);
     worker?.terminate();worker=null;ready=false;clear();
-    if(restart)start();
+    if(restart&&!visitor)start();
   }
   function render(out){
     const final=out.points.at(-1);
@@ -41,10 +41,15 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   function start(){
     startupError=null;
     const unavailable=()=>{
-      startupError='Browser solver could not start. Reload to retry.';
+      startupError=visitor?'The simulator couldn’t start in this browser. Press Simulate to retry.':'Browser solver could not start. Reload to retry.';
       status.textContent=startupError;
     };
-    try{worker=new Worker(workerUrl);}catch{unavailable();return;}
+    try{worker=new Worker(workerUrl);}catch{
+      const item=phase;
+      clear();unavailable();
+      if(visitor&&item){report(item.row,'startup_failed');tell('simulation:unavailable');}
+      return;
+    }
     const owner=worker;
     const fail=()=>{
       if(owner!==worker)return;
@@ -52,7 +57,11 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
       const attempted=startupAttempt;
       startupAttempt=null;
       stop(false);unavailable();
-      if(item)report(item.row,'failed');
+      if(item){
+        if(visitor&&item.started)status.textContent='The simulation stopped: the browser solver stopped responding.';
+        report(item.row,visitor&&!item.started?'startup_failed':'failed');
+        if(visitor&&!item.started)tell('simulation:unavailable');
+      }
       else if(attempted&&current()===attempted){report(attempted,'startup_failed');tell('simulation:unavailable');}
     };
     loadTimer=setTimeout(fail,20000);
@@ -60,15 +69,19 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     worker.onmessage=({data})=>{
       if(owner!==worker)return;
       if(data.fatal){fail();return;}
-      if(data.ready){clearTimeout(loadTimer);startupAttempt=null;ready=true;update();return;}
+      if(data.ready){
+        clearTimeout(loadTimer);startupAttempt=null;ready=true;update();
+        if(visitor&&phase)void execute(phase);
+        return;
+      }
       const job=phase;
       if(!job||current()!==job.row||data.revision!==job.row.revision||data.runId!==job.id)return;
       clear();
-      if(data.error){report(job.row,'failed');status.textContent='Simulation failed: '+data.error;return;}
+      if(data.error){status.textContent=(visitor?'The simulation stopped: ':'Simulation failed: ')+data.error;report(job.row,'failed');return;}
       if(!job.deckHash||data.deckHash!==job.deckHash||data.profileId!==profile.id||
          data.engineHash!==profile.engineHash||data.version!==profile.version){
+        status.textContent=(visitor?'The simulation stopped: the result could not be verified for this circuit revision.':'Simulation result could not be verified for this circuit revision.');
         report(job.row,'failed');
-        status.textContent='Simulation result could not be verified for this circuit revision.';
         return;
       }
       const provenance=Object.freeze({
@@ -81,17 +94,26 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
       render(data);
     };
   }
-  document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
-  run.addEventListener('click',async()=>{
+  if(load)document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
+  run.addEventListener('click',event=>{
+    if(visitor&&!event.isTrusted)return;
     const row=current();
     if(!row||phase)return;
-    if(!profile.admits(row.project.design_inputs)){tell('simulation:unsupported');return;}
-    if(startupError){status.textContent=startupError;report(row,'startup_failed');tell('simulation:unavailable');return;}
-    if(!ready){startupAttempt=row;tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
-    const job={row,id:++sequence,deckHash:null};
-    phase=job;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
-    clearResult();
-    timer=setTimeout(()=>{stop();report(row,'failed');status.textContent='Simulation timed out.';},10000);
+    if(!profile.admits(row.project.design_inputs)){if(!visitor)tell('simulation:unsupported');return;}
+    if(!visitor&&startupError){status.textContent=startupError;report(row,'startup_failed');tell('simulation:unavailable');return;}
+    if(!visitor&&!ready){startupAttempt=row;tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
+    const job={row,id:++sequence,deckHash:null,started:false};
+    phase=job;update();clearResult();report(row,'running');
+    status.textContent='Checking the schematic revision and running ngspice…';
+    if(ready)void execute(job);else start();
+  });
+  async function execute(job){
+    const {row}=job;
+    if(phase!==job||row!==current()||!ready)return;
+    timer=setTimeout(()=>{
+      stop();status.textContent=visitor?'The simulation stopped: it took too long.':'Simulation timed out.';
+      report(row,'failed');
+    },10000);
     try{
       const checked=await verify(row);
       if(phase!==job||row!==current())return;
@@ -101,9 +123,15 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
       if(phase!==job||row!==current())return;
       job.deckHash=deckHash;
       worker.postMessage({graph,revision:checked.revision,runId:job.id,profileId:profile.id,deckHash});
-    }catch(e){if(phase===job){clear();report(row,'failed');status.textContent='Simulation blocked: '+e.message;}}
+      job.started=true;
+    }catch(e){if(phase===job){
+      clear();status.textContent=(visitor?'The simulation stopped: ':'Simulation blocked: ')+e.message;report(row,'failed');
+    }}
+  }
+  cancel.addEventListener('click',event=>{
+    if(visitor&&!event.isTrusted)return;
+    if(phase){const item=phase;stop();status.textContent='Simulation cancelled. No result is shown.';report(item.row,'not_run');}
   });
-  cancel.addEventListener('click',()=>{if(phase){const item=phase;stop();report(item.row,'not_run');status.textContent='Simulation cancelled.';}});
   function clearResult(){
     results.textContent='';
     delete results.dataset.revision;delete results.dataset.runId;
@@ -118,6 +146,6 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     update();
     tell('simulation:reset');
   });
-  update();start();
+  update();if(!visitor)start();
 };
 }
