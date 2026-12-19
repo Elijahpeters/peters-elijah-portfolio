@@ -92,6 +92,10 @@ function buildPage() {
 
 const stable = (x) => x === null || typeof x !== 'object' ? JSON.stringify(x) : Array.isArray(x) ? '[' + x.map(stable).join(',') + ']' : '{' + Object.keys(x).sort().map((k) => JSON.stringify(k) + ':' + stable(x[k])).join(',') + '}';
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function until(check) {
+  for (let i = 0; i < 100 && !check(); i++) await tick(5);
+  assert.ok(check(), 'worker did not finish the expected step');
+}
 
 async function boot({ startupFails = false } = {}) {
   const page = buildPage();
@@ -124,9 +128,9 @@ async function boot({ startupFails = false } = {}) {
       }
       const reply = () => {
         if (this.dead) return;
-        if (solver.mode === 'error') { this.onmessage?.({ data: { revision: msg.revision, error: 'ngspice did not complete the transient analysis' } }); return; }
+        if (solver.mode === 'error') { this.onmessage?.({ data: { revision: msg.revision, runId: msg.runId, error: 'ngspice did not complete the transient analysis' } }); return; }
         const points = Array.from({ length: 1011 }, (_, k) => [k === 1010 ? 1e-4 : k * 0.099e-6, k === 1010 ? 0.153808 : 0.15 * k / 1010]);
-        this.onmessage?.({ data: { revision: msg.revision, points, version: 'ngspice-47', deckHash: 'd', engineHash: 'e', solveMs: 1, heapBytes: 1 } });
+        this.onmessage?.({ data: { revision: msg.revision, runId: msg.runId, points, version: 'ngspice-47', profileId: msg.profileId, deckHash: solver.mode==='wrong-deck'?'0'.repeat(64):msg.deckHash, engineHash: createSeriesRLProfile().engineHash, solveMs: 1, heapBytes: 1 } });
       };
       if (solver.hold) solver.pending.push(reply); else setTimeout(reply, 0);
     }
@@ -180,8 +184,9 @@ test('badge and JSON export follow the run state of the current revision', async
   assert.equal(pill.textContent, 'RUNNING');
   await tick(5);
   assert.equal((await s.exportJson()).simulation_status, 'running');
+  await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
-  await tick(5);
+  await until(() => s.pill.dataset.run === 'completed');
   assert.equal(pill.textContent, 'RUN COMPLETE');
   assert.match(pill.title, /not an engineering pass\/fail check/);
   assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
@@ -210,7 +215,7 @@ test('badge and JSON export follow the run state of the current revision', async
   // A failed run
   s.solver.mode = 'error';
   ids['series-run'].click();
-  await tick(10);
+  await until(() => pill.dataset.run === 'failed');
   assert.equal(pill.textContent, 'RUN FAILED');
   assert.equal((await s.exportJson()).simulation_status, 'failed');
 
@@ -246,8 +251,9 @@ test('Simulate is active whenever a schematic is shown and never invents a resul
   s.solver.hold = true;
   run.click();
   assert.equal(run.disabled, true);
+  await until(() => s.solver.pending.length === 1);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
-  await tick(5);
+  await until(() => s.pill.dataset.run === 'completed');
   assert.equal(run.disabled, false);
   assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
   // Changed values: still active, but pressing it gives no result
@@ -277,4 +283,17 @@ test('solver startup failure does not masquerade as loading or attach a run', as
   assert.equal(s.pill.dataset.run, 'not_run');
   assert.equal((await s.exportJson()).simulation_status, 'not_run');
   assert.equal(s.ids['series-results'].textContent, '');
+});
+
+test('a mismatched result is rejected and cannot enter the export state', async () => {
+  const s = await boot();
+  s.ids['series-load'].click();
+  await tick(10);
+  s.solver.mode = 'wrong-deck';
+  s.ids['series-run'].click();
+  await until(() => s.pill.dataset.run === 'failed');
+  assert.equal(s.pill.dataset.run, 'failed');
+  assert.match(s.ids['series-status'].textContent, /could not be verified/);
+  assert.equal(s.ids['series-results'].textContent, '');
+  assert.equal((await s.exportJson()).simulation_status, 'failed');
 });

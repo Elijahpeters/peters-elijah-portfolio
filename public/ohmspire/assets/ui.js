@@ -122,7 +122,9 @@ if(box&&go&&out&&think&&app){
  const xy=([t,i])=>(30+362*t/1e-4).toFixed(1)+','+(135-125*i/0.16).toFixed(1);
  document.addEventListener('simulation:completed',e=>{
   const out=e.detail,pts=out.points,total=pts.length;
-  const isCurrent=()=>app.dataset.integrity==='valid'&&app.dataset.revision===out.revision;
+  const result=$('series-results');
+  const isCurrent=()=>app.dataset.integrity==='valid'&&app.dataset.revision===out.revision&&
+   result.dataset.revision===out.revision&&Number.isSafeInteger(out.runId)&&result.dataset.runId===String(out.runId);
   if(!total||!isCurrent())return;
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');

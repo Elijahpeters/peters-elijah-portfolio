@@ -6,7 +6,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
   let worker=null,ready=false,phase=null,timer=null,loadTimer=null;
-  let startupError=null;
+  let startupError=null, sequence=0;
   // Simulate is active whenever a schematic is on screen; only a run in progress or no schematic disables it.
   const tell=(type)=>results.dispatchEvent(new CustomEvent(type,{bubbles:true}));
   const update=()=>{run.hidden=false;run.disabled=!current()||!!phase;cancel.hidden=!phase;};
@@ -20,6 +20,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     const final=out.points.at(-1);
     results.textContent='Inductor current at '+(1e6*final[0]).toFixed(1)+' µs: '+(1e3*final[1]).toFixed(3)+' mA · '+out.points.length+' samples';
     results.dataset.revision=out.revision;
+    results.dataset.runId=String(out.runId);
     const plot=document.getElementById('series-waveform');
     plot.hidden=false;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -30,6 +31,9 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');line.setAttribute('fill','none');svg.append(line);plot.replaceChildren(svg);
     status.textContent=out.version+' · simulated in this browser. A finished run is not a pass/fail check.';
     status.dataset.deckSha256=out.deckHash;
+    status.dataset.engineSha256=out.engineHash;
+    status.dataset.engineVersion=out.version;
+    status.dataset.profileId=out.profileId;
     status.dataset.solveMs=out.solveMs;
     status.dataset.heapBytes=out.heapBytes;
     results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:out}));
@@ -46,7 +50,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
       if(owner!==worker)return;
       const item=phase;
       stop(false);unavailable();
-      if(item)report(item,'failed');
+      if(item)report(item.row,'failed');
     };
     loadTimer=setTimeout(fail,20000);
     worker.onerror=fail;
@@ -54,12 +58,18 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
       if(owner!==worker)return;
       if(data.fatal){fail();return;}
       if(data.ready){clearTimeout(loadTimer);ready=true;update();return;}
-      const item=phase;
-      if(!item||current()!==item||data.revision!==item.revision)return;
+      const job=phase;
+      if(!job||current()!==job.row||data.revision!==job.row.revision||data.runId!==job.id)return;
       clear();
-      if(data.error){report(item,'failed');status.textContent='Simulation failed: '+data.error;return;}
+      if(data.error){report(job.row,'failed');status.textContent='Simulation failed: '+data.error;return;}
+      if(!job.deckHash||data.deckHash!==job.deckHash||data.profileId!==profile.id||
+         data.engineHash!==profile.engineHash||data.version!==profile.version){
+        report(job.row,'failed');
+        status.textContent='Simulation result could not be verified for this circuit revision.';
+        return;
+      }
       render(data);
-      report(item,'completed');
+      report(job.row,'completed');
     };
   }
   document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
@@ -69,21 +79,26 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
     if(!profile.admits(row.project.design_inputs)){tell('simulation:unsupported');return;}
     if(startupError){status.textContent=startupError;tell('simulation:unavailable');return;}
     if(!ready){tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
-    phase=row;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
+    const job={row,id:++sequence,deckHash:null};
+    phase=job;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
     clearResult();
     timer=setTimeout(()=>{stop();report(row,'failed');status.textContent='Simulation timed out.';},10000);
     try{
       const checked=await verify(row);
-      if(phase!==row||row!==current())return;
+      if(phase!==job||row!==current())return;
       if(checked.revision!==row.revision)throw Error('Schematic revision changed');
-      worker.postMessage({graph:checked.project.design_inputs,revision:checked.revision});
-    }catch(e){if(phase===row){clear();report(row,'failed');status.textContent='Simulation blocked: '+e.message;}}
+      const graph=checked.project.design_inputs;
+      const deckHash=await profile.hash(new TextEncoder().encode(profile.makeDeck(graph)));
+      if(phase!==job||row!==current())return;
+      job.deckHash=deckHash;
+      worker.postMessage({graph,revision:checked.revision,runId:job.id,profileId:profile.id,deckHash});
+    }catch(e){if(phase===job){clear();report(row,'failed');status.textContent='Simulation blocked: '+e.message;}}
   });
-  cancel.addEventListener('click',()=>{if(phase){const item=phase;stop();report(item,'not_run');status.textContent='Simulation cancelled.';}});
+  cancel.addEventListener('click',()=>{if(phase){const item=phase;stop();report(item.row,'not_run');status.textContent='Simulation cancelled.';}});
   function clearResult(){
     results.textContent='';
-    delete results.dataset.revision;
-    for(const key of ['deckSha256','solveMs','heapBytes'])delete status.dataset[key];
+    delete results.dataset.revision;delete results.dataset.runId;
+    for(const key of ['deckSha256','engineSha256','engineVersion','profileId','solveMs','heapBytes'])delete status.dataset[key];
     const plot=document.getElementById('series-waveform');
     plot.hidden=true;plot.replaceChildren();
   }

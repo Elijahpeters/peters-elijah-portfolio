@@ -1,15 +1,13 @@
 'use strict';
 importScripts('./ngspice.js','./series-rl.js','./simulation-profile.js');
 const profile=createSeriesRLProfile();
-const hash=async x=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',x)),b=>b.toString(16).padStart(2,'0')).join('');
 const encoder=new TextEncoder();
-const engineHash='82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018';
 let binary, busy=false;
 (async()=>{
   const r=await fetch('./ngspice.wasm',{redirect:'error'});
   if(!r.ok)throw Error('Engine fetch failed');
   const bytes=await r.arrayBuffer();
-  if(await hash(bytes)!==engineHash)throw Error('Engine digest mismatch');
+  if(await profile.hash(bytes)!==profile.engineHash)throw Error('Engine digest mismatch');
   binary=await WebAssembly.compile(bytes);
   postMessage({ready:true});
 })().catch(()=>postMessage({fatal:'Could not verify or load the browser engine'}));
@@ -20,8 +18,11 @@ self.onmessage=async ({data})=>{
   busy=true;
   try{
     if(!/^[a-f0-9]{64}$/.test(data?.revision??''))throw Error('Missing schematic revision');
+    if(!Number.isSafeInteger(data.runId)||data.runId<1)throw Error('Missing simulation run identity');
+    if(data.profileId!==profile.id)throw Error('Unexpected simulation profile');
     const deck=profile.makeDeck(data.graph);
-    const deckHash=await hash(encoder.encode(deck));
+    const deckHash=await profile.hash(encoder.encode(deck));
+    if(data.deckHash!==deckHash)throw Error('Simulation deck digest mismatch');
     mod=await createNgspice({instantiateWasm(imports,done){
       return done(new WebAssembly.Instance(binary,imports));
     },noInitialRun:true});
@@ -32,7 +33,7 @@ self.onmessage=async ({data})=>{
     const cmd=mod.cwrap('ngw_cmd','number',['string']);
     if(init()!==0)throw Error('Engine initialization failed');
     cmd('version');
-    if(!log.some(l=>l.includes('ngspice-47')))throw Error('Unexpected ngspice version');
+    if(!log.some(l=>l.includes(profile.version)))throw Error('Unexpected ngspice version');
     mod.FS.writeFile('/series.cir',deck);
     const solving=performance.now();
     const rc=cmd('source /series.cir');
@@ -50,8 +51,8 @@ self.onmessage=async ({data})=>{
       prev=t; return [t,i];
     });
     if(Math.abs(prev-100e-6)>1e-12)throw Error('Transient simulation ended early');
-    postMessage({revision:data.revision,deckHash,engineHash,version:'ngspice-47',points,solveMs,workerMs:performance.now()-started,heapBytes:mod.HEAPF64.buffer.byteLength});
+    postMessage({revision:data.revision,runId:data.runId,profileId:profile.id,deckHash,engineHash:profile.engineHash,version:profile.version,points,solveMs,workerMs:performance.now()-started,heapBytes:mod.HEAPF64.buffer.byteLength});
   }catch(e){
-    postMessage({revision:data?.revision,error:String(e.message).slice(0,180)});
+    postMessage({revision:data?.revision,runId:data?.runId,error:String(e.message).slice(0,180)});
   }finally{mod=null;busy=false;}
 };

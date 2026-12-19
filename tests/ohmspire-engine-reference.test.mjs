@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 
 const assets = new URL('../public/ohmspire/assets/engine/', import.meta.url);
 const file = name => readFileSync(new URL(name, assets));
@@ -35,12 +36,20 @@ test('shipped ngspice WASM matches the recorded Series RL reference', { timeout:
 
   const graph = structuredClone(scope.studioSeriesRL.graph);
   const revision = 'a'.repeat(64);
-  await scope.onmessage({ data: { graph, revision } });
+  const profile = scope.createSeriesRLProfile();
+  const deckHash = createHash('sha256').update(profile.makeDeck(graph)).digest('hex');
+  assert.equal(deckHash, '07fbe8f7c7fe2113999eaf1a99d270c91ef32518adc695df245dc57fbcfaec00');
+  const payload = { graph, revision, runId: 1, profileId: profile.id, deckHash };
+  await scope.onmessage({ data: payload });
   const run = inbox.shift();
   assert.notEqual(run, undefined);
   assert.equal(run.error, undefined);
   assert.equal(run.version, 'ngspice-47');
   assert.equal(run.revision, revision);
+  assert.equal(run.runId, 1);
+  assert.equal(run.profileId, profile.id);
+  assert.equal(run.deckHash, deckHash);
+  assert.equal(run.engineHash, profile.engineHash);
   assert.equal(run.points.length, 1011);
   const [time, current] = run.points.at(-1);
   assert.ok(Math.abs(time - 100e-6) < 1e-12);
@@ -48,8 +57,15 @@ test('shipped ngspice WASM matches the recorded Series RL reference', { timeout:
   console.log(JSON.stringify({ version: run.version, samples: run.points.length, time, current,
     deck: run.deckHash, binary: run.engineHash, solveMs: run.solveMs }));
 
+  for (const patch of [{profileId:'wrong'}, {deckHash:'0'.repeat(64)}, {runId:0}]) {
+    await scope.onmessage({ data: { ...payload, ...patch } });
+    const error = inbox.shift();
+    assert.ok(error.error);
+    assert.equal(error.points, undefined);
+  }
+
   graph.components.find(part => part.type === 'resistor').value = '47 Ω';
-  await scope.onmessage({ data: { graph, revision } });
+  await scope.onmessage({ data: payload });
   const rejected = inbox.shift();
   assert.equal(rejected.error, 'No qualified analysis for this circuit graph');
   assert.equal(rejected.points, undefined);

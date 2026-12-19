@@ -20,5 +20,11 @@ function makeDeck(graph){
   }
   return lines.concat(['.control','set wr_singlescale','set wr_vecnames','option numdgt=16','tran 0.10u 100u 0 0.10u uic','wrdata /waveforms.dat i(LSTORE)','.endc','.end','']).join('\n');
 }
-globalThis.createSeriesRLProfile=()=>Object.freeze({admits:graph=>stable(graph)===signature,makeDeck,input:JSON.stringify(approved,null,2)});
+const id='series-rl-transient-v1';
+const version='ngspice-47';
+const engineHash='82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018';
+const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+globalThis.createSeriesRLProfile=()=>Object.freeze({
+  id,version,engineHash,hash,admits:graph=>stable(graph)===signature,makeDeck,input:JSON.stringify(approved,null,2)
+});
 })();
