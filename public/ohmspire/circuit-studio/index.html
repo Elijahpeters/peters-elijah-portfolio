@@ -57,7 +57,8 @@
 <button id="fixture-restore" class="button" type="button" hidden>Restore previous circuit</button>
 <section class="graph-generator" aria-label="Series RL simulation">
 <button id="series-load" type="button" class="button">Load series RL example</button>
-<button id="series-run" type="button" class="button primary" disabled hidden>Simulate series RL</button>
+<button id="series-run" type="button" class="button primary" disabled aria-describedby="series-run-why">Simulate</button>
+<p id="series-run-why" class="caption run-why">Choose a circuit to simulate.</p>
 <button id="series-cancel" type="button" class="button" hidden>Cancel simulation</button>
 <p id="series-status" class="caption" role="status"></p>
 </section><div class="workgrid"><section class="schem-pane" id="schematic" aria-label="Circuit schematic"></section></div>

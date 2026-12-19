@@ -84,7 +84,7 @@ function buildPage() {
     mk('textarea', { id: 'graph-request' }), mk('button', { id: 'graph-generate' }),
     mk('p', { id: 'fixture-notice' }), mk('button', { id: 'fixture-restore', hidden: true }),
     mk('button', { id: 'series-load' }), mk('button', { id: 'series-run', hidden: true, disabled: true }),
-    mk('button', { id: 'series-cancel', hidden: true }), mk('p', { id: 'series-status' }),
+    mk('p', { id: 'series-run-why' }), mk('button', { id: 'series-cancel', hidden: true }), mk('p', { id: 'series-status' }),
     mk('section', { id: 'schematic' }), mk('p', { id: 'series-results' }), mk('figure', { id: 'series-waveform', hidden: true }),
   ]);
   return { ids, workspace, pill, panel, picker };
@@ -219,4 +219,41 @@ test('badge and JSON export follow the run state of the current revision', async
   ids['series-cancel'].click();
   assert.equal(pill.textContent, 'NOT RUN');
   s.solver.pending.length = 0;
+});
+
+test('the Simulate button stays in place and is greyed out unless the circuit can be simulated', async () => {
+  const s = await boot();
+  const { ids } = s;
+  const run = ids['series-run'], why = ids['series-run-why'];
+  // Schematic-only circuit: visible, disabled, with a reason
+  assert.equal(run.hidden, false);
+  assert.equal(run.disabled, true);
+  assert.match(why.textContent, /schematic only/);
+  assert.equal(why.hidden, false);
+  assert.equal(run.title, why.textContent);
+  // Series RL with its approved values: enabled, no reason shown
+  ids['series-load'].click();
+  await tick(10);
+  assert.equal(run.hidden, false);
+  assert.equal(run.disabled, false);
+  assert.equal(why.textContent, '');
+  assert.equal(why.hidden, true);
+  // While a run is in progress: disabled
+  s.solver.hold = true;
+  run.click();
+  assert.equal(run.disabled, true);
+  assert.match(why.textContent, /running/i);
+  s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
+  await tick(5);
+  assert.equal(run.disabled, false);
+  // Changed values: disabled with a reason, never a fake result
+  const edited = JSON.parse(ids['graph-request'].value);
+  edited.graph.components.find((c) => c.type === 'resistor').value = '47 Ω';
+  ids['graph-request'].value = JSON.stringify(edited);
+  ids['graph-generate'].click();
+  await tick(10);
+  assert.equal(run.hidden, false);
+  assert.equal(run.disabled, true);
+  assert.match(why.textContent, /can’t be simulated yet/);
+  assert.equal(ids['series-results'].textContent, '');
 });

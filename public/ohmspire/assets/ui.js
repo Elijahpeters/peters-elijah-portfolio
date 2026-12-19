@@ -55,7 +55,7 @@ if(box&&go&&out){
  function send(){
   const text=box.value.trim();if(!text)return;
   const m=matchAsk(text);
-  if(m.kind==='example'&&open(m.example))say(m.example==='series-rl'?'Loaded the series RL example. Press Simulate series RL to run it in your browser.':'Loaded the '+askNames[m.example]+'. It’s schematic only for now.');
+  if(m.kind==='example'&&open(m.example))say(m.example==='series-rl'?'Loaded the series RL example. Press Simulate to run it in your browser.':'Loaded the '+askNames[m.example]+'. It’s schematic only for now.');
   else if(m.kind==='pcb')say(m.example&&open(m.example)?'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. I loaded the '+askNames[m.example]+' schematic instead.':'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. The schematic tools here work today.');
   else if(m.kind==='studio'||m.kind==='example')say('There’s no ready-made example for that yet. Pick a reference circuit from the list, or load the series RL example.');
   else say('The Ohmspire AI assistant isn’t live yet, so it can’t build from a description. Pick a reference circuit from the list, or load the series RL example.');
@@ -70,7 +70,7 @@ if(box&&go&&out){
   if(!ask&&!example)return;
   history.replaceState(null,'',location.pathname);
   if(ask){box.value=ask;sync();send();}
-  else if(example in askNames&&open(example))say(example==='series-rl'?'Loaded the series RL example. Press Simulate series RL to run it in your browser.':'Loaded the '+askNames[example]+'.');
+  else if(example in askNames&&open(example))say(example==='series-rl'?'Loaded the series RL example. Press Simulate to run it in your browser.':'Loaded the '+askNames[example]+'.');
  });
 }
 }

@@ -103,7 +103,8 @@ test('approved landing and validation remain; the Studio advertises only the sup
   assert.doesNotMatch(studio, /What you can try today/);
   assert.match(studio, /Run a series RL simulation in your browser/);
   assert.match(studio, /href="\.\.\/assets\/engine\/NOTICES\.txt">Engine and symbol licences/);
-  assert.match(studio, /Simulate series RL/);
+  assert.match(studio, /id="series-run"[^>]*>Simulate</);
+  assert.match(studio, /id="series-run-why"/);
   assert.equal(digest('assets/engine/ngspice.wasm'),'82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018');
   const archiveDigest = createHash('sha256');
   for (const suffix of ['01', '02']) archiveDigest.update(readFileSync(join(preview, 'assets/engine/build-source/ngspice-47.tar.gz.part' + suffix)));
