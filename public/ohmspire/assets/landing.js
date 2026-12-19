@@ -134,43 +134,48 @@ if(fdlg&&fopen){
  // FormSubmit delivers the message by email. Nothing is stored on this site.
  const feedbackUrl='https://formsubmit.co/ajax/42c4ec36902d87fd758ad1b45c01fd35';
  const msg=document.getElementById('fb-msg'),em=document.getElementById('fb-email'),hp=document.getElementById('fb-website'),send=document.getElementById('fb-send'),lbl=document.getElementById('fb-label'),st=document.getElementById('fb-status');
- const waitMs=15000;
+ // FormSubmit often delivers the email well before it answers the page, so a slow answer is not a failure
+ const slowMs=45000,giveUpMs=120000;
  let opened=0,state='idle',count=0;
  const fsync=()=>{send.dataset.state=state;send.disabled=state!=='idle'||msg.value.trim().length<3;};
  const setLabel=t=>{lbl.textContent=t};
- const clearErr=()=>{st.textContent='';delete st.dataset.state;};
- const showErr=t=>{st.dataset.state='err';st.textContent=t;};
- const failed=t=>{state='idle';setLabel('Try again');showErr(t);fsync();};
- const done=()=>{state='sent';setLabel('Sent');clearErr();msg.value='';em.value='';fsync();};
+ const clearNote=()=>{st.textContent='';delete st.dataset.state;};
+ const note=(kind,t)=>{st.dataset.state=kind;st.textContent=t;};
+ const failed=t=>{state='idle';setLabel('Try again');note('err',t);fsync();};
+ const done=()=>{state='sent';setLabel('Sent');clearNote();msg.value='';em.value='';fsync();};
  const fclose=()=>{if(fdlg.close)fdlg.close();else fdlg.removeAttribute('open')};
- fopen.addEventListener('click',()=>{opened=Date.now();if(state!=='sending'){state='idle';setLabel('Send');clearErr();}fsync();if(fdlg.showModal)fdlg.showModal();else fdlg.setAttribute('open','');msg.focus();});
+ fopen.addEventListener('click',()=>{opened=Date.now();if(state!=='sending'){state='idle';setLabel('Send');clearNote();}fsync();if(fdlg.showModal)fdlg.showModal();else fdlg.setAttribute('open','');msg.focus();});
  document.getElementById('closeF').addEventListener('click',fclose);
  fdlg.addEventListener('click',e=>{if(e.target===fdlg)fclose()});
- msg.addEventListener('input',()=>{if(state==='sent'){state='idle';setLabel('Send');}fsync();});
+ msg.addEventListener('input',()=>{if(state==='sent'){state='idle';setLabel('Send');clearNote();}fsync();});
  send.addEventListener('click',async()=>{
   const text=msg.value.trim(),reply=em.value.trim();
   if(state!=='idle'||text.length<3)return;
-  if(text.length>2000){showErr('Keep the message under 2,000 characters.');return;}
-  if(reply&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(reply)){showErr('That email address doesn’t look right.');return;}
+  if(text.length>2000){note('err','Keep the message under 2,000 characters.');return;}
+  if(reply&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(reply)){note('err','That email address doesn’t look right.');return;}
   // spam checks: a hidden field people never fill, a box sent too fast to be typed, and a cap per visit
   if(hp.value||Date.now()-opened<1500){done();return;}
-  if(count>=3){showErr('Thanks, we’ve got your messages. Please try again later.');return;}
-  state='sending';setLabel('Sending…');clearErr();fsync();
-  // never wait forever: after 15 seconds the request is dropped and the person can try again
+  if(count>=3){note('err','Thanks, we’ve got your messages. Please try again later.');return;}
+  state='sending';setLabel('Sending…');clearNote();fsync();
   const ctl=typeof AbortController==='function'?new AbortController():null;
-  let timer=0;
-  const late=new Promise((_,no)=>{timer=setTimeout(()=>{if(ctl)ctl.abort();no(new Error('late'))},waitMs)});
+  let slow=false;
+  const slowTimer=setTimeout(()=>{
+   if(state!=='sending')return;
+   slow=true;count++;state='idle';setLabel('Send');msg.value='';em.value='';fsync();
+   note('wait','This is taking longer than usual. Your message has most likely gone through, so there’s no need to send it again.');
+  },slowMs);
+  const stopTimer=setTimeout(()=>{if(ctl)ctl.abort()},giveUpMs);
   try{
-   const r=await Promise.race([fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',signal:ctl?ctl.signal:undefined,headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})}),late]);
-   const raw=await Promise.race([r.text(),late]);
+   const r=await fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',signal:ctl?ctl.signal:undefined,headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})});
+   const raw=await r.text();
    let d={};try{d=JSON.parse(raw)}catch{}
-   if(r.ok&&String(d.success)==='true'){count++;done();}
+   if(r.ok&&String(d.success)==='true'){if(!slow)count++;if(!slow||(state==='idle'&&!msg.value.trim()))done();}
+   else if(slow){/* the calm note stays: the email most likely arrived even if the late answer is odd */}
    else if(/activat/i.test(String(d.message||''))){failed('Feedback is being switched on. Please try again a little later.');}
    else{failed('The message couldn’t be sent just now. Please try again.'+(r.status?' (code '+r.status+')':''));}
   }catch(e){
-   if(e&&(e.message==='late'||e.name==='AbortError'))failed('This is taking too long, so the message may not have gone through. Please try again.');
-   else failed('The message couldn’t be sent. Check your connection and try again.');
-  }finally{clearTimeout(timer);}
+   if(!slow)failed('The message couldn’t be sent. Check your connection and try again.');
+  }finally{clearTimeout(slowTimer);clearTimeout(stopTimer);}
  });
  fsync();
 }
