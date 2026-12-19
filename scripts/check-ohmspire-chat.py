@@ -141,7 +141,7 @@ with local_site() as url, sync_playwright() as pw:
         approve.focus()
         approve.press("Enter")
         expect(approve).to_be_disabled()
-        expect(proposal.get_by_role("status")).to_contain_text("Check passed: connections, ground and part values.")
+        expect(proposal.get_by_role("status")).to_contain_text("Schematic valid. Ready to simulate.")
         expect(page.locator("#schematic .drawing svg")).to_have_count(1)
         expect(page.locator("#series-unavailable")).to_have_text("Ready to simulate")
         expect(page.get_by_role("button", name="Simulate", exact=True)).to_be_enabled()
@@ -326,6 +326,7 @@ with local_site() as url, sync_playwright() as pw:
             page.get_by_role("button", name="Approve and generate").click()
         approve_project(graph_input)
         expect(simulate).to_be_enabled()
+        expect(page.locator("#series-unavailable")).to_have_text("Ready to simulate")
         expect(page.locator("#schematic .drawing svg")).to_have_count(1)
         simulate.click()
         expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
@@ -341,9 +342,12 @@ with local_site() as url, sync_playwright() as pw:
         print(f"{theme} unseen structured RC approved, checked, simulated and exported: {custom['simulation_provenance']}", flush=True)
         graph_input["graph"]["components"][0]["value"] = "31 V"
         approve_project(graph_input)
-        expect(proposal.get_by_role("status")).to_contain_text("can be drawn but not simulated")
+        expect(proposal.get_by_role("status")).to_contain_text("Schematic valid. Simulation blocked: VSTEP is outside the supported value range (0.001–30 V).")
         expect(page.locator("#schematic .drawing svg")).to_have_count(1)
         expect(simulate).to_be_disabled()
+        expect(page.locator("#series-unavailable")).to_have_text(
+            "Simulation blocked: VSTEP is outside the supported value range (0.001–30 V).")
+        expect(page.locator("#series-unavailable")).to_be_visible()
         assert page.locator("#simcard").is_hidden()
         page.get_by_text("Export", exact=True).click()
         with page.expect_download() as dl:
@@ -370,6 +374,8 @@ with local_site() as url, sync_playwright() as pw:
         page.get_by_role("button", name="Try an example: Series RL", exact=True).click()
         page.get_by_role("button", name="Approve and generate").click()
         simulate.click()
+        expect(page.locator("#series-unavailable")).to_have_text("Simulation running")
+        expect(simulate).to_be_disabled()
         page.get_by_role("button", name="Cancel", exact=True).click()
         expect(page.locator("#sim-state")).to_have_text("Cancelled")
         page.wait_for_timeout(2500)  # Beyond the deliberately delayed worker response.

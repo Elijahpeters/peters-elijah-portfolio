@@ -126,3 +126,12 @@ Acceptance fixed before implementation:
   arbitrary-netlist path. The existing narrow-phone notice remains. The old
   engineering harness remains Series-RL-only; the visitor Studio is the
   integration path.
+
+### Visitor readiness
+The independent schematic check and solver admission test the same graph revision.
+Once both pass, the existing Simulate button is enabled automatically and reads
+“Ready to simulate” underneath. An electrically valid drawing with no supported
+run remains visible/exportable and gives the first actionable simulation blocker
+(e.g. missing component model, unsupported value, source configuration, or browser
+limit). Invalid geometry still cannot display or simulate. Running has a separate
+status; a completed solver run is not an engineering verdict.

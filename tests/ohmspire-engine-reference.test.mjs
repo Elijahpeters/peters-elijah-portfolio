@@ -269,7 +269,22 @@ test('checked graph translator runs diverse active and passive circuits', {timeo
       g=>{g.components[1].value='1 Henry';},
       g=>{g.components[0].pins.P='MID\n.end';}
     ];
-    const validDeck=scope.resolveStudioSimulation(rc).makeDeck();
+    const unexpected=[];
+    const validDeck=scope.resolveStudioSimulation(rc,reason=>unexpected.push(reason)).makeDeck();
+    assert.deepEqual(unexpected,[]);
+    for(const [edit,expected] of [
+      [invalid[0], 'no supported simulation model for '+rc.components[0].ref],
+      [invalid[3], rc.components[0].ref+' is outside the supported value range (0.001–30 V)'],
+      [invalid[4], 'the run needs one ground and no dangling nets'],
+      [invalid[5], 'ideal voltage sources form a conflicting loop'],
+      [invalid[7], 'the browser supports 3–24 components, including ground'],
+    ]){
+      const graph=structuredClone(rc);
+      edit(graph);
+      const reasons=[];
+      assert.equal(scope.resolveStudioSimulation(graph,reason=>reasons.push(reason)),null);
+      assert.deepEqual(reasons,[expected]);
+    }
     for(const edit of invalid){
       const g=structuredClone(rc);edit(g);
       assert.equal(scope.resolveStudioSimulation(g),null);

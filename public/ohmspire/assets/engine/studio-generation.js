@@ -7,7 +7,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const menu=get('fixture-export'), reason=get('series-unavailable');
   let gate, job, admitted, run, epoch=0, stop=[];
   let resetSimulation=()=>{};
-  const checkedText='Check passed: connections, ground and part values.';
+  const checkedText='Schematic valid.';
   mountSeriesSimulation({
     visitor:true,
     current:()=>app.dataset.integrity==='valid'?admitted:null,
@@ -17,6 +17,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(row!==admitted)return;
       run={row,phase,provenance};
       const message=get('series-status').textContent;
+      reason.textContent=phase==='running'?'Simulation running':'Ready to simulate';
       if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
       else row.status.textContent=checkedText+(row.analysisNote?' '+row.analysisNote:'');
       app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
@@ -83,17 +84,18 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
       const result=await gate.verify(candidate,JSON.parse(raw));
       if(!current())return;
-      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs);
+      let blocker;
+      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs,text=>{blocker=text;});
       const canSimulate=Boolean(selected);
       const analysisNote=selected?.note??'';
       show(result);
       admitted={...result,example,status,canSimulate,analysisNote};app.dataset.revision=result.revision;
       app.dataset.integrity='valid';menu.hidden=false;
-      const unavailable='This circuit can be drawn but not simulated yet';
-      status.textContent=checkedText+(canSimulate?(analysisNote?' '+analysisNote:''):' '+unavailable+'.');
-      reason.textContent=canSimulate?'Ready to simulate':unavailable;
+      const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
       resetSimulation();
-      menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable+'.';
+      reason.textContent=canSimulate?'Ready to simulate':unavailable;
+      status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
+      menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable;
     }catch(err){
       if(!current())return;
       const why=err?.name==='AbortError'?'The drawing took too long':String(err?.message||'Unable to verify the circuit').slice(0,160);

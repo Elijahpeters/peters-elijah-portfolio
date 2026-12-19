@@ -121,59 +121,61 @@ const blocks={
   ]]
 };
 const genericId='checked-graph-transient-v1';
-function compileGeneric(graph){
+function compileGeneric(graph,reject){
   const rows=graph?.components;
-  if(graph?.schema!==1||!Array.isArray(rows)||rows.length<3||rows.length>24)return null;
+  if(graph?.schema!==1||!Array.isArray(rows)||rows.length<3||rows.length>24)return reject('the browser supports 3–24 components, including ground');
   const used=new Set(), edges=new Map(), vRoots=new Map(), models=new Map(), parts=[];
   const checkNet=n=>typeof n==='string'&&(n==='0'||keyword.test(n));
   for(const r of rows){
-    if(!r||!Object.hasOwn(supported,r.type)||typeof r.ref!=='string'||!keyword.test(r.ref)||
-       used.has(r.ref)||typeof r.value!=='string'||r.value.length>64||!r.pins||
-       Object.keys(r.pins).length!==supported[r.type].length)return null;
+    if(!r||typeof r.ref!=='string'||!keyword.test(r.ref))return reject('a component identifier is unsupported');
+    if(!Object.hasOwn(supported,r.type))return reject('no supported simulation model for '+r.ref);
+    if(used.has(r.ref)||typeof r.value!=='string'||r.value.length>64||!r.pins||
+       Object.keys(r.pins).length!==supported[r.type].length)return reject('unsupported value or pin definition for '+r.ref);
     const ports=supported[r.type].map(k=>Object.hasOwn(r.pins,k)?r.pins[k]:null);
-    if(!ports.every(checkNet)||new Set(ports).size!==ports.length)return null;
+    if(!ports.every(checkNet)||new Set(ports).size!==ports.length)return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref);
     const t=r.type;
-    if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return null;vRoots.set('ground',true);continue;}
+    if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
     for(const net of ports){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
     if(Object.hasOwn(ranges,t)){
       const m=numberUnits.exec(r.value),[units,min,max]=ranges[t];
-      if(!m||!units.includes(m[2]))return null;
+      if(!m||!units.includes(m[2]))return reject('unsupported value or units for '+r.ref);
       amount=+m[1]*unitScale[m[2]];
-      if(amount<min||amount>max)return null;
+      if(amount<min||amount>max)return reject(r.ref+' is outside the supported value range ('+min+'–'+max+' '+({vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H'}[t])+')');
     }else if(t==='pulse'){
       amount=value(r,/^0 to (\d{1,2}(?:\.\d{1,3})?) V$/,1,15);
-      if(amount===null)return null;
+      if(amount===null)return reject('unsupported pulse amplitude for '+r.ref+' (1–15 V)');
     }else if(t==='vac'){
       const m=/^([0-9]{1,2}(?:\.[0-9]{1,3})?) (V RMS|mV peak)(?![\s\S])/.exec(r.value);
-      if(!m||+m[1]<=0||+m[1]>24)return null;
+      if(!m||+m[1]<=0||+m[1]>24)return reject('unsupported AC source settings for '+r.ref);
       amount=[+m[1]*(m[2]==='V RMS'?Math.SQRT2:0.001),m[2]==='V RMS'?50:1000];
-    }else if(r.value!==(settings[t]??blocks[t])?.[0])return null;
+    }else if(r.value!==(settings[t]??blocks[t])?.[0])return reject('no supported simulation model for '+r.ref+' at its specified value');
     parts.push({r,t,ports,amount});
   }
-  if(!vRoots.has('ground')||[...edges.values()].some(items=>items.length<2))return null;
+  if(!vRoots.has('ground')||[...edges.values()].some(items=>items.length<2))return reject('the run needs one ground and no dangling nets');
   const reached=new Set(['0']), todo=['0'];
   for(const n of todo)for(const r of edges.get(n)??[])for(const k of Object.values(r.pins)){
     if(!reached.has(k)){reached.add(k);todo.push(k);}
   }
-  if(reached.size!==edges.size||!parts.some(({t})=>['vdc','pulse','vac'].includes(t)))return null;
+  if(reached.size!==edges.size)return reject('some nets have no connection path to ground');
+  if(!parts.some(({t})=>['vdc','pulse','vac'].includes(t)))return reject('the run needs a supported excitation source');
   const byType=name=>parts.filter(x=>x.t===name);
   const allSources=parts.filter(({t})=>['vdc','pulse','vac'].includes(t));
   // Two paths of ideal voltage sources to the same potential would overconstrain the solve.
   const parents=new Map([...edges.keys()].map(n=>[n,n]));
   const root=n=>parents.get(n)===n?n:root(parents.get(n));
-  for(const {ports:[a,b]} of allSources){if(root(a)===root(b))return null;parents.set(root(a),root(b));}
+  for(const {ports:[a,b]} of allSources){if(root(a)===root(b))return reject('ideal voltage sources form a conflicting loop');parents.set(root(a),root(b));}
   const names=new Map([['0','0'],...[...edges.keys()].filter(n=>n!=='0').sort().map((n,i)=>[n,'N'+(i+1)])]);
   const node=n=>names.get(n);
   const sourceNets=new Set(allSources.flatMap(({ports})=>ports));
   const isRail=(p,n,min,max)=>byType('vdc').some(x=>x.ports[0]===p&&x.ports[1]===n&&x.amount>=min&&x.amount<=max);
   for(const {t,r} of [...byType('and'),...byType('schmitt')]){
-    if(!isRail(r.pins.VCC,r.pins.GND,1.65,5.5)||sourceNets.has(r.pins.Y))return null;
+    if(!isRail(r.pins.VCC,r.pins.GND,1.65,5.5)||sourceNets.has(r.pins.Y))return reject(r.ref+' needs a 1.65–5.5 V DC rail and an output not driven by a source');
     for(const key of t==='and'?['A','B']:['A']){
       const stimuli=allSources.filter(x=>x.r.pins.P===r.pins[key]);
       const rail=byType('vdc').find(x=>x.r.pins.P===r.pins.VCC&&x.r.pins.N===r.pins.GND);
-      if(stimuli.some(x=>x.t==='vac'||x.r.pins.N!==r.pins.GND||x.amount>rail.amount))return null;
+      if(stimuli.some(x=>x.t==='vac'||x.r.pins.N!==r.pins.GND||x.amount>rail.amount))return reject('an input source on '+r.ref+' does not match its supply rails');
     }
   }
   const pulses=byType('pulse').sort((a,b)=>(a.r.ref<b.r.ref?-1:1));
@@ -186,7 +188,7 @@ function compileGeneric(graph){
   if(byType('motor').length){end=0.04;maxstep=0.000025;}
   if(byType('and').length&&!byType('schmitt').length&&!byType('motor').length){end=0.008;maxstep=0.000005;}
   for(const {amount:[,freq]} of byType('vac'))if(freq===50){end=Math.max(end,0.1);maxstep=Math.min(maxstep,0.0001);}
-  if(end/maxstep>4800||pulses.length>4)return null;
+  if(end/maxstep>4800||pulses.length>4)return reject('the requested analysis exceeds the browser run limits');
   const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('npn')[0]??half[0];
   if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
   else if(chosen?.t==='and'||chosen?.t==='schmitt'){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
@@ -202,7 +204,7 @@ function compileGeneric(graph){
     observation='v('+node(n)+')';quantity='Converter output';
   }else{
     const candidates=[...edges.keys()].filter(n=>n!=='0').sort((a,b)=>Number(sourceNets.has(a))-Number(sourceNets.has(b))||(a<b?-1:1));
-    if(!candidates.length)return null;
+    if(!candidates.length)return reject('no non-ground node is available to measure');
     observation='v('+node(candidates[0])+')';quantity='Voltage at '+candidates[0];
   }
   const lines=['Checked graph: bounded transient (illustrative models, not hardware validation)'];
@@ -225,7 +227,7 @@ function compileGeneric(graph){
       const index=pulses.findIndex(x=>x.r===r);
       const highSide=half.find(x=>x.r.pins.G===p.P);
       if(highSide){
-        if(p.N!=='0'||!isRail(highSide.r.pins.S,p.N,amount,amount))return null;
+        if(p.N!=='0'||!isRail(highSide.r.pins.S,p.N,amount,amount))return reject(name+' must be ground-referenced and match the high-side MOSFET supply');
         lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(amount)+' 0 1u 100n 100n 8u 20u)');
         notes.add('50 kHz PWM, 40% active-low duty');
       }else{
@@ -252,16 +254,16 @@ function compileGeneric(graph){
       'let '+vector+' = '+observation,'linearize '+vector,'wrdata /waveforms.dat '+vector,'.endc','.end',''
     ]).join('\n')};
 }
-function admit(graph){
+function admit(graph,reject){
   const reference=resolve(graph);
   if(reference)return reference;
   // Keep the previously qualified bridge envelope fail-closed. Do not fall back
   // to another diode model or analysis for a rejected bridge variant.
-  if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac'))return null;
-  return compileGeneric(graph);
+  if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac'))return reject('the AC diode network is outside the qualified bridge analysis settings');
+  return compileGeneric(graph,reject);
 }
-globalThis.resolveStudioSimulation=graph=>{
-  const analysis=admit(graph);
+globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
+  const analysis=admit(graph,reason=>{explain(reason);return null;});
   return analysis&&Object.freeze({id:analysis.id,vector:analysis.vector,end:analysis.end,version,engineHash,hash,note:analysis.note,view:analysis.view,
     makeDeck:()=>analysis.deck??makeDeck(graph)});
 };
