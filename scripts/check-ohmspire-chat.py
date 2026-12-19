@@ -1,4 +1,4 @@
-"""Steps 1–4 pass tests against the unmodified static visitor page in Chromium.
+"""Steps 1–5 pass tests against the unmodified static visitor page in Chromium.
 
 From the repository root, with Playwright available:
   CHROMIUM=/path/to/chromium EVIDENCE_DIR=/tmp/step1-evidence python scripts/check-ohmspire-chat.py
@@ -254,9 +254,37 @@ with local_site() as url, sync_playwright() as pw:
         assert_empty(page)
         ask.press("Enter")
         page.get_by_role("button", name="Approve and generate").click()
+        expect(simulate).to_be_enabled()
+        simulate.click()
+        expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
+        expect(page.locator("#sim-i")).to_have_text("10.654")
+        expect(page.locator("#sim-t")).to_have_text("100.0")
+        expect(page.locator("#sim-n")).to_have_text("1029")
+        expect(page.locator("#sim-i + small")).to_have_text("V")
+        expect(page.locator("#sim-t + small")).to_have_text("ms")
+        expect(page.locator("#sim-msg")).to_contain_text("50 Hz assumed; generic silicon diodes")
+        screenshot(page, f"bridge-completed-{theme}")
+        page.get_by_text("Export", exact=True).click()
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Circuit project .json", exact=True).click()
+        bridge = json.loads(dl.value.path().read_text())
+        assert bridge["simulation_status"] == "completed"
+        proof = bridge["simulation_provenance"]
+        assert set(proof) == set(provenance)
+        assert proof["circuit_revision"] == page.locator(".studio-app").get_attribute("data-revision")
+        assert proof["profile_id"] == "bridge-rectifier-transient-v1"
+        assert proof["sample_count"] == 1029
+        assert proof["deck_sha256"] == "296081191f39b97f90e65cdb7bad63070f0118e55e831c955de6b41ea0760183"
+        print(f"{theme} Step 5 bridge PASS: {proof}", flush=True)
+        ask.fill("buck converter")
+        expect(page.locator("#sim-line")).to_have_attribute("points", "")
+        expect(page.locator("#series-results")).to_have_text("")
+        expect(simulate).to_be_disabled()
+        ask.press("Enter")
+        page.get_by_role("button", name="Approve and generate").click()
         expect(page.locator("#series-unavailable")).to_have_text("This circuit can be drawn but not simulated yet")
         expect(simulate).to_be_disabled()
-        print(f"{theme} 4.4 PASS: new prompt and approval do not retain the old run", flush=True)
+        print(f"{theme} stale result cleared and unsupported buck still schematic-only", flush=True)
 
         def delayed_worker(route):
             response = route.fetch()

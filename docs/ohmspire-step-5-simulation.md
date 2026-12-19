@@ -14,7 +14,10 @@ integrity gate, WASM, homepage, routes and CSS are out of scope.
   full-wave bridge, a parallel reservoir capacitor and load, and one reference
   on output return. Supported values: 8–10 V RMS, 80–120 µF, 0.8–1.2 kΩ.
   Use an assumed 50 Hz ideal sine source and a generic mathematical silicon
-  diode (.model DGEN D(IS=1e-9 N=1.8 RS=0.1)), not a manufacturer model.
+  diode (.model DGEN D(IS=1e-9 N=1.8 RS=0.1 CJO=20p)), not a manufacturer model.
+  The junction-capacitance assumption and Gear integration are explicit: the
+  original static-only model aborted with a timestep error on the floating AC
+  pair. No hidden shunt, wire, or extra graph component was added.
   Use zero initial capacitor voltage, 0.1 ms max step, 100 ms duration, and
   measure voltage across the same validated load terminals. Voltage is
   illustrative simulation output, not hardware qualification or design PASS.
@@ -30,3 +33,20 @@ in-range value. Browser: approval and independent check before Simulate,
 real bridge waveform/units and all seven exported provenance fields, rejection
 of a tampered schematic, clearing on new input, Series RL unchanged, and
 unsupported circuit still drawing-only. No physical-device claim without one.
+
+
+## Reproduce
+
+- `npm ci --no-audit --no-fund && npm test` (Node 22.13+).
+- Concatenate both exact shipped `ngspice-47.tar.gz.part*` files in
+  `public/ohmspire/assets/engine/build-source/`. Verify SHA-256
+  `894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f`.
+  Unpack and build the native executable with
+  `./configure --without-x --with-readline=no --with-fftw3=no --disable-openmp --disable-debug --disable-osdi --disable-klu --disable-xspice CFLAGS="-O2 -DOPT_ENH_RSHUNT=108"`
+  then `make -j8`. Run
+  `NGSPICE_47=/absolute/path/to/src/ngspice node --test tests/ohmspire-engine-reference.test.mjs`.
+- Desktop Chromium, with Python Playwright and a working installed browser:
+  `CHROMIUM=/absolute/path/to/chromium python scripts/check-ohmspire-chat.py`.
+  Manual equivalent: open Studio, type **bridge rectifier**, press Send,
+  approve the proposal, then click Simulate after the schematic check. Inspect
+  the downloaded JSON; submit a new prompt and confirm the old result is gone.

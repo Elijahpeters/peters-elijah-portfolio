@@ -159,13 +159,21 @@ if(app&&card&&runBtn){
   reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
   cardState('running','Running','Simulation running, please wait…');
  });
- const xy=([t,i])=>(30+362*t/1e-4).toFixed(1)+','+(135-125*i/0.16).toFixed(1);
  document.addEventListener('simulation:completed',e=>{
   const out=e.detail,pts=out.points,total=pts.length;
   const result=$('series-results');
   const isCurrent=()=>app.dataset.integrity==='valid'&&app.dataset.revision===out.revision&&
    result.dataset.revision===out.revision&&Number.isSafeInteger(out.runId)&&result.dataset.runId===String(out.runId);
   if(!total||!isCurrent())return;
+  const view=studioSimulationDisplay(out.profileId);
+  const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
+  chart.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
+  axes[0].textContent=String(view.max*view.valueScale);
+  axes[2].textContent=String(view.end*view.timeScale)+' '+view.timeUnit;
+  T.nextElementSibling.textContent=view.timeUnit;
+  I.nextElementSibling.textContent=view.unit;
+  I.closest('div').querySelector('span').textContent=view.unit==='V'?'Voltage':'Current';
+  const xy=([t,i])=>(30+362*t/view.end).toFixed(1)+','+(135-125*i/view.max).toFixed(1);
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still?0:2400,t0=performance.now();
@@ -173,10 +181,10 @@ if(app&&card&&runBtn){
    if(!isCurrent())return;
    const k=dur?Math.min(total,Math.max(1,Math.round(total*(now-t0)/dur))):total;
    const p=pts[k-1];
-   T.textContent=(1e6*p[0]).toFixed(1);I.textContent=(1e3*p[1]).toFixed(3);N.textContent=String(k);
+   T.textContent=(view.timeScale*p[0]).toFixed(1);I.textContent=(view.valueScale*p[1]).toFixed(3);N.textContent=String(k);
    line.setAttribute('points',pts.slice(0,k).map(xy).join(' '));
    if(k<total){anim=requestAnimationFrame(step);return;}
-   cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.');
+   cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.'+(view.note?' '+view.note:''));
   };
   cancelAnimationFrame(anim);anim=requestAnimationFrame(step);
  });

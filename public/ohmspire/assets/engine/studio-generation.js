@@ -83,7 +83,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
       const result=await gate.verify(candidate,JSON.parse(raw));
       if(!current())return;
-      const canSimulate=globalThis.createSeriesRLProfile().admits(result.project.design_inputs);
+      const canSimulate=Boolean(globalThis.resolveStudioSimulation(result.project.design_inputs));
       show(result);
       admitted={...result,example,status,canSimulate};app.dataset.revision=result.revision;
       app.dataset.integrity='valid';menu.hidden=false;

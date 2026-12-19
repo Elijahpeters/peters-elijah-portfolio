@@ -1,13 +1,13 @@
 'use strict';
 importScripts('./ngspice.js','./series-rl.js','./simulation-profile.js');
-const profile=createSeriesRLProfile();
+const engine=createSeriesRLProfile();
 const encoder=new TextEncoder();
 let binary, busy=false;
 (async()=>{
   const r=await fetch('./ngspice.wasm',{redirect:'error'});
   if(!r.ok)throw Error('Engine fetch failed');
   const bytes=await r.arrayBuffer();
-  if(await profile.hash(bytes)!==profile.engineHash)throw Error('Engine digest mismatch');
+  if(await engine.hash(bytes)!==engine.engineHash)throw Error('Engine digest mismatch');
   binary=await WebAssembly.compile(bytes);
   postMessage({ready:true});
 })().catch(()=>postMessage({fatal:'Could not verify or load the browser engine'}));
@@ -19,8 +19,10 @@ self.onmessage=async ({data})=>{
   try{
     if(!/^[a-f0-9]{64}$/.test(data?.revision??''))throw Error('Missing schematic revision');
     if(!Number.isSafeInteger(data.runId)||data.runId<1)throw Error('Missing simulation run identity');
+    const profile=resolveStudioSimulation(data.graph);
+    if(!profile)throw Error('No qualified analysis for this circuit graph');
     if(data.profileId!==profile.id)throw Error('Unexpected simulation profile');
-    const deck=profile.makeDeck(data.graph);
+    const deck=profile.makeDeck();
     const deckHash=await profile.hash(encoder.encode(deck));
     if(data.deckHash!==deckHash)throw Error('Simulation deck digest mismatch');
     mod=await createNgspice({instantiateWasm(imports,done){
@@ -42,7 +44,8 @@ self.onmessage=async ({data})=>{
     const size=mod.FS.stat('/waveforms.dat').size;
     if(size<1||size>393216)throw Error('Waveform size outside supported range');
     const [heading,...rows]=mod.FS.readFile('/waveforms.dat',{encoding:'utf8'}).trim().split(/\r?\n/);
-    if(!/^time\s+i\(lstore\)$/i.test(heading.trim())||rows.length<2||rows.length>6000)throw Error('Unexpected waveform shape');
+    const columns=heading.trim().toLowerCase().split(/\s+/);
+    if(columns.length!==2||columns[0]!=='time'||columns[1]!==profile.vector.toLowerCase()||rows.length<2||rows.length>6000)throw Error('Unexpected waveform shape');
     let prev=-Infinity;
     const points=rows.map(line=>{
       const columns=line.trim().split(/\s+/);
@@ -50,7 +53,7 @@ self.onmessage=async ({data})=>{
       if(columns.length!==2||!Number.isFinite(t)||!Number.isFinite(i)||t<0||t<=prev)throw Error('Invalid waveform sample');
       prev=t; return [t,i];
     });
-    if(Math.abs(prev-100e-6)>1e-12)throw Error('Transient simulation ended early');
+    if(Math.abs(prev-profile.end)>1e-12)throw Error('Transient simulation ended early');
     postMessage({revision:data.revision,runId:data.runId,profileId:profile.id,deckHash,engineHash:profile.engineHash,version:profile.version,points,solveMs,workerMs:performance.now()-started,heapBytes:mod.HEAPF64.buffer.byteLength});
   }catch(e){
     postMessage({revision:data?.revision,runId:data?.runId,error:String(e.message).slice(0,180)});
