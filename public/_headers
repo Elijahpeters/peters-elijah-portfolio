@@ -5,6 +5,9 @@
 /ohmspire/circuit-studio/
   Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'
   Referrer-Policy: no-referrer
+/ohmspire/circuit-studio/editor/
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
+  Referrer-Policy: no-referrer
 /ohmspire/engineering-validation/
   Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'
   Referrer-Policy: no-referrer

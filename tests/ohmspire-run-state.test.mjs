@@ -84,7 +84,7 @@ function buildPage() {
     mk('textarea', { id: 'graph-request' }), mk('button', { id: 'graph-generate' }),
     mk('p', { id: 'fixture-notice' }), mk('button', { id: 'fixture-restore', hidden: true }),
     mk('button', { id: 'series-load' }), mk('button', { id: 'series-run', hidden: true, disabled: true }),
-    mk('p', { id: 'series-run-why' }), mk('button', { id: 'series-cancel', hidden: true }), mk('p', { id: 'series-status' }),
+    mk('button', { id: 'series-cancel', hidden: true }), mk('p', { id: 'series-status' }),
     mk('section', { id: 'schematic' }), mk('p', { id: 'series-results' }), mk('figure', { id: 'series-waveform', hidden: true }),
   ]);
   return { ids, workspace, pill, panel, picker };
@@ -221,39 +221,41 @@ test('badge and JSON export follow the run state of the current revision', async
   s.solver.pending.length = 0;
 });
 
-test('the Simulate button stays in place and is greyed out unless the circuit can be simulated', async () => {
+test('Simulate is active whenever a schematic is shown and never invents a result', async () => {
   const s = await boot();
   const { ids } = s;
-  const run = ids['series-run'], why = ids['series-run-why'];
-  // Schematic-only circuit: visible, disabled, with a reason
-  assert.equal(run.hidden, false);
-  assert.equal(run.disabled, true);
-  assert.match(why.textContent, /schematic only/);
-  assert.equal(why.hidden, false);
-  assert.equal(run.title, why.textContent);
-  // Series RL with its approved values: enabled, no reason shown
-  ids['series-load'].click();
-  await tick(10);
+  const run = ids['series-run'];
+  const seen = [];
+  ids['series-results'].addEventListener('simulation:unsupported', () => seen.push('unsupported'));
+  // A schematic-only circuit is on screen: the button is active
   assert.equal(run.hidden, false);
   assert.equal(run.disabled, false);
-  assert.equal(why.textContent, '');
-  assert.equal(why.hidden, true);
-  // While a run is in progress: disabled
+  // Pressing it runs nothing and reports that simulation isn't available
+  run.click();
+  await tick(5);
+  assert.deepEqual(seen, ['unsupported']);
+  assert.equal(s.pill.textContent, 'SCHEMATIC ONLY');
+  assert.equal(ids['series-results'].textContent, '');
+  // Series RL: active, and a run disables it until it finishes
+  ids['series-load'].click();
+  await tick(10);
+  assert.equal(run.disabled, false);
   s.solver.hold = true;
   run.click();
   assert.equal(run.disabled, true);
-  assert.match(why.textContent, /running/i);
   s.solver.hold = false; s.solver.pending.splice(0).forEach((f) => f());
   await tick(5);
   assert.equal(run.disabled, false);
-  // Changed values: disabled with a reason, never a fake result
+  assert.equal(ids['series-results'].textContent, 'Inductor current at 100.0 µs: 153.808 mA · 1011 samples');
+  // Changed values: still active, but pressing it gives no result
   const edited = JSON.parse(ids['graph-request'].value);
   edited.graph.components.find((c) => c.type === 'resistor').value = '47 Ω';
   ids['graph-request'].value = JSON.stringify(edited);
   ids['graph-generate'].click();
   await tick(10);
-  assert.equal(run.hidden, false);
-  assert.equal(run.disabled, true);
-  assert.match(why.textContent, /can’t be simulated yet/);
+  assert.equal(run.disabled, false);
+  run.click();
+  await tick(5);
+  assert.deepEqual(seen, ['unsupported', 'unsupported']);
   assert.equal(ids['series-results'].textContent, '');
 });

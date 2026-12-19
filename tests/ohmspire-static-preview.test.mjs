@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const preview = join(root, 'public', 'ohmspire');
 const specs = join(root, 'tests', 'fixtures');
-const routes = ['', 'circuit-studio/', 'engineering-validation/', 'about/'];
+const routes = ['', 'circuit-studio/', 'circuit-studio/editor/', 'engineering-validation/', 'about/'];
 const documents = routes.map(route => route + 'index.html');
 const read = file => readFileSync(join(preview, file), 'utf8');
 const digest = path => createHash('sha256').update(readFileSync(join(preview, path))).digest('hex');
@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 36);
+  assert.equal(expected.size, 37);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -80,10 +80,10 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
     assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 10 : 1);
     for (const [, attrs, body] of scripts) {
-      assert.match(attrs, /src="(?:\.\/|\.\.\/)assets\/(?:engine\/)?[a-z.-]+\.js"/);
+      assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');
     }
-    assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/landing\.js"/ : /src="(?:\.\/|\.\.\/)assets\/ui\.js"/);
+    assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/landing\.js"/ : /src="(?:\.\/|(?:\.\.\/)+)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
     assert.equal((html.match(/data-upcoming>/g) ?? []).length, 2);
     assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b|\bFeedback\b/i);
@@ -101,10 +101,11 @@ test('approved landing and validation remain; the Studio advertises only the sup
   assert.match(css, /font-size:clamp\(52\.8px,6\.16vw,95\.92px\);\s*font-weight:700;\s*line-height:1\.12;\s*letter-spacing:-\.04em/);
   const studio = read('circuit-studio/index.html');
   assert.doesNotMatch(studio, /What you can try today/);
-  assert.match(studio, /Run a series RL simulation in your browser/);
+  assert.match(studio, /What do you want to build\?/);
+  assert.match(studio, /href="editor\/"/);
+  assert.doesNotMatch(studio, /Generate from circuit graph|Circuit example|Component values/);
   assert.match(studio, /href="\.\.\/assets\/engine\/NOTICES\.txt">Engine and symbol licences/);
-  assert.match(studio, /id="series-run"[^>]*>Simulate</);
-  assert.match(studio, /id="series-run-why"/);
+  assert.match(studio, /id="series-run"[^>]*>(?:<svg[^]*?<\/svg>)?\s*Simulate</);
   assert.equal(digest('assets/engine/ngspice.wasm'),'82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018');
   const archiveDigest = createHash('sha256');
   for (const suffix of ['01', '02']) archiveDigest.update(readFileSync(join(preview, 'assets/engine/build-source/ngspice-47.tar.gz.part' + suffix)));

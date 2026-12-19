@@ -129,3 +129,12 @@ th{font-weight:600}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
 @media(max-width:1000px){.site-head .bar{padding-right:18px}}
+
+/* schematic editor shell */
+.editor{border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow);overflow:hidden}
+.editor-tools{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px;border-bottom:1px solid color-mix(in srgb,var(--border) 70%,transparent)}
+.editor-tools button{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 14px;border-radius:999px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 70%,transparent);color:var(--sub);font:500 14px var(--sans);opacity:.6;cursor:not-allowed}
+.editor-canvas{display:grid;place-items:center;min-height:clamp(380px,56vh,620px);padding:24px;background:radial-gradient(var(--dot) 1px,transparent 1.2px) 0 0/18px 18px}
+.editor-soon{text-align:center;max-width:46ch;padding:28px;border-radius:24px;background:var(--surface);border:1px solid var(--gline);box-shadow:var(--shadow)}
+.editor-soon h2{font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.03em;margin:14px 0 8px}
+.editor-soon p{color:var(--sub);margin:0 0 20px}

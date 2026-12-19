@@ -6,19 +6,9 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   const run=document.getElementById('series-run'), cancel=document.getElementById('series-cancel');
   const status=document.getElementById('series-status'), results=document.getElementById('series-results');
   let worker=null,ready=false,phase=null,timer=null,loadTimer=null;
-  const why=document.getElementById('series-run-why');
-  const seriesShape=g=>{const t=(g?.components||[]).map(c=>c.type).filter(x=>x!=='ground').sort().join();return t==='inductor,resistor,vdc'};
-  // The button stays in place; it is only enabled when the current circuit can really be simulated.
-  function reason(){
-    const row=current();
-    if(!row)return 'Choose a circuit to simulate.';
-    const g=row.project.design_inputs;
-    if(!profile.admits(g))return seriesShape(g)?'These values can’t be simulated yet. Restore the series RL example to run it.':'This circuit is schematic only for now. Simulation works on the series RL example.';
-    if(phase)return 'Simulation running…';
-    if(!ready)return 'The browser simulator is still loading.';
-    return '';
-  }
-  const update=()=>{const r=reason();run.hidden=false;run.disabled=!!r;run.title=r||'Run this circuit in your browser';if(why){why.textContent=r;why.hidden=!r;}cancel.hidden=!phase;};
+  // Simulate is active whenever a schematic is on screen; only a run in progress or no schematic disables it.
+  const tell=(type)=>results.dispatchEvent(new CustomEvent(type,{bubbles:true}));
+  const update=()=>{run.hidden=false;run.disabled=!current()||!!phase;cancel.hidden=!phase;};
   function clear(){phase=null;clearTimeout(timer);update();}
   function stop(restart=true){
     clearTimeout(loadTimer);
@@ -64,7 +54,9 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{}})=>
   document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
   run.addEventListener('click',async()=>{
     const row=current();
-    if(!row||phase||!ready||!profile.admits(row.project.design_inputs))return;
+    if(!row||phase)return;
+    if(!profile.admits(row.project.design_inputs)){tell('simulation:unsupported');return;}
+    if(!ready){tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
     phase=row;update();report(row,'running');status.textContent='Checking the schematic revision and running ngspice…';
     results.textContent='';delete results.dataset.revision;document.getElementById('series-waveform').hidden=true;
     timer=setTimeout(()=>{stop();report(row,'failed');status.textContent='Simulation timed out.';},10000);

@@ -70,3 +70,99 @@ section.graph-generator[aria-label]>.button{margin:0}
 .studio-head-row .studio-ask p{line-height:1.5;max-width:none}.studio-head-row .studio-ask .studio-ask-out{font-size:14px}.studio-head-row .studio-ask .studio-ask-note{font-size:12px}
 #series-run:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
 .run-why{margin:8px 2px 0}
+
+/* ---- Circuit Studio, idea 1: ask on the left, schematic on the right ---- */
+.studio-app{display:grid;grid-template-columns:minmax(290px,380px) minmax(0,1fr);gap:20px;align-items:start;margin-top:clamp(24px,4vw,44px);background:none;border:0;box-shadow:none;border-radius:0;-webkit-backdrop-filter:none;backdrop-filter:none;overflow:visible}
+.studio-left{display:grid;gap:16px;align-content:start}
+.studio-app .studio-ask{margin:0;padding:20px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
+.studio-app .studio-ask-note{font-size:12px;color:var(--sub);margin:12px 2px 0;line-height:1.5}
+.studio-app .studio-ask-out{font-size:14px;margin:12px 2px 0;line-height:1.5}
+.studio-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.studio-chips button{border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 70%,transparent);color:var(--ink);border-radius:999px;padding:7px 12px;font:500 13px/1.2 var(--sans);transition:background .2s,transform .2s}
+.studio-chips button:hover{background:var(--surface);transform:translateY(-1px)}
+/* thinking steps */
+.think{list-style:none;margin:16px 0 0;padding:14px 14px 4px;border-radius:20px;background:color-mix(in srgb,var(--pitch) 55%,transparent);border:1px solid var(--gline)}
+.think li{position:relative;padding:0 0 12px 30px;font-size:14px;color:var(--sub);line-height:1.45}
+.think li:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;border:2px solid var(--border);box-sizing:border-box}
+.think li[data-state=active]{color:var(--ink);font-weight:600}
+.think li[data-state=active]:before{border-color:var(--hot);border-right-color:transparent;animation:spin .8s linear infinite}
+.think li[data-state=done]{color:var(--ink)}
+.think li[data-state=done]:before{border:0;background:var(--good);-webkit-mask:none}
+.think li[data-state=done]:after{content:"";position:absolute;left:7px;top:5px;width:5px;height:8px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.think li[data-state=stop]{color:var(--ink)}
+.think li[data-state=stop]:before{border-color:var(--hold);background:var(--holdbg)}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* schematic panel */
+.panel{display:flex;flex-direction:column;min-height:clamp(440px,62vh,680px);border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow);overflow:hidden}
+.panel-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:68px;padding:12px 14px 12px 22px;border-bottom:1px solid color-mix(in srgb,var(--border) 70%,transparent)}
+.panel-name{display:grid;gap:2px}
+.panel-kicker{font-size:12px;font-weight:600;color:var(--hot)}
+.panel-name b{font-size:18px;font-weight:600;letter-spacing:-.02em;min-height:1.3em}
+.panel-name b:not(:empty){animation:studio-reveal .4s ease both}
+.panel-actions{display:flex;align-items:center;gap:8px}
+.panel:not([data-stage=shown]) .panel-actions{display:none}
+.panel-actions .ghost{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid var(--gline);background:var(--surface);color:var(--ink);font-weight:600;font-size:14px;text-decoration:none;transition:transform .2s}
+.panel-actions .ghost:hover{transform:translateY(-1px)}
+.panel-actions .ghost,.panel-actions .export-trigger{animation:studio-reveal .4s ease both}
+.panel-stage{position:relative;flex:1;display:grid;background:radial-gradient(var(--dot) 1px,transparent 1.2px) 0 0/18px 18px}
+.panel-empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:24px;color:var(--sub)}
+.panel-empty svg{color:var(--hot);opacity:.7}
+.panel-empty p{margin:0;max-width:34ch;font-size:15px}
+.panel[data-stage=working] .panel-empty svg{animation:pulse-line 1.4s ease-in-out infinite}
+@keyframes pulse-line{50%{opacity:.25}}
+.panel[data-stage=drawing] .panel-empty,.panel[data-stage=shown] .panel-empty{display:none}
+.panel .schem-pane{padding:14px;visibility:hidden}
+.panel[data-stage=drawing] .schem-pane,.panel[data-stage=shown] .schem-pane{visibility:visible}
+.panel .paper{border:0;background:none;border-radius:0}
+.panel .paperbar,.panel .paperfoot,.panel .enlarge,.panel .example-parts,.panel .prior-revision{display:none}
+.panel .drawing{background:none;padding:0}
+.panel .schematic-toolbar{background:none;border:0;padding:0 0 8px;justify-content:flex-end}
+.flow-draw .ss-wires{animation:flow-wire 1.2s cubic-bezier(.4,0,.2,1) .1s both}
+.flow-draw .ss-symbols{animation:studio-reveal .45s ease .9s both}
+.flow-draw .ss-labels{animation:studio-reveal .4s ease 1.3s both}
+.flow-draw .ss-nodes{animation:studio-reveal .3s ease 1.55s both}
+@keyframes flow-wire{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+/* simulate row */
+.simrow{display:flex;align-items:center;gap:10px;margin-top:16px}
+.simrow .sim-go{display:inline-flex;align-items:center;gap:10px;min-height:54px;padding:0 30px;border-radius:999px;background:var(--hot);color:var(--on);border:0;font-size:16px;font-weight:600;box-shadow:0 12px 28px -12px var(--hot);transition:transform .2s,opacity .2s}
+.simrow .sim-go:hover:not(:disabled){transform:translateY(-1px)}
+.simrow .sim-go:disabled,.studio-app:not([data-stage=shown]) .sim-go{opacity:.45;box-shadow:none;cursor:not-allowed}
+/* simulator card */
+.simcard{padding:18px 18px 16px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow);container-type:inline-size}
+.simcard.pop{animation:pop .45s cubic-bezier(.2,1.2,.4,1)}
+.sim-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sim-top h3{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
+.sim-top p{margin:2px 0 0;font-size:12px;color:var(--sub)}
+.sim-state{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--pitch);color:var(--sub);white-space:nowrap}
+.sim-state:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.simcard[data-state=running] .sim-state,.simcard[data-state=replay] .sim-state{color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.simcard[data-state=running] .sim-state:before,.simcard[data-state=replay] .sim-state:before{animation:pulse-line 1s ease-in-out infinite}
+.simcard[data-state=done] .sim-state{color:var(--good);background:var(--goodbg)}
+.simcard[data-state=failed] .sim-state,.simcard[data-state=na] .sim-state{color:var(--hold);background:var(--holdbg)}
+.sim-chart{display:block;width:100%;height:auto;margin:12px 0 4px}
+.sim-chart text{font:11px var(--sans);fill:var(--sub)}
+.sim-grid{stroke:var(--border);stroke-width:1;fill:none}
+.sim-axis{stroke:var(--line);stroke-width:1;fill:none}
+.sim-line{fill:none;stroke:var(--hot);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.sim-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sim-nums div{padding:10px 12px;border-radius:16px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 60%,transparent)}
+.sim-nums span{display:block;font-size:12px;color:var(--sub);line-height:1.3}
+.sim-nums strong{font:600 20px/1.2 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sim-nums small{font-size:12px;color:var(--sub);margin-left:3px}
+.sim-msg{margin:12px 2px 0;font-size:13px;color:var(--sub);line-height:1.5}
+.simcard[data-state=running] .sim-msg,.simcard[data-state=replay] .sim-msg{color:var(--ink)}
+.simcard[data-state=na] .sim-chart,.simcard[data-state=na] .sim-nums{display:none}
+@container (max-width:330px){.sim-nums{grid-template-columns:1fr 1fr}.sim-nums div:last-child{grid-column:1/-1}}
+/* title under the layout */
+.studio-title{text-align:center;font-size:clamp(40px,5.4vw,72px);font-weight:700;letter-spacing:-.045em;line-height:1;margin:clamp(40px,6vw,72px) 0 8px}
+/* phones: point to a bigger screen */
+.phone-note{display:none}
+@media(max-width:900px){.studio-app{grid-template-columns:minmax(250px,300px) minmax(0,1fr);gap:14px}}
+@media(max-width:719px){
+ .studio-app,.studio-title{display:none}
+ .phone-note{display:block;margin:28px 0 8px;padding:24px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
+ .phone-note .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font:500 13px/1.4 var(--sans);color:var(--sub)}
+ .phone-note h2{font-size:clamp(28px,8vw,40px);font-weight:700;letter-spacing:-.04em;line-height:1.08;margin:16px 0 10px}
+ .phone-note p{color:var(--sub);margin:0 0 20px}
+}
+@media(prefers-reduced-motion:reduce){.flow-draw g{animation:none!important}}

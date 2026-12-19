@@ -42,35 +42,112 @@ function matchAsk(text){
  return {kind:'none',example:null};
 }
 /* ask-rules:end */
-const box=document.getElementById('studio-ask'),go=document.getElementById('studio-ask-go'),out=document.getElementById('studio-ask-out');
-if(box&&go&&out){
- const sync=()=>{go.disabled=!box.value.trim()};
+// Circuit Studio flow. Every step shown is a step the page really takes:
+// read the words, match them to a circuit Ohmspire already has, run the
+// connection check, then draw. Nothing here designs a circuit or invents numbers.
+const $=id=>document.getElementById(id);
+const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),think=$('think'),app=document.querySelector('.studio-app');
+if(box&&go&&out&&think&&app){
+ const panel=$('panel'),nameEl=$('circuit-name'),emptyText=$('panel-empty-text'),schem=$('schematic'),picker=$('fixture'),loadRL=$('series-load'),runBtn=$('series-run'),pill=document.querySelector('#workbar .pill'),card=$('simcard');
+ const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const wait=ms=>new Promise(r=>setTimeout(r,still?0:ms));
+ let busy=false,token=0;
+ const sync=()=>{go.disabled=busy||!box.value.trim()};
  const say=t=>{out.textContent=t};
+ function stage(s){panel.dataset.stage=s;app.dataset.stage=s;runBtn.inert=s!=='shown';}
+ function steps(list){think.replaceChildren();think.hidden=false;return list.map(t=>{const li=document.createElement('li');li.textContent=t;think.append(li);return li;});}
+ function mark(li,state,text){li.dataset.state=state;if(text)li.textContent=text;}
+ function settle(){return new Promise(resolve=>{
+  let seen=false;
+  const done=v=>{mo.disconnect();clearTimeout(t);resolve(v)};
+  const mo=new MutationObserver(()=>{const v=app.dataset.integrity;if(v==='checking')seen=true;else if(seen&&(v==='valid'||v==='invalid'))done(v);});
+  mo.observe(app,{attributes:true,attributeFilter:['data-integrity']});
+  const t=setTimeout(()=>done(app.dataset.integrity==='valid'?'valid':'timeout'),20000);
+ });}
  function open(example){
-  if(example==='series-rl'){document.getElementById('series-load')?.click();return true}
-  const pick=document.getElementById('fixture');
-  if(!pick||![...pick.options].some(o=>o.value===example))return false;
-  pick.value=example;pick.dispatchEvent(new Event('change'));return true;
+  if(example==='series-rl'){loadRL.click();return true}
+  if(![...picker.options].some(o=>o.value===example))return false;
+  picker.value=example;picker.dispatchEvent(new Event('change'));return true;
  }
- function send(){
-  const text=box.value.trim();if(!text)return;
+ function finish(){busy=false;sync();}
+ async function run(text){
+  const my=++token;busy=true;sync();say('');card.hidden=true;
+  if(panel.dataset.stage!=='shown'){stage('empty');emptyText.textContent='Working on your request…';}
+  const [s1,s2,s3,s4]=steps(['Reading your request','Matching it to circuits Ohmspire has','Checking the schematic’s connections','Drawing schematic']);
+  mark(s1,'active');await wait(450);if(my!==token)return;mark(s1,'done');
+  mark(s2,'active');await wait(600);if(my!==token)return;
   const m=matchAsk(text);
-  if(m.kind==='example'&&open(m.example))say(m.example==='series-rl'?'Loaded the series RL example. Press Simulate to run it in your browser.':'Loaded the '+askNames[m.example]+'. It’s schematic only for now.');
-  else if(m.kind==='pcb')say(m.example&&open(m.example)?'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. I loaded the '+askNames[m.example]+' schematic instead.':'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. The schematic tools here work today.');
-  else if(m.kind==='studio'||m.kind==='example')say('There’s no ready-made example for that yet. Pick a reference circuit from the list, or load the series RL example.');
-  else say('The Ohmspire AI assistant isn’t live yet, so it can’t build from a description. Pick a reference circuit from the list, or load the series RL example.');
+  if(!m.example){
+   mark(s2,'stop',m.kind==='pcb'?'PCB Studio is coming later':'No matching circuit yet');s3.remove();s4.remove();
+   say(m.kind==='pcb'?'PCB Studio is coming later, so Ohmspire can’t lay out a board yet. Ask for a circuit instead, like a series RL circuit or a buck converter.':m.kind==='studio'?'There’s no ready-made circuit for that yet. Try a series RL circuit, a buck converter, a bridge rectifier, an amplifier, an oscillator, a motor driver or a logic gate.':'The AI assistant isn’t live yet, so it can’t design from a description. Try a series RL circuit, a buck converter or a bridge rectifier.');
+   if(panel.dataset.stage!=='shown')emptyText.textContent='Describe a circuit on the left and Ohmspire will draw it here.';
+   finish();return;
+  }
+  mark(s2,'done','Matched: '+askNames[m.example]);
+  mark(s3,'active');stage('working');nameEl.textContent='';emptyText.textContent='Checking the schematic’s connections…';
+  const settled=settle();
+  if(!open(m.example)){mark(s3,'stop','That circuit isn’t available here');s4.remove();stage('empty');finish();return;}
+  const v=await settled;if(my!==token)return;
+  if(v!=='valid'){
+   mark(s3,'stop','The schematic didn’t pass the connection check');s4.remove();stage('empty');
+   emptyText.textContent='Ohmspire only shows schematics that pass its connection check.';
+   say('That schematic didn’t pass the check, so it isn’t shown. Try again or ask for another circuit.');finish();return;
+  }
+  mark(s3,'done');mark(s4,'active');
+  schem.classList.remove('flow-draw');void schem.offsetWidth;schem.classList.add('flow-draw');stage('drawing');
+  await wait(1900);if(my!==token)return;
+  mark(s4,'done','Schematic drawn');
+  nameEl.textContent=document.querySelector('#workbar b').textContent;stage('shown');
+  say(m.kind==='pcb'?'PCB Studio is coming later, so here is the schematic for the '+askNames[m.example]+'. Press Simulate to run it.':'Schematic ready. Press Simulate to run it.');
+  finish();
  }
+ function send(){const t=box.value.trim();if(t&&!busy)run(t);}
  go.addEventListener('click',send);
  box.addEventListener('input',sync);
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
- sync();
+ for(const c of document.querySelectorAll('.studio-chips [data-ask]'))c.addEventListener('click',()=>{if(busy)return;box.value=c.dataset.ask;sync();send();});
+ stage('empty');sync();
+
+ // Simulator card: opens on Simulate and replays the samples ngspice really computed.
+ const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
+ let anim=0;
+ function cardState(s,label,text){card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
+ function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='0.0';I.textContent='0.000';N.textContent='0';OF.textContent='/ 0';}
+ runBtn.addEventListener('click',()=>{
+  if(runBtn.disabled||runBtn.inert)return;
+  reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
+  cardState('running','Running','Simulation running, please wait…');
+ });
+ const xy=([t,i])=>(30+362*t/1e-4).toFixed(1)+','+(135-125*i/0.16).toFixed(1);
+ document.addEventListener('simulation:completed',e=>{
+  const out=e.detail,pts=out.points,total=pts.length;if(!total)return;
+  card.hidden=false;OF.textContent='/ '+total;
+  cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
+  const dur=still?0:2400,t0=performance.now();
+  const step=now=>{
+   const k=dur?Math.min(total,Math.max(1,Math.round(total*(now-t0)/dur))):total;
+   const p=pts[k-1];
+   T.textContent=(1e6*p[0]).toFixed(1);I.textContent=(1e3*p[1]).toFixed(3);N.textContent=String(k);
+   line.setAttribute('points',pts.slice(0,k).map(xy).join(' '));
+   if(k<total){anim=requestAnimationFrame(step);return;}
+   cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.');
+  };
+  cancelAnimationFrame(anim);anim=requestAnimationFrame(step);
+ });
+ document.addEventListener('simulation:unsupported',()=>{reset();card.hidden=false;cardState('na','Not available','Simulation isn’t available for this circuit yet.');});
+ document.addEventListener('simulation:loading',()=>{reset();card.hidden=false;cardState('na','Loading','The simulator is still loading in your browser. Try again in a moment.');});
+ new MutationObserver(()=>{
+  const r=pill.dataset.run;
+  if(r==='failed'&&card.dataset.state==='running')cardState('failed','Failed',$('series-status').textContent||'The simulation failed. No result is shown.');
+  if(r==='not_run'&&card.dataset.state==='running')cardState('idle','Cancelled','Simulation cancelled. No result is shown.');
+ }).observe(pill,{attributes:true,attributeFilter:['data-run']});
+
  // a request handed over from the homepage
  addEventListener('load',()=>{
   const p=new URLSearchParams(location.search),ask=(p.get('ask')||'').slice(0,300),example=p.get('example');
   if(!ask&&!example)return;
   history.replaceState(null,'',location.pathname);
-  if(ask){box.value=ask;sync();send();}
-  else if(example in askNames&&open(example))say(example==='series-rl'?'Loaded the series RL example. Press Simulate to run it in your browser.':'Loaded the '+askNames[example]+'.');
+  box.value=ask||(example in askNames?askNames[example]:'');sync();send();
  });
 }
 }
