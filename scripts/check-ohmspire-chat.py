@@ -1,4 +1,4 @@
-"""Step 1 pass tests against the unmodified static visitor page in Chromium.
+"""Step 1 and Step 2 pass tests against the unmodified static visitor page in Chromium.
 
 From the repository root, with Playwright available:
   CHROMIUM=/path/to/chromium EVIDENCE_DIR=/tmp/step1-evidence python scripts/check-ohmspire-chat.py
@@ -47,14 +47,14 @@ def local_site():
             thread.join()
 
 
-def assert_empty(page):
+def assert_empty(page, reason="Generate a circuit first"):
     expect(page.locator("#panel-empty-text")).to_be_visible()
     expect(page.locator("#panel-empty-text")).to_have_text(
         "Describe a circuit on the left and Ohmspire will draw it here."
     )
     expect(page.locator("#schematic > *")).to_have_count(0)
     expect(page.get_by_role("button", name="Simulate", exact=True)).to_be_disabled()
-    expect(page.locator("#series-unavailable")).to_have_text("Generate a circuit first")
+    expect(page.locator("#series-unavailable")).to_have_text(reason)
     expect(page.locator("#series-unavailable")).to_be_visible()
     expect(page.locator("#fixture-export")).to_be_hidden()
 
@@ -71,7 +71,7 @@ def assert_match(page, name, parts):
     expect(log).to_contain_text("Ohmspire: Matched " + name)
     for part in parts:
         expect(log).to_contain_text(part)
-    assert_empty(page)
+    assert_empty(page, "Approve the circuit first")
 
 
 def screenshot(page, label):
@@ -90,6 +90,13 @@ with local_site() as url, sync_playwright() as pw:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("worker", lambda worker: workers.append(worker.url))
         page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+        # Observe the handoff only. The Generate implementation is not in Step 2.
+        page.add_init_script("""window.approvalHandoffs = [];
+            document.addEventListener('DOMContentLoaded', () => {
+                document.querySelector('.studio-app').addEventListener('studio:proposal-approved',
+                    event => window.approvalHandoffs.push(event.detail));
+            });
+        """)
         response = page.goto(url + STUDIO)
         assert response.ok and "worker-src 'self'" in response.headers["content-security-policy"]
         assert_empty(page)
@@ -104,6 +111,43 @@ with local_site() as url, sync_playwright() as pw:
         assert_match(page, "Series RL circuit", ("6 V", "470 µH", "39 Ω"))
         print(f"{theme} 1.2 and 1.3 PASS", flush=True)
         screenshot(page, f"series-rl-chat-{theme}")
+        proposal = page.get_by_role("region", name="Circuit proposal")
+        approve = proposal.get_by_role("button", name="Approve and generate", exact=True)
+        expect(proposal).to_contain_text("470 µH")
+        expect(approve).to_be_enabled()
+        page.wait_for_timeout(10_000)
+        assert_empty(page, "Approve the circuit first")
+        assert page.evaluate("window.approvalHandoffs") == []
+        print(f"{theme} 2.1 PASS: waited 10 seconds; nothing drawn", flush=True)
+
+        old = approve.element_handle()
+        ask = page.get_by_role("textbox", name="What do you want to build?")
+        ask.fill("bridge rectifier")
+        expect(approve).to_be_disabled()
+        assert float(approve.evaluate("button => getComputedStyle(button).opacity")) < 1
+        expect(proposal.get_by_role("status")).to_contain_text("Proposal withdrawn")
+        screenshot(page, f"proposal-withdrawn-{theme}")
+        assert_empty(page)
+        ask.press("Enter")
+        assert_match(page, "full-wave bridge rectifier", ("9 V RMS",))
+        expect(approve).to_be_enabled()
+        old.dispatch_event("click")
+        assert page.evaluate("window.approvalHandoffs") == []
+        approve.dispatch_event("click")  # an untrusted scripted click cannot approve
+        assert page.evaluate("window.approvalHandoffs") == []
+        print(f"{theme} 2.3 PASS: draft withdrew the old card; Send replaced it", flush=True)
+
+        approve.focus()
+        approve.press("Enter")
+        expect(approve).to_be_disabled()
+        expect(proposal.get_by_role("status")).to_contain_text("Proposal approved")
+        assert page.evaluate("window.approvalHandoffs") == [{"example": "bridge"}]
+        assert_empty(page)
+        screenshot(page, f"approved-awaiting-generation-{theme}")
+        approve.dispatch_event("click")
+        assert page.evaluate("window.approvalHandoffs") == [{"example": "bridge"}]
+        page.evaluate("window.approvalHandoffs = []")
+        print(f"{theme} 2.2 approval handoff PASS: once, by explicit approval only; actual Generate not present", flush=True)
 
         for unknown in ("hello", "design me a 5 V phone charger", "<b>hello</b>", "lay out a PCB for a buck converter"):
             prompt(page, unknown)
@@ -122,6 +166,7 @@ with local_site() as url, sync_playwright() as pw:
         chips.click()
         expect(page.locator("#studio-ask")).to_have_value("series RL circuit")
         assert_match(page, "Series RL circuit", ("6 V", "470 µH", "39 Ω"))
+        assert page.evaluate("window.approvalHandoffs") == []
         for control in ("#series-load", "#fixture", "#graph-generate", "#fixture-restore"):
             expect(page.locator(control)).to_have_count(0)
         print(f"{theme} single chip; no direct-draw visitor controls PASS", flush=True)
@@ -144,6 +189,7 @@ with local_site() as url, sync_playwright() as pw:
             page.goto(url + STUDIO + "?" + urlencode(arg))
             assert_match(page, name, ())
             assert not urlsplit(page.url).query
+            assert page.evaluate("window.approvalHandoffs") == []
         assert not errors, errors
         assert not workers, workers
         assert not any(path.endswith(("fixture-review.js", "simulation-ui.js", "ngspice.wasm")) for path in requests)
