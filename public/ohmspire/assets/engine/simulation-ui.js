@@ -17,9 +17,11 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     worker?.terminate();worker=null;ready=false;clear();
     if(restart&&!visitor)start();
   }
-  function render(out){
+  function render(out,selected){
     const final=out.points.at(-1);
-    const view=studioSimulationDisplay(out.profileId);
+    const legacy=studioSimulationDisplay(out.profileId);
+    const view=selected.view?{...selected.view,note:selected.note,
+      min:Math.min(0,...out.points.map(p=>p[1])),max:Math.max(0,...out.points.map(p=>p[1]))}:legacy;
     results.textContent=view.quantity+' at '+(view.timeScale*final[0]).toFixed(1)+' '+view.timeUnit+': '+(view.valueScale*final[1]).toFixed(3)+' '+view.unit+' · '+out.points.length+' samples';
     results.dataset.revision=out.revision;
     results.dataset.runId=String(out.runId);
@@ -29,16 +31,19 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     svg.setAttribute('viewBox','0 0 400 120');svg.setAttribute('role','img');
     svg.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
     const line=document.createElementNS(svg.namespaceURI,'polyline');
-    line.setAttribute('points',out.points.map(([t,i])=>(4+390*t/view.end).toFixed(3)+','+(116-112*i/view.max).toFixed(3)).join(' '));
+    const low=view.min??0;
+    const high=view.max;
+    const range=high-low||1;
+    line.setAttribute('points',out.points.map(([t,i])=>(4+390*t/view.end).toFixed(3)+','+(116-112*(i-low)/range).toFixed(3)).join(' '));
     line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');line.setAttribute('fill','none');svg.append(line);plot.replaceChildren(svg);
-    status.textContent=out.version+' · simulated in this browser. A finished run is not a pass/fail check.';
+    status.textContent=out.version+' · simulated in this browser. A finished run is not a pass/fail check.'+(selected.note?' '+selected.note:'');
     status.dataset.deckSha256=out.deckHash;
     status.dataset.engineSha256=out.engineHash;
     status.dataset.engineVersion=out.version;
     status.dataset.profileId=out.profileId;
     status.dataset.solveMs=out.solveMs;
     status.dataset.heapBytes=out.heapBytes;
-    results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:out}));
+    results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:{...out,view}}));
   }
   function start(){
     startupError=null;
@@ -93,7 +98,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
         sample_count:data.points.length
       });
       report(job.row,'completed',provenance);
-      render(data);
+      render(data,job.profile);
     };
   }
   if(load)document.getElementById('series-load').addEventListener('click',()=>load(profile.input));

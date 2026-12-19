@@ -1,0 +1,18 @@
+{
+  "graph": {
+    "schema": 1,
+    "title": "Fresh RC low pass",
+    "mode": "schematic-only",
+    "components": [
+      {"ref":"VSTEP","type":"vdc","value":"5 V","pins":{"P":"DRIVE","N":"0"}},
+      {"ref":"RFILTER","type":"resistor","value":"1 kΩ","pins":{"one":"DRIVE","two":"FILTERED"}},
+      {"ref":"CFILTER","type":"capacitor","value":"1 µF","pins":{"one":"FILTERED","two":"0"}},
+      {"ref":"REF","type":"ground","value":"0 V","pins":{"REF":"0"}}
+    ]
+  },
+  "layout": {
+    "sheet":[2400,1700],
+    "placements":{"VSTEP":[350,1000,0],"RFILTER":[1050,500,270],"CFILTER":[1750,1000,0],"REF":[1250,1500,0]},
+    "label_at":{"VSTEP":[75,1010],"RFILTER":[950,325],"CFILTER":[1850,950]}
+  }
+}

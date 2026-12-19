@@ -82,3 +82,47 @@ Acceptance fixed before implementation:
   approximate logic, not branded-device timing, power or full datasheet
   behavior. Generic motor, BJT, MOSFET and diode models are illustrative, not
   fitted to manufacturer parts. No use of an ideal switch to represent a MOSFET.
+
+### What the shared path supports
+
+- The 7 current chat choices go through approval, the separate schematic
+  integrity check, and browser ngspice 47. Keyword chat does not become an AI
+  circuit designer. For a genuinely new circuit, paste the contents of
+  [the RC project](../tests/fixtures/ohmspire-rc-project.json) in the same Chat
+  box on a laptop or tablet, then Send → Approve and generate → Simulate.
+  This is bounded structured input (`{graph,layout}`), not SPICE and not a
+  promise that every possible layout can route.
+- General admission: 3–24 supported components, at most four pulses, one
+  ground, connected graph, no dangling nets or cycles of ideal independent
+  voltage sources. R 1 Ω–1 MΩ, C 1 pF–1 mF, L 1 µH–1 H, DC >0 up to 30 V
+  (minimum 1 mV), with the existing schematic-value grammar still applying.
+  Model and source labels are exact, and numbered solver nodes cannot alias
+  user-supplied ground names or internal model nodes.
+- The generic MOSFETs are actual level-1 devices with bulk tied to source,
+  not voltage-controlled switch replacements. No gate-charge/thermal fit;
+  no prediction for a real design or for the historically deferred PV-002.
+  The internal hysteresis element of the Schmitt functional model is not a
+  MOSFET model. The motor uses a linear R/L armature with back-EMF, inertia and
+  viscous damping; the circuit has no external mechanical load. Coefficients
+  are declared generic software test models, not inferred manufacturer data.
+  Named logic symbols use functional models only; timing, power and exact
+  thresholds are not characterized.
+- Generic AC uses 1 kHz for mV-peak signals and 50 Hz for RMS sources.
+  High-side P-MOS gates use an explicit 50 kHz low pulse, 40% duty; motor
+  gates use 250 Hz, 50% duty; binary sources use 2/4 ms periods for the
+  two-input test. Assumptions appear before running and in completed JSON.
+- One voltage/current waveform per run. General analyses use a time window
+  selected from device and stimulus requirements; ngspice linearizes the
+  selected waveform onto the reported sampling grid. Maximum 4,800 uniform
+  intervals, 6,000 returned samples, 384 KiB waveform file, 10 s execution
+  deadline. Raw details inside a switching edge are not reported from the
+  coarser output grid. The two reference runs keep their original sampling.
+- Gear is used for the general path except a P-MOS transient uses the
+  trapezoidal method. That setting eliminated the observed cross-engine
+  startup deviation without changing models or relaxing the parity threshold.
+  A switch in the Schmitt model with explicit 0.35/0.65 thresholds eliminated
+  the edge drift observed in an initial smooth-feedback approximation.
+- No new UI layout, homepage change, Cloudflare change, optimization or public
+  arbitrary-netlist path. The existing narrow-phone notice remains. The old
+  engineering harness remains Series-RL-only; the visitor Studio is the
+  integration path.

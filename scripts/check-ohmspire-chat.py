@@ -143,8 +143,8 @@ with local_site() as url, sync_playwright() as pw:
         expect(approve).to_be_disabled()
         expect(proposal.get_by_role("status")).to_contain_text("Check passed: connections, ground and part values.")
         expect(page.locator("#schematic .drawing svg")).to_have_count(1)
-        expect(page.locator("#series-unavailable")).to_have_text("This circuit can be drawn but not simulated yet")
-        expect(page.get_by_role("button", name="Simulate", exact=True)).to_be_disabled()
+        expect(page.locator("#series-unavailable")).to_have_text("Ready to simulate")
+        expect(page.get_by_role("button", name="Simulate", exact=True)).to_be_enabled()
         states = page.evaluate("window.integrityStates")
         assert states.index("drawing") < states.index("checking") < states.index("valid"), states
         assert any(w.endswith("/compiler-worker.js") for w in workers), workers
@@ -282,9 +282,81 @@ with local_site() as url, sync_playwright() as pw:
         expect(simulate).to_be_disabled()
         ask.press("Enter")
         page.get_by_role("button", name="Approve and generate").click()
-        expect(page.locator("#series-unavailable")).to_have_text("This circuit can be drawn but not simulated yet")
+        expect(page.locator("#series-unavailable")).to_have_text("Ready to simulate")
+        print(f"{theme} stale result cleared on new approved circuit", flush=True)
+        for query, key, samples, unit, note in (
+            ("buck converter", "buck", 2001, "V", "50 kHz PWM"),
+            ("common-emitter amplifier", "amplifier", 1001, "V", "generic BJT"),
+            ("Schmitt oscillator", "oscillator", 1601, "V", "functional logic"),
+            ("low-side motor driver", "motor", 1601, "A", "generic 12 V motor"),
+            ("AND gate", "logic", 1601, "V", "functional logic"),
+        ):
+            if key != "buck":
+                prompt(page, query)
+                assert_empty(page, "Approve the circuit first")
+                page.get_by_role("button", name="Approve and generate").click()
+            expect(proposal.get_by_role("status")).to_contain_text(note)
+            expect(page.locator("#schematic .drawing svg")).to_have_count(1)
+            expect(simulate).to_be_enabled()
+            simulate.click()
+            expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
+            expect(page.locator("#sim-n")).to_have_text(str(samples))
+            expect(page.locator("#sim-i + small")).to_have_text(unit)
+            expect(page.locator("#sim-msg")).to_contain_text(note)
+            assert "NaN" not in page.locator("#sim-line").get_attribute("points")
+            screenshot(page, f"{key}-completed-{theme}")
+            page.get_by_text("Export", exact=True).click()
+            with page.expect_download() as dl:
+                page.get_by_role("button", name="Circuit project .json", exact=True).click()
+            current = json.loads(dl.value.path().read_text())
+            assert current["simulation_status"] == "completed"
+            proof = current["simulation_provenance"]
+            assert proof["profile_id"] == "checked-graph-transient-v1"
+            assert proof["circuit_revision"] == page.locator(".studio-app").get_attribute("data-revision")
+            assert proof["sample_count"] == samples and note in current["simulation_assumptions"]
+            print(f"{theme} {key} PASS: {proof}, final {page.locator('#sim-i').inner_text()} {unit}", flush=True)
+
+
+        graph_input = json.loads(Path("tests/fixtures/ohmspire-rc-project.json").read_text())
+        def approve_project(source):
+            ask.fill(json.dumps(source, ensure_ascii=False))
+            ask.press("Enter")
+            expect(proposal).to_contain_text("Review the supplied graph for Fresh RC low pass")
+            assert_empty(page, "Approve the circuit first")
+            page.get_by_role("button", name="Approve and generate").click()
+        approve_project(graph_input)
+        expect(simulate).to_be_enabled()
+        expect(page.locator("#schematic .drawing svg")).to_have_count(1)
+        simulate.click()
+        expect(page.locator("#sim-state")).to_have_text("Complete", timeout=28000)
+        expect(page.locator("#sim-i")).to_have_text("5.000")
+        expect(page.locator("#sim-n")).to_have_text("1001")
+        screenshot(page, f"unseen-rc-completed-{theme}")
+        page.get_by_text("Export", exact=True).click()
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Circuit project .json", exact=True).click()
+        custom = json.loads(dl.value.path().read_text())
+        assert custom["design_inputs"] == graph_input["graph"]
+        assert custom["simulation_status"] == "completed"
+        print(f"{theme} unseen structured RC approved, checked, simulated and exported: {custom['simulation_provenance']}", flush=True)
+        graph_input["graph"]["components"][0]["value"] = "31 V"
+        approve_project(graph_input)
+        expect(proposal.get_by_role("status")).to_contain_text("can be drawn but not simulated")
+        expect(page.locator("#schematic .drawing svg")).to_have_count(1)
         expect(simulate).to_be_disabled()
-        print(f"{theme} stale result cleared and unsupported buck still schematic-only", flush=True)
+        assert page.locator("#simcard").is_hidden()
+        page.get_by_text("Export", exact=True).click()
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Circuit project .json", exact=True).click()
+        unsupported = json.loads(dl.value.path().read_text())
+        assert unsupported["simulation_status"] == "not_supported"
+        assert "simulation_provenance" not in unsupported
+        graph_input["graph"]["components"][0]["pins"]["P"] = "DANGLING"
+        approve_project(graph_input)
+        expect(proposal.get_by_role("status")).to_contain_text("I couldn’t draw that circuit.")
+        expect(page.locator("#schematic svg")).to_have_count(0)
+        expect(simulate).to_be_disabled()
+        print(f"{theme} unsupported graph remained schematic-only; invalid graph never displayed", flush=True)
 
         def delayed_worker(route):
             response = route.fetch()

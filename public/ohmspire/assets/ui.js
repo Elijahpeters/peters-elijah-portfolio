@@ -47,6 +47,9 @@ const $=id=>document.getElementById(id);
 const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
 if(box&&go&&out&&app){
  const simReason=$('series-unavailable');
+ // Natural language still uses the 300-character keyword matcher. The same
+ // approval flow also accepts a bounded structured graph + layout.
+ box.maxLength=32768;
  let waiting=null, approvedStatus=null, generation=null;
  const sync=()=>{go.disabled=!box.value.trim()};
  const explain=text=>{if(simReason)simReason.textContent=text};
@@ -67,6 +70,19 @@ if(box&&go&&out&&app){
   approvedStatus=null;
  }
  function makeMatch(text){
+  if(text.startsWith('{')){
+   try{
+    if(new TextEncoder().encode(text).length>32768)throw Error();
+    const project=JSON.parse(text),graph=project?.graph;
+    if(!project?.layout||graph?.schema!==1||typeof graph.title!=='string'||graph.title.length>80||
+       !Array.isArray(graph.components)||graph.components.length<2||graph.components.length>24||
+       !graph.components.every(p=>p&&typeof p.ref==='string'&&p.ref.length<=24&&typeof p.type==='string'&&
+          typeof p.value==='string'&&p.value.length<=24))throw Error();
+    return {example:'circuit-project',name:graph.title,structured:text,parts:graph.components.map(({ref,type,value})=>({
+     ref,kind:Object.hasOwn(partName,type)?partName[type]:undefined,value
+    }))};
+   }catch{return null;}
+  }
   const match=matchAsk(text);
   const key=match.kind==='example'?match.example:null;
   const graph=key==='series-rl'?globalThis.studioSeriesRL?.graph:globalThis.reviewCircuits?.[key]?.project.design_inputs;
@@ -82,9 +98,10 @@ if(box&&go&&out&&app){
   explain('Generate a circuit first');
   const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
   user.className='studio-ask-out';message.className='studio-ask-out';
-  user.textContent='You: '+text;
+  user.textContent='You: '+(text.startsWith('{')?'Circuit project JSON':text.slice(0,300));
   const proposal=makeMatch(text);
-  message.textContent=proposal?'Ohmspire: Matched '+proposal.name+'. Parts and values:':
+  message.textContent=proposal?'Ohmspire: '+(proposal.structured?'Review the supplied graph for ':'Matched ')+proposal.name+'. Parts and values:':
+   text.startsWith('{')?'Ohmspire: Supply a circuit project with a canonical graph and layout, no more than 32 KiB.':
    'Ohmspire: I couldn’t match that request. Today I can match a '+supported+'.';
   if(proposal){
    const list=document.createElement('ul');list.className='studio-ask-out';
@@ -116,7 +133,7 @@ if(box&&go&&out&&app){
     // Direct handoff from this trusted, current approval only. A synthetic
     // event, query parameter or example chip cannot start the compiler.
     generation??=globalThis.createStudioGeneration?.(app);
-    if(generation)void generation.generate({example:proposal.example,status,button});
+    if(generation)void generation.generate({example:proposal.example,structured:proposal.structured,status,button});
     else status.textContent='I couldn’t draw that circuit. The schematic tools didn’t load. Reload to try again.';
    });
   }else reply.append(message);
@@ -165,15 +182,17 @@ if(app&&card&&runBtn){
   const isCurrent=()=>app.dataset.integrity==='valid'&&app.dataset.revision===out.revision&&
    result.dataset.revision===out.revision&&Number.isSafeInteger(out.runId)&&result.dataset.runId===String(out.runId);
   if(!total||!isCurrent())return;
-  const view=studioSimulationDisplay(out.profileId);
+  const view=out.view??studioSimulationDisplay(out.profileId);
+  const min=view.min??0,range=view.max-min||1;
   const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
   chart.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
-  axes[0].textContent=String(view.max*view.valueScale);
+  axes[0].textContent=Number((view.max*view.valueScale).toPrecision(4)).toString();
+  axes[1].textContent=Number((min*view.valueScale).toPrecision(4)).toString();
   axes[2].textContent=String(view.end*view.timeScale)+' '+view.timeUnit;
   T.nextElementSibling.textContent=view.timeUnit;
   I.nextElementSibling.textContent=view.unit;
   I.closest('div').querySelector('span').textContent=view.unit==='V'?'Voltage':'Current';
-  const xy=([t,i])=>(30+362*t/view.end).toFixed(1)+','+(135-125*i/view.max).toFixed(1);
+  const xy=([t,i])=>(30+362*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still?0:2400,t0=performance.now();

@@ -18,7 +18,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       run={row,phase,provenance};
       const message=get('series-status').textContent;
       if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
-      else row.status.textContent=checkedText;
+      else row.status.textContent=checkedText+(row.analysisNote?' '+row.analysisNote:'');
       app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
     }
   });
@@ -56,7 +56,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     status.textContent=message;
   }
 
-  async function generate({example,status,button}){
+  async function generate({example,structured,status,button}){
     clear();
     const id=epoch, current=()=>id===epoch;
     const controller=job=new AbortController();
@@ -67,8 +67,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     try{
       const row=globalThis.reviewCircuits?.[example]?.project;
       const source=example==='series-rl'?globalThis.studioSeriesRL:row&&{graph:row.design_inputs,layout:row.layout};
-      if(!source)throw new Error('This circuit is no longer available');
-      const raw=JSON.stringify(source);
+      if(!source&&!structured)throw new Error('This circuit is no longer available');
+      const raw=structured??JSON.stringify(source);
       if(new TextEncoder().encode(raw).length>32768)throw new Error('Schematic request exceeds 32 KiB');
       const candidate=await globalThis.compilePrivateSchematic(raw,controller.signal);
       if(!current())return;
@@ -83,12 +83,14 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
       const result=await gate.verify(candidate,JSON.parse(raw));
       if(!current())return;
-      const canSimulate=Boolean(globalThis.resolveStudioSimulation(result.project.design_inputs));
+      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs);
+      const canSimulate=Boolean(selected);
+      const analysisNote=selected?.note??'';
       show(result);
-      admitted={...result,example,status,canSimulate};app.dataset.revision=result.revision;
+      admitted={...result,example,status,canSimulate,analysisNote};app.dataset.revision=result.revision;
       app.dataset.integrity='valid';menu.hidden=false;
       const unavailable='This circuit can be drawn but not simulated yet';
-      status.textContent=checkedText+(canSimulate?'':' '+unavailable+'.');
+      status.textContent=checkedText+(canSimulate?(analysisNote?' '+analysisNote:''):' '+unavailable+'.');
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       resetSimulation();
       menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable+'.';
@@ -102,7 +104,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         const failedEpoch=epoch;
         status.append(' ',retry);
         retry.addEventListener('click',event=>{
-          if(event.isTrusted&&epoch===failedEpoch&&button.disabled)void generate({example,status,button});
+          if(event.isTrusted&&epoch===failedEpoch&&button.disabled)void generate({example,structured,status,button});
         },{once:true});
       }
     }finally{if(current())job=null;}
@@ -132,7 +134,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         const status=phase==='startup_failed'?'not_run':phase;
         const project={...verified.project,simulation_status:row.canSimulate?status:'not_supported'};
         if(row.canSimulate&&phase==='startup_failed')project.simulation_startup_error='solver_unavailable';
-        if(row.canSimulate&&phase==='completed')project.simulation_provenance=run.provenance;
+        if(row.canSimulate&&phase==='completed'){
+          project.simulation_provenance=run.provenance;
+          if(row.analysisNote)project.simulation_assumptions=row.analysisNote;
+        }
         download(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='png'){
         const url=URL.createObjectURL(new Blob([verified.svg],{type:'image/svg+xml'}));
