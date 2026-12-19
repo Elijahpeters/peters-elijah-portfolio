@@ -166,3 +166,16 @@ section.graph-generator[aria-label]>.button{margin:0}
  .phone-note p{color:var(--sub);margin:0 0 20px}
 }
 @media(prefers-reduced-motion:reduce){.flow-draw g{animation:none!important}}
+
+/* number boxes fit any value: value and unit wrap inside the box */
+.sim-nums div{min-width:0;overflow:hidden}
+.sim-nums .v{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:4px;margin:2px 0 0;min-width:0}
+.sim-nums strong{font-size:clamp(15px,5cqi,20px);overflow-wrap:anywhere;min-width:0}
+.sim-nums small{margin-left:0;white-space:nowrap}
+
+/* editor page: AI box beside the editor */
+.editor-layout{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:20px;align-items:start}
+.editor-ask{margin:0;padding:20px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
+.editor-ask .studio-ask-note{font-size:12px;color:var(--sub);margin:12px 2px 0;line-height:1.5}
+.editor-ask .studio-ask-out{font-size:14px;margin:12px 2px 0;line-height:1.5}
+@media(max-width:900px){.editor-layout{grid-template-columns:1fr}}

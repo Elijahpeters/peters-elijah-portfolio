@@ -150,4 +150,23 @@ if(box&&go&&out&&think&&app){
   box.value=ask||(example in askNames?askNames[example]:'');sync();send();
  });
 }
+
+// Editor page: the same honest matching. Editing isn't switched on, so this never claims to change anything.
+{
+ const ebox=document.getElementById('editor-ask'),ego=document.getElementById('editor-ask-go'),eout=document.getElementById('editor-ask-out');
+ if(ebox&&ego&&eout){
+  const esync=()=>{ego.disabled=!ebox.value.trim()};
+  function esend(){
+   const text=ebox.value.trim();if(!text)return;
+   const m=matchAsk(text);eout.replaceChildren();
+   const add=t=>eout.append(document.createTextNode(t));
+   add('Editing isn’t switched on yet, so Ohmspire can’t change a schematic here. ');
+   if(m.example){const a=document.createElement('a');a.href='../?ask='+encodeURIComponent(text);a.textContent='Draw the '+askNames[m.example]+' in Circuit Studio';add('It can still ');eout.append(a);add(' instead.');}
+   else add(m.kind==='pcb'?'PCB Studio is coming later too.':'You can ask Circuit Studio for a series RL circuit, a buck converter or a bridge rectifier.');
+  }
+  ego.addEventListener('click',esend);ebox.addEventListener('input',esync);
+  ebox.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();esend()}});
+  esync();
+ }
+}
 }
