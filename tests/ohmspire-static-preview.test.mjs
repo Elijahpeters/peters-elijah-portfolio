@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 40);
+  assert.equal(expected.size, 42);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -78,7 +78,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 3 : 1);
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 10 : 1);
     for (const [, attrs, body] of scripts) {
       assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');
@@ -118,6 +118,7 @@ test('approved landing and validation remain; the Studio advertises only the sup
   assert.doesNotMatch(studio, /What you can try today/);
   assert.match(studio, /What do you want to build\?/);
   assert.match(studio, /href="editor\/"/);
+  assert.doesNotMatch(studio, /simulation-ui\.js|series-worker\.js/);
   assert.doesNotMatch(studio, /Generate from circuit graph|Circuit example|Component values/);
   assert.match(studio, /href="\.\.\/assets\/engine\/NOTICES\.txt">Engine and symbol licences/);
   assert.match(studio, /id="series-run"[^>]*>(?:<svg[^]*?<\/svg>)?\s*Simulate</);

@@ -151,7 +151,7 @@ async function boot({ startupFails = false, startupHeld = false } = {}) {
       return Object.freeze({ svg, project, revision, root: new El('svg', { attrs: { viewBox: '0 0 10 10' } }), evidence: {} });
     },
   });
-  for (const name of ['series-rl.js', 'simulation-profile.js', 'simulation-ui.js', 'fixture-review.js']) vm.runInThisContext(source(name), { filename: name });
+  for (const name of ['series-rl.js', 'simulation-profile.js', 'simulation-ui.js', 'compiler-client.js', 'fixture-review.js']) vm.runInThisContext(source(name), { filename: name });
   await tick(5);
   const exportJson = async () => {
     const before = downloads.length;

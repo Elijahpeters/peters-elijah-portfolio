@@ -42,12 +42,12 @@ function matchAsk(text){
  return {kind:'none',example:null};
 }
 /* ask-rules:end */
-// Chat and Approve. The next step can consume an approved proposal; no drawing is mounted here.
+// Chat, explicit approval and checked generation. Simulation is not mounted here.
 const $=id=>document.getElementById(id);
 const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
 if(box&&go&&out&&app){
  const simReason=$('series-unavailable');
- let waiting=null;
+ let waiting=null, approvedStatus=null, generation=null;
  const sync=()=>{go.disabled=!box.value.trim()};
  const explain=text=>{if(simReason)simReason.textContent=text};
  function withdraw(){
@@ -59,6 +59,13 @@ if(box&&go&&out&&app){
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground'};
+ function resetProposal(){
+  withdraw();
+  if(!approvedStatus)return;
+  generation?.clear();
+  approvedStatus.textContent='Proposal withdrawn. Send your new request to continue.';
+  approvedStatus=null;
+ }
  function makeMatch(text){
   const match=matchAsk(text);
   const key=match.kind==='example'?match.example:null;
@@ -71,7 +78,7 @@ if(box&&go&&out&&app){
  function send({keepInput=false}={}){
   const text=box.value.trim();
   if(!text)return;
-  withdraw();
+  resetProposal();
   explain('Generate a circuit first');
   const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
   user.className='studio-ask-out';message.className='studio-ask-out';
@@ -105,12 +112,12 @@ if(box&&go&&out&&app){
     if(!event.isTrusted||waiting!==pending||button.disabled)return;
     waiting=null;
     button.disabled=true;
-    status.textContent='Proposal approved. Drawing will be available in the next step.';
-    explain('Generate a circuit first');
-    // Only the current, explicitly approved proposal is handed to Generate.
-    app.dispatchEvent(new CustomEvent('studio:proposal-approved',{
-     detail:Object.freeze({example:proposal.example})
-    }));
+    approvedStatus=status;
+    // Direct handoff from this trusted, current approval only. A synthetic
+    // event, query parameter or example chip cannot start the compiler.
+    generation??=globalThis.createStudioGeneration?.(app);
+    if(generation)void generation.generate({example:proposal.example,status,button});
+    else status.textContent='I couldn’t draw that circuit. The schematic tools didn’t load. Reload to try again.';
    });
   }else reply.append(message);
   out.replaceChildren(user,reply);
@@ -118,7 +125,7 @@ if(box&&go&&out&&app){
   sync();
  }
  go.addEventListener('click',()=>send());
- box.addEventListener('input',()=>{withdraw();sync()});
+ box.addEventListener('input',()=>{resetProposal();sync()});
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
  for(const chip of document.querySelectorAll('.studio-chips [data-ask]'))chip.addEventListener('click',()=>{
   box.value=chip.dataset.ask;send({keepInput:true});box.focus();
