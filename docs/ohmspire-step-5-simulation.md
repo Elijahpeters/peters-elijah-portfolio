@@ -50,3 +50,35 @@ unsupported circuit still drawing-only. No physical-device claim without one.
   Manual equivalent: open Studio, type **bridge rectifier**, press Send,
   approve the proposal, then click Simulate after the schematic check. Inspect
   the downloaded JSON; submit a new prompt and confirm the old result is gone.
+
+## Scope correction — shared graph-to-deck admission
+
+The sample names above are not the product capability boundary. Retain the two
+reference decks, then use a shared typed component translator for new graphs.
+Recheck schematic geometry before sending the graph to the worker; independently
+reconstruct the deck and digest in the worker. No raw SPICE, model text, commands,
+paths or waveform expressions from inputs. Stay within the current deadline and
+waveform budget. Only bounded single-domain transient analyses are admitted.
+
+Acceptance fixed before implementation:
+
+* The amplifier, Schmitt oscillator, P-channel buck, motor driver, AND gate,
+  bridge and RL all draw after approval and run only after geometry verification.
+  Keep the existing sample results byte-for-byte. No layout or symbol changes.
+* Independently exercise new passive topologies not named in chat, changed
+  values and relabeled graphs. Reject unknown parts, invalid units, floating
+  islands, dangling nets, malformed sources, conflicting ideal sources and
+  out-of-budget analyses rather than silently substituting an example.
+* Functional checks: amplifier produces an inverted, amplified AC output;
+  oscillator traverses both thresholds repeatedly; buck produces a positive
+  average below its supply; motor draws forward current when driven and decays
+  with flyback; AND output follows all four input combinations. Simple RC and
+  divider results are also checked against closed-form values.
+* Compare native and WASM ngspice 47 for every admitted representative graph.
+  Same sample count and sample times within 1 ns, amplitudes within 10 µV or
+  10 µA. A timing or model difference is not hardware qualification.
+* Unspecified stimuli and generic/functional model assumptions must be shown
+  before simulation and bound to its exported provenance. Functional IC models
+  approximate logic, not branded-device timing, power or full datasheet
+  behavior. Generic motor, BJT, MOSFET and diode models are illustrative, not
+  fitted to manufacturer parts. No use of an ideal switch to represent a MOSFET.
