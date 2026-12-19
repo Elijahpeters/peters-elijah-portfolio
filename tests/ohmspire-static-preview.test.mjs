@@ -78,7 +78,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 10 : 1);
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 3 : 1);
     for (const [, attrs, body] of scripts) {
       assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');

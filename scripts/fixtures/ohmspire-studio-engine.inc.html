@@ -1,0 +1,10 @@
+<script src="../assets/engine/fixture-policy.js" defer></script><script src="../assets/engine/graph-admission.js" defer></script><script src="../assets/engine/integrity-gate.js" defer></script><script src="../assets/engine/schematic-canvas.js" defer></script><script src="../assets/engine/simulation-profile.js" defer></script><script src="../assets/engine/simulation-ui.js" defer></script><script src="../assets/engine/fixture-review.js" defer></script>
+<!-- WORKSPACE -->
+<div class="engine" hidden>
+ <div class="workbar" id="workbar"><div><b>Circuit workspace</b><span>SCHEMATIC ONLY</span></div><span class="pill">NOT RUN</span></div>
+ <select id="fixture" aria-label="Circuit"><option value="">Choose a circuit</option></select>
+ <textarea id="graph-request" aria-label="Circuit graph"></textarea><button id="graph-generate" type="button">Generate schematic</button>
+ <p id="fixture-notice"></p><button id="fixture-restore" type="button" hidden>Restore previous circuit</button>
+ <button id="series-load" type="button">Load series RL example</button>
+ <p id="series-status"></p><p id="series-results"></p><figure id="series-waveform" hidden></figure>
+</div>

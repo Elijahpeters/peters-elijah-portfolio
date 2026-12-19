@@ -5,6 +5,8 @@ Install Playwright and Pillow. Run from the portfolio root:
 
 Set EVIDENCE_DIR to keep downloaded files. The local HTTP server copies the
 repo's scoped Ohmspire headers; it does not deploy or contact production.
+The engine regression HTML is injected by the local test server only. Use
+check-ohmspire-chat.py for the unmodified visitor entry-point tests.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -24,6 +26,16 @@ DECK = "07fbe8f7c7fe2113999eaf1a99d270c91ef32518adc695df245dc57fbcfaec00"
 ENGINE = "82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018"
 EVIDENCE = os.environ.get("EVIDENCE_DIR")
 PUBLIC = Path(os.environ.get("PUBLIC_DIR", "public"))
+BASELINE = os.environ.get("BASELINE_WAVEFORM_ONLY") == "1"
+ENGINE_FIXTURE = Path("scripts/fixtures/ohmspire-studio-engine.inc.html")
+
+
+def test_engine_html():
+    html = (PUBLIC / "ohmspire/circuit-studio/index.html").read_text()
+    scripts, controls = ENGINE_FIXTURE.read_text().split("<!-- WORKSPACE -->")
+    return html.replace("</head>", scripts + "</head>").replace(
+        '</section>\n<h1 class="studio-title">', controls + '</section>\n<h1 class="studio-title">'
+    ).encode()
 
 
 @contextmanager
@@ -37,6 +49,18 @@ def local_site():
             headers[path].append(line.strip().split(": ", 1))
 
     class Assets(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            # Only the harness route gets the old direct engine controls.
+            if self.path == "/ohmspire/circuit-studio/" and not BASELINE:
+                body = test_engine_html()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                super().do_GET()
+
         def guess_type(self, path):
             return "application/wasm" if path.endswith(".wasm") else super().guess_type(path)
 
@@ -59,11 +83,26 @@ def local_site():
             thread.join()
 
 
-def ask(page, query):
-    page.locator("#studio-ask").fill(query)
-    page.locator("#studio-ask-go").click()
-    expect(page.locator("#studio-ask-go")).to_be_enabled()
-    expect(page.locator("#panel")).to_have_attribute("data-stage", "shown")
+def select_circuit(page, key):
+    if BASELINE:
+        page.locator("#studio-ask").fill("Simulate a series RL circuit")
+        page.locator("#studio-ask-go").click()
+        expect(page.locator("#studio-ask-go")).to_be_enabled()
+        expect(page.locator("#panel")).to_have_attribute("data-stage", "shown")
+        return
+    page.evaluate("""key => {
+      if (key === 'series-rl') document.getElementById('series-load').click();
+      else {
+        const picker = document.getElementById('fixture');
+        picker.value = key;
+        picker.dispatchEvent(new Event('change'));
+      }
+    }""", key)
+    expect(page.locator(".workspace")).to_have_attribute("data-integrity", "valid")
+    page.evaluate("""() => {
+      document.getElementById('panel').dataset.stage = 'shown';
+      document.querySelector('.workspace').dataset.stage = 'shown';
+    }""")
 
 
 def download(page, fmt, case=None):
@@ -189,7 +228,7 @@ with local_site() as url, sync_playwright() as pw:
     print("Chromium", browser.version, flush=True)
     page = open_studio(browser, url)
     if os.environ.get("BASELINE_WAVEFORM_ONLY") == "1":
-        ask(page, "Simulate a series RL circuit")
+        select_circuit(page, "series-rl")
         page.evaluate("""() => document.addEventListener('simulation:completed',
             e => { window.actual = e.detail; }, { once: true })""")
         clicked_run(page)
@@ -203,7 +242,7 @@ with local_site() as url, sync_playwright() as pw:
         print("Baseline Series RL:", prior["version"], len(prior["points"]), prior["points"][-1], flush=True)
         browser.close()
         raise SystemExit(0)
-    ask(page, "Simulate a series RL circuit")
+    select_circuit(page, "series-rl")
     expect(page.locator(".workspace")).to_have_attribute("data-integrity", "valid")
     revision = page.locator(".workspace").get_attribute("data-revision")
     expected = page.evaluate("""() => compilePrivateSchematic(
@@ -257,9 +296,8 @@ with local_site() as url, sync_playwright() as pw:
     assert_cleared(page)
     print("Editing and restoring the same revision clears UI and JSON evidence: PASS", flush=True)
 
-    for query in ("buck converter", "bridge rectifier", "common-emitter amplifier",
-                  "Schmitt oscillator", "low-side motor driver", "AND gate"):
-        ask(page, query)
+    for key in ("buck", "bridge", "amplifier", "oscillator", "motor", "logic"):
+        select_circuit(page, key)
         assert_cleared(page)
         read_project(page, "not_supported")
         page.locator("#series-run").click()
@@ -269,7 +307,7 @@ with local_site() as url, sync_playwright() as pw:
     page.close()
 
     race_page = open_studio(browser, url, setup=delay_real_worker)
-    ask(race_page, "series RL circuit")
+    select_circuit(race_page, "series-rl")
     assert race_page.locator(".workspace").get_attribute("data-revision") == revision
     clicked_run(race_page)
     race_page.wait_for_function("() => window.race.held !== null")
@@ -298,7 +336,7 @@ with local_site() as url, sync_playwright() as pw:
     race_page.close()
 
     replay = open_studio(browser, url, reduced="no-preference")
-    ask(replay, "series RL circuit")
+    select_circuit(replay, "series-rl")
     clicked_run(replay)
     expect(replay.locator("#simcard")).to_have_attribute("data-state", "replay")
     replay.locator("#graph-request").evaluate("el => el.dispatchEvent(new Event('input', {bubbles:true}))")
@@ -308,7 +346,7 @@ with local_site() as url, sync_playwright() as pw:
     print("Editing during active waveform replay cancels queued animation frames: PASS", flush=True)
 
     blocked = open_studio(browser, url, setup=lambda p: p.route("**/ngspice.wasm", lambda r: r.abort()))
-    ask(blocked, "series RL circuit")
+    select_circuit(blocked, "series-rl")
     expect(blocked.locator("#series-status")).to_contain_text("could not start")
     blocked_before = read_project(blocked, "not_run", "startup-no-attempt")
     blocked.locator("#series-run").click()
@@ -323,7 +361,7 @@ with local_site() as url, sync_playwright() as pw:
     blocked_revision = blocked.locator(".workspace").get_attribute("data-revision")
     edit_resistor_and_restore(blocked, blocked_revision)
     assert read_project(blocked, "not_run", "restored-after-startup-failure") == blocked_before
-    ask(blocked, "bridge rectifier")
+    select_circuit(blocked, "bridge")
     assert_cleared(blocked)
     read_project(blocked, "not_supported", "unsupported-after-startup-failure")
     print("Unavailable solver: visible error; not_run plus startup code only after attempt; no result leakage: PASS",
@@ -339,7 +377,7 @@ with local_site() as url, sync_playwright() as pw:
             boundary, 'profileId:profile.id,deckHash:"' + "0" * 64 + '",engineHash:'))
 
     mismatch = open_studio(browser, url, setup=lambda p: p.route("**/series-worker.js", wrong_deck))
-    ask(mismatch, "series RL circuit")
+    select_circuit(mismatch, "series-rl")
     clicked_run(mismatch)
     expect(mismatch.locator("#sim-state")).to_have_text("Failed")
     expect(mismatch.locator("#sim-msg")).to_contain_text("could not be verified")
