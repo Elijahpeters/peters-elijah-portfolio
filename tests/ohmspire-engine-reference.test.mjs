@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 
 const assets = new URL('../public/ohmspire/assets/engine/', import.meta.url);
 const file = name => readFileSync(new URL(name, assets));
 
-test('shipped ngspice WASM matches the recorded Series RL reference', { timeout: 8000 }, async () => {
+async function bootWorker(){
   // Use the real worker scripts and WASM. Only worker I/O is adapted to Node.
   // This is not a browser/rendering test.
   const inbox = [];
@@ -34,6 +37,11 @@ test('shipped ngspice WASM matches the recorded Series RL reference', { timeout:
   for (let n = 0; n < 100 && !inbox.length; n++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(inbox.shift()?.ready, true, 'verified engine starts');
 
+  return {scope,inbox};
+}
+
+test('shipped ngspice WASM matches the recorded Series RL reference', { timeout: 8000 }, async () => {
+  const {scope,inbox}=await bootWorker();
   const graph = structuredClone(scope.studioSeriesRL.graph);
   const revision = 'a'.repeat(64);
   const profile = scope.createSeriesRLProfile();
@@ -67,6 +75,225 @@ test('shipped ngspice WASM matches the recorded Series RL reference', { timeout:
   graph.components.find(part => part.type === 'resistor').value = '47 Ω';
   await scope.onmessage({ data: payload });
   const rejected = inbox.shift();
-  assert.equal(rejected.error, 'No qualified analysis for this circuit graph');
+  assert.equal(rejected.error, 'Unexpected simulation profile');
   assert.equal(rejected.points, undefined);
+});
+
+function bridgeFixture(scope) {
+  vm.runInContext(file('fixture-data.js').toString(), scope);
+  return structuredClone(scope.reviewCircuits.bridge.project.design_inputs);
+}
+
+test('simulation admission uses topology, pins and values, not the fixture name', async () => {
+  const {scope,inbox}=await bootWorker();
+  const original=bridgeFixture(scope);
+  const graph=structuredClone(original);
+  delete graph.id;
+  graph.title='Unseen bridge circuit';
+  graph.components.reverse();
+  for(const p of graph.components){
+    p.ref+='X';
+    for(const [pin,net] of Object.entries(p.pins))if(net!=='0')p.pins[pin]='N_'+net;
+    if(p.type==='vac')p.value='9.5 V RMS';
+  }
+  const profile=scope.resolveStudioSimulation(graph);
+  assert.equal(profile.id,'bridge-rectifier-transient-v1');
+  assert.match(profile.makeDeck(),/D1X N_AC1 N_PLUS DGEN/);
+  assert.match(profile.makeDeck(),/wrdata \/waveforms.dat v\(N_PLUS\)/);
+  const submit=async variant=>{
+    await scope.onmessage({data:{graph:variant,revision:'c'.repeat(64),runId:1,profileId:profile.id,
+      deckHash:createHash('sha256').update(profile.makeDeck()).digest('hex')}});
+    return inbox.shift();
+  };
+  const valid=await submit(graph);
+  assert.equal(valid.error,undefined);
+  assert.ok(valid.points.length>1000);
+  const edits=[
+    g=>{const p=g.components.find(p=>p.ref==='D1');[p.pins.A,p.pins.K]=[p.pins.K,p.pins.A];},
+    g=>{g.components.find(p=>p.ref==='D2').pins.A='AC1';},
+    g=>{g.components.find(p=>p.ref==='VAC').pins.N='0';},
+    g=>{g.components.find(p=>p.ref==='C1').pins.two='AC1';},
+    g=>{g.components.find(p=>p.ref==='RL').value='0.79 kΩ';},
+    g=>{g.components.find(p=>p.ref==='D1').value='1N4007';},
+    g=>{g.components.find(p=>p.ref==='VAC').value='9 V RMS\n.end';},
+    g=>{g.components.find(p=>p.ref==='D4').ref='D3';},
+    g=>{g.components.find(p=>p.ref==='C1').pins.one='PLUS\n.end';},
+    g=>{g.components.find(p=>p.ref==='D3').pins.EXTRA='0';},
+  ];
+  for(const change of edits){
+    const broken=structuredClone(original);change(broken);
+    assert.equal(scope.resolveStudioSimulation(broken),null);
+    const result=await submit(broken);
+    assert.equal(result.error,'No qualified analysis for this circuit graph');
+    assert.equal(result.points,undefined);
+  }
+});
+
+test('real ngspice WASM rectifies at 100 Hz for the nominal graph and all eight range corners', {timeout:12000}, async t=>{
+  const {scope,inbox}=await bootWorker();
+  const nominal=bridgeFixture(scope);
+  const dir=mkdtempSync(join(tmpdir(),'ohmspire-bridge-'));
+  const native=process.env.NGSPICE_47&&resolve(process.env.NGSPICE_47);
+  if(!native)t.diagnostic('Native parity NOT TESTED: set NGSPICE_47 to the native ngspice 47 executable.');
+  else assert.match(execFileSync(native,['--version'],{encoding:'utf8'}),/ngspice-47/);
+  const corner=(v,c,r)=>{
+    const g=structuredClone(nominal);
+    g.components.find(p=>p.type==='vac').value=v+' V RMS';
+    g.components.find(p=>p.type==='capacitor').value=c+' µF';
+    g.components.find(p=>p.type==='resistor').value=r+' kΩ';
+    return g;
+  };
+  const variants=[nominal,...[8,10].flatMap(v=>[80,120].flatMap(c=>[0.8,1.2].map(r=>corner(v,c,r))))];
+  try{
+    for(const [i,graph] of variants.entries()){
+      const profile=scope.resolveStudioSimulation(graph);
+      const deck=profile.makeDeck(),deckHash=createHash('sha256').update(deck).digest('hex');
+      await scope.onmessage({data:{graph,revision:'e'.repeat(64),runId:i+1,profileId:profile.id,deckHash}});
+      const out=inbox.shift();
+      assert.equal(out.error,undefined);
+      assert.equal(out.deckHash,deckHash);
+      assert.equal(out.version,'ngspice-47');
+      assert.ok(Math.abs(out.points.at(-1)[0]-0.1)<=1e-9);
+      const tail=out.points.filter(([t])=>t>=0.08);
+      assert.ok(tail.every(([,v])=>v>=6&&v<=15));
+      const peaks=tail.filter(([,v],j)=>j>0&&j<tail.length-1&&v>tail[j-1][1]&&v>=tail[j+1][1]);
+      assert.equal(peaks.length,2);
+      assert.ok(peaks[1][0]-peaks[0][0]>=0.009&&peaks[1][0]-peaks[0][0]<=0.011);
+      let maxTimeError=null,maxVoltageError=null;
+      if(native){
+        writeFileSync(join(dir,'verify.cir'),deck.replace('/waveforms.dat','waveforms.dat'));
+        rmSync(join(dir,'waveforms.dat'),{force:true});
+        execFileSync(native,['-n','-b','verify.cir'],{cwd:dir,encoding:'utf8'});
+        const ref=readFileSync(join(dir,'waveforms.dat'),'utf8').trim().split(/\r?\n/).slice(1).map(line=>line.trim().split(/\s+/).map(Number));
+        assert.equal(ref.length,out.points.length);
+        maxTimeError=Math.max(...ref.map(([t],j)=>Math.abs(t-out.points[j][0])));
+        maxVoltageError=Math.max(...ref.map(([,v],j)=>Math.abs(v-out.points[j][1])));
+        assert.ok(maxTimeError<=1e-9,'time delta '+maxTimeError);
+        assert.ok(maxVoltageError<=1e-5,'voltage delta '+maxVoltageError);
+      }
+      t.diagnostic(JSON.stringify({variant:i,samples:out.points.length,final:out.points.at(-1),peaks,maxTimeError,maxVoltageError,deckHash}));
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('checked graph translator runs diverse active and passive circuits', {timeout:60000}, async t=>{
+  const {scope,inbox}=await bootWorker();
+  bridgeFixture(scope);
+  const graph=key=>structuredClone(scope.reviewCircuits[key].project.design_inputs);
+  const component=(ref,type,value,pins)=>({ref,type,value,pins});
+  const rc={schema:1,components:[
+    component('VS','vdc','5 V',{P:'VIN',N:'0'}),
+    component('RS','resistor','1 kΩ',{one:'VIN',two:'MID'}),
+    component('C1','capacitor','1 µF',{one:'MID',two:'0'}),
+    component('G','ground','0 V',{REF:'0'})
+  ]};
+  const divider=structuredClone(rc);
+  divider.components[2]=component('R2','resistor','2 kΩ',{one:'MID',two:'0'});
+  const renamed=structuredClone(rc);
+  renamed.components.reverse();
+  renamed.components.find(p=>p.type==='vdc').value='4 V';
+  renamed.components.find(p=>p.type==='resistor').value='2 kΩ';
+  for(const p of renamed.components){
+    p.ref+='NEW';
+    for(const [k,n] of Object.entries(p.pins))if(n!=='0')p.pins[k]='CASE_'+n;
+  }
+  const native=process.env.NGSPICE_47&&resolve(process.env.NGSPICE_47);
+  if(!native)t.diagnostic('Active/passive native parity NOT TESTED (set NGSPICE_47).');
+  else assert.match(execFileSync(native,['--version'],{encoding:'utf8'}),/ngspice-47/);
+  const dir=mkdtempSync(join(tmpdir(),'ohmspire-checked-'));
+  const submit=async (input,slot)=>{
+    const profile=scope.resolveStudioSimulation(input);
+    assert.ok(profile,'expected valid graph '+slot);
+    const deck=profile.makeDeck(),deckHash=createHash('sha256').update(deck).digest('hex');
+    await scope.onmessage({data:{graph:input,revision:'f'.repeat(64),runId:slot+1,profileId:profile.id,deckHash}});
+    return {deck,deckHash,out:inbox.shift(),profile};
+  };
+  const cases=Object.entries({amplifier:graph('amplifier'),oscillator:graph('oscillator'),buck:graph('buck'),
+    motor:graph('motor'),logic:graph('logic'),rc,divider,renamed});
+  try{
+    for(const [i,[name,input]] of cases.entries()){
+      const {deck,deckHash,out,profile}=await submit(input,i);
+      t.diagnostic(JSON.stringify({name,error:out.error,samples:out.points?.length,range:out.points&&[Math.min(...out.points.map(p=>p[1])),Math.max(...out.points.map(p=>p[1]))],final:out.points?.at(-1), deckHash, solveMs:out.solveMs, heapBytes:out.heapBytes}));
+      if(process.env.DEBUG_DECKS)writeFileSync(join(process.env.DEBUG_DECKS,name+'.cir'),deck);
+
+      assert.equal(out.error,undefined,name);
+      assert.equal(out.version,'ngspice-47');
+      assert.equal(out.deckHash,deckHash);
+      assert.ok(Math.abs(out.points.at(-1)[0]-profile.end)<=1e-9,name);
+      const pts=out.points;
+      const at=x=>pts.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a)[1];
+      if(name==='amplifier') {
+        assert.ok(at(0.00225)<-0.015&&at(0.00275)>0.015,'inverted sine; gain exceeds unity');
+      }else if(name==='oscillator'){
+        const rises=pts.filter(([x,v],j)=>j&&x>0.005&&v>=2.5&&pts[j-1][1]<2.5);
+        assert.ok(rises.length>=3&&rises.every(([x],j)=>!j||(x-rises[j-1][0]>0.011&&x-rises[j-1][0]<0.015)));
+        assert.ok(Math.min(...pts.map(p=>p[1]))<0.1&&Math.max(...pts.map(p=>p[1]))>4.8);
+      }else if(name==='buck'){
+        const tail=pts.filter(([x])=>x>0.0015).map(([,v])=>v);
+        const mean=tail.reduce((a,b)=>a+b,0)/tail.length;
+        assert.ok(mean>3&&mean<7,'bounded step-down operation');
+        assert.match(deck,/^MQH N\d+ N\d+ (N\d+) \1 MPGEN/m,'actual PMOS with body tied to source');
+      }else if(name==='motor'){
+        assert.ok(at(0.003)>2&&at(0.00405)>0.5&&Math.abs(at(0.0055))<0.1,
+          'current builds, persists through flyback, then decays');
+      }else if(name==='logic'){
+        for(const [x,high] of [[0.0005,false],[0.0015,false],[0.0025,false],[0.0035,true]])
+          assert.ok(high?at(x)>3.1:Math.abs(at(x))<0.1,'AND truth table at '+x);
+      }else if(name==='rc')assert.ok(Math.abs(at(0.001)-5*(1-Math.exp(-1)))<0.0002);
+      else if(name==='renamed')assert.ok(Math.abs(at(0.002)-4*(1-Math.exp(-1)))<0.0002);
+      else if(name==='divider')assert.ok(Math.abs(at(0.005)-10/3)<1e-8);
+
+      if(native){
+        writeFileSync(join(dir,'verify.cir'),deck.replace('/waveforms.dat','waveforms.dat'));
+        rmSync(join(dir,'waveforms.dat'),{force:true});
+        execFileSync(native,['-n','-b','verify.cir'],{cwd:dir,encoding:'utf8'});
+        const ref=readFileSync(join(dir,'waveforms.dat'),'utf8').trim().split(/\r?\n/).slice(1)
+          .map(line=>line.trim().split(/\s+/).map(Number));
+        assert.equal(ref.length,out.points.length,name+' sample count');
+        const maxTimeDelta=Math.max(...ref.map(([x],j)=>Math.abs(x-out.points[j][0])));
+        const maxAmplitudeDelta=Math.max(...ref.map(([,y],j)=>Math.abs(y-out.points[j][1])));
+        t.diagnostic(JSON.stringify({name,maxTimeDelta,maxAmplitudeDelta}));
+        assert.ok(maxTimeDelta<=1e-9&&maxAmplitudeDelta<=1e-5,name+' native parity');
+      }
+    }
+    const invalid=[
+      g=>{g.components[0].type='admits_spice';},
+      g=>{g.components[0].value='5 V\n.end';},
+      g=>{g.components[0].pins.EXTRA='0';},
+      g=>{g.components[0].value='31 V';},
+      g=>{g.components[0].pins.P='DANGLING';},
+      g=>{g.components.push(component('VNEW','vdc','6 V',{P:'VIN',N:'0'}));},
+      g=>{g.components.push(component('RA','resistor','200 Ω',{one:'ISO_A',two:'ISO_B'}),
+         component('RB','resistor','300 Ω',{one:'ISO_B',two:'ISO_A'}));},
+      g=>{for(let i=0;i<24;i++)g.components.push(component('RA'+i,'resistor','1 Ω',{one:'MID',two:'0'}));},
+      g=>{g.components[1].value='1 Henry';},
+      g=>{g.components[0].pins.P='MID\n.end';}
+    ];
+    const unexpected=[];
+    const validDeck=scope.resolveStudioSimulation(rc,reason=>unexpected.push(reason)).makeDeck();
+    assert.deepEqual(unexpected,[]);
+    for(const [edit,expected] of [
+      [invalid[0], 'no supported simulation model for '+rc.components[0].ref],
+      [invalid[3], rc.components[0].ref+' is outside the supported value range (0.001–30 V)'],
+      [invalid[4], 'the run needs one ground and no dangling nets'],
+      [invalid[5], 'ideal voltage sources form a conflicting loop'],
+      [invalid[7], 'the browser supports 3–24 components, including ground'],
+    ]){
+      const graph=structuredClone(rc);
+      edit(graph);
+      const reasons=[];
+      assert.equal(scope.resolveStudioSimulation(graph,reason=>reasons.push(reason)),null);
+      assert.deepEqual(reasons,[expected]);
+    }
+    for(const edit of invalid){
+      const g=structuredClone(rc);edit(g);
+      assert.equal(scope.resolveStudioSimulation(g),null);
+      await scope.onmessage({data:{graph:g,revision:'d'.repeat(64),runId:1,profileId:'checked-graph-transient-v1',
+        deckHash:createHash('sha256').update(validDeck).digest('hex')}});
+      const result=inbox.shift();
+      assert.equal(result.error,'No qualified analysis for this circuit graph');
+      assert.equal(result.points,undefined);
+    }
+    t.diagnostic('10 out-of-contract graphs rejected before the solver; no waveform returned.');
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
