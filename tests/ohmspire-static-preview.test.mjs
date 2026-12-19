@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 35);
+  assert.equal(expected.size, 36);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
