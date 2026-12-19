@@ -199,7 +199,8 @@ if(fdlg&&fopen){
    const r=await fetch(feedbackUrl,{method:'POST',referrerPolicy:'origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:text,email:reply||'not given',page:location.pathname,_subject:'Ohmspire feedback',_template:'box',_captcha:'false',_honey:''})});
    const d=await r.json().catch(()=>({}));
    if(r.ok&&String(d.success)==='true'){count++;done();}
-   else{st.dataset.state='err';st.textContent='The message couldn’t be sent just now. Please try again later.';}
+   else if(/activat/i.test(String(d.message||''))){st.dataset.state='err';st.textContent='Feedback is being switched on. Please try again a little later.';}
+   else{st.dataset.state='err';st.textContent='The message couldn’t be sent just now. Please try again later.'+(r.status?' (code '+r.status+')':'');}
   }catch{st.dataset.state='err';st.textContent='The message couldn’t be sent. Check your connection and try again.';}
   sending=false;fsync();
  });
