@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 37);
+  assert.equal(expected.size, 40);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -59,7 +59,7 @@ test('all four documents use only sibling Ohmspire routes and local assets', () 
 test('Ohmspire HTML and worker headers are scoped; only solver Worker can compile WASM', () => {
   const lines = readFileSync(join(root, 'public', '_headers'), 'utf8').trimEnd().split('\n').filter(line => !line.startsWith('#'));
   assert.deepEqual(lines, routes.flatMap(route => ['/ohmspire/' + route,
-    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self'; worker-src 'self'" : ''),
+    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self'; worker-src 'self'" : "; font-src 'self'"),
     '  Referrer-Policy: no-referrer']).concat([
     '/ohmspire/assets/engine/series-worker.js',
     "  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'",

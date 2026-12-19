@@ -1,5 +1,8 @@
+/* Figtree, SIL Open Font License 1.1 (fonts/Figtree-OFL.txt), self-hosted */
+@font-face{font-family:'Figtree';font-style:normal;font-weight:300 900;font-display:swap;src:url(fonts/figtree-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Figtree';font-style:normal;font-weight:300 900;font-display:swap;src:url(fonts/figtree-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 /* Ohmspire inner pages: the homepage's chrome and card style, layered over design.css. */
-:root{--glass:color-mix(in srgb,var(--surface) 62%,transparent);--gline:color-mix(in srgb,var(--border) 75%,#fff 25%);--blur:saturate(1.6) blur(18px);--glow:.22;--sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--shadow:0 30px 80px -20px #223d7533,0 2px 6px #223d750d}
+:root{--glass:color-mix(in srgb,var(--surface) 62%,transparent);--gline:color-mix(in srgb,var(--border) 75%,#fff 25%);--blur:saturate(1.6) blur(18px);--glow:.22;--sans:'Figtree',system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--shadow:0 30px 80px -20px #223d7533,0 2px 6px #223d750d}
 :root[data-theme=dark]{--gline:color-mix(in srgb,var(--border) 80%,#fff 20%);--glow:.16;--shadow:0 30px 80px -20px #000a,0 2px 6px #0004}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){--gline:color-mix(in srgb,var(--border) 80%,#fff 20%);--glow:.16;--shadow:0 30px 80px -20px #000a,0 2px 6px #0004}}
 *{min-width:0}
@@ -138,3 +141,5 @@ th{font-weight:600}
 .editor-soon{text-align:center;max-width:46ch;padding:28px;border-radius:24px;background:var(--surface);border:1px solid var(--gline);box-shadow:var(--shadow)}
 .editor-soon h2{font-size:clamp(24px,3vw,32px);font-weight:700;letter-spacing:-.03em;margin:14px 0 8px}
 .editor-soon p{color:var(--sub);margin:0 0 20px}
+
+textarea,input,button,select{font-family:inherit}

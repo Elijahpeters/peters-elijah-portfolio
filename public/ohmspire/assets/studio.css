@@ -10,19 +10,19 @@ body:before{content:"";position:absolute;inset:0 0 auto;height:760px;z-index:-1;
 
 /* page head */
 .studio-head{padding:clamp(36px,6vw,72px) 0 clamp(20px,3vw,32px)}
-.studio-head .eyebrow{display:inline-flex;gap:8px;padding:6px 12px 6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font:500 13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;color:var(--sub)}
+.studio-head .eyebrow{display:inline-flex;gap:8px;padding:6px 12px 6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font:500 13px/1.4 var(--sans);letter-spacing:0;color:var(--sub)}
 .studio-head .eyebrow .dot{width:7px;height:7px;box-shadow:0 0 0 4px color-mix(in srgb,var(--hot) 18%,transparent)}
 .studio-head-row{align-items:end}
 .studio-head-row h1{font-size:clamp(44px,6vw,80px);font-weight:700;letter-spacing:-.045em;line-height:1;margin:18px 0 12px}
 .studio-head-row p{font-size:clamp(16px,1.4vw,19px);max-width:52ch}
-.studio-head-row .tag{border-radius:999px;padding:7px 14px;font:600 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;background:var(--glass);border-color:var(--gline)}
+.studio-head-row .tag{border-radius:999px;padding:7px 14px;font:600 13px/1.3 var(--sans);letter-spacing:0;background:var(--glass);border-color:var(--gline)}
 
 /* workspace: one glass panel */
 .workspace{border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
 .workbar{background:none;padding:18px 22px;border-bottom:1px solid color-mix(in srgb,var(--border) 70%,transparent)}
 .workbar b{font-size:18px;letter-spacing:-.02em}
-.workbar>div span{font:500 13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;text-transform:none}
-.workspace .pill{border-radius:999px;padding:5px 11px;font:600 12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.02em}
+.workbar>div span{font:500 13px/1.4 var(--sans);letter-spacing:0;text-transform:none}
+.workspace .pill{border-radius:999px;padding:5px 11px;font:600 12px/1.4 var(--sans);letter-spacing:.02em}
 .schematic-select{border-top:0;padding:14px 22px}
 .schematic-select label{font-weight:500;color:var(--sub)}
 .schematic-select select{border-radius:999px;padding:0 40px 0 16px;min-height:44px;border-color:var(--gline);background:var(--surface);appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 15px) 50%;background-size:5px 5px;background-repeat:no-repeat}
@@ -34,7 +34,7 @@ body:before{content:"";position:absolute;inset:0 0 auto;height:760px;z-index:-1;
 .graph-generator{margin:10px 22px;border-radius:20px;border-color:var(--gline);background:color-mix(in srgb,var(--surface) 70%,transparent)}
 .graph-generator summary{padding:0 18px}
 .graph-generator textarea{border-radius:14px}
-.workspace .button,.workspace button.button,#graph-generate{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--gline);background:var(--surface);color:var(--ink);font:600 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:background .2s,box-shadow .2s,transform .2s}
+.workspace .button,.workspace button.button,#graph-generate{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--gline);background:var(--surface);color:var(--ink);font:600 14px/1 var(--sans);cursor:pointer;transition:background .2s,box-shadow .2s,transform .2s}
 .workspace .button:hover{background:var(--pitch)}
 .workspace .button.primary,#graph-generate{background:var(--hot);border-color:var(--hot);color:var(--on)}
 .workspace .button.primary:hover{box-shadow:0 10px 24px -12px var(--hot)}
@@ -43,8 +43,8 @@ section.graph-generator[aria-label] .caption{flex-basis:100%;margin:2px 8px}
 section.graph-generator[aria-label]>.button{margin:0}
 .schem-pane{padding:12px 22px 22px}
 .workspace .paper{border-radius:20px;border-color:var(--gline);overflow:hidden}
-.workspace .paperbar b{font:600 15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.01em}
-.workspace .paperbar span,.workspace .paperfoot{font:500 12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0}
+.workspace .paperbar b{font:600 15px/1.3 var(--sans);letter-spacing:-.01em}
+.workspace .paperbar span,.workspace .paperfoot{font:500 12px/1.4 var(--sans);letter-spacing:0}
 .schematic-toolbar{gap:6px;padding:8px 10px;background:color-mix(in srgb,var(--surface) 80%,transparent)}
 .schematic-toolbar button{border-radius:999px;border-color:var(--gline);transition:background .2s,color .2s,transform .15s}
 .schematic-toolbar button:active{transform:scale(.94)}
