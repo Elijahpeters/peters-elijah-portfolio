@@ -232,7 +232,7 @@ if(box&&go&&out&&app){
    const progress=progressLine('ask',()=>{if(asking===job)cancelAsk();});
    const job=asking={controller,progress};
    const entry=addTurn(user,progress.el);
-   assistant.ask(input,previous,controller.signal,{onProgress:stage=>{
+   assistant.ask(input,previous,controller.signal,{studioContext:generation?.chatContext?.(),onProgress:stage=>{
     if(asking!==job)return;
     if(stage==='waiting')progress.slow();else progress.stage(stage);
    }}).then(answer=>{
