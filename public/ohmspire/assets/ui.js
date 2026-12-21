@@ -519,7 +519,23 @@ if(box&&go&&out&&app){
  sync();
 
  // Handoff from the homepage/editor uses the same Chat path, never the engine.
- addEventListener('load',()=>{
+ addEventListener('load',async()=>{
+  const handoff=globalThis.ohmspireStudioHandoff?.consume();
+  if(handoff){
+   // Wait for the production readiness probe; never run the keyword matcher
+   // on a natural-language handoff while the probe is still in flight.
+   await globalThis.ohmspireAssistant?.whenReady();
+   if(box.value.trim())return;
+   box.value=handoff;chooseMode('description');
+   if(globalThis.ohmspireAssistant?.available())send({keepInput:true});
+   else{
+    const notice=document.createElement('p');
+    notice.className='studio-ask-out';notice.setAttribute('role','status');
+    notice.textContent='Your request is here, but Ohmspire isn’t connected right now. Try sending it again shortly.';
+    out.replaceChildren(notice);sync();
+   }
+   return;
+  }
   const p=new URLSearchParams(location.search),ask=(p.get('ask')||'').slice(0,300),example=p.get('example');
   if(!ask&&!example)return;
   p.delete('ask');p.delete('example');

@@ -1,6 +1,3 @@
-// The homepage and Circuit Studio prompt boxes share one keyword table. The AI
-// assistant is not live, so these checks make sure the boxes only point to
-// what exists and never claim to design or simulate anything themselves.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,13 +12,9 @@ const rulesIn = (file) => {
   return m[1];
 };
 
-test('homepage and Circuit Studio use the same keyword rules', () => {
-  assert.equal(rulesIn('landing.js'), rulesIn('ui.js'));
-});
-
 test('requests route only to existing examples, PCB is coming later, the rest is honest', () => {
   const ctx = {};
-  vm.runInNewContext(rulesIn('landing.js') + '\nthis.matchAsk=matchAsk;this.askNames=askNames;', ctx);
+  vm.runInNewContext(rulesIn('ui.js') + '\nthis.matchAsk=matchAsk;this.askNames=askNames;', ctx);
   const { matchAsk, askNames } = ctx;
   const cases = {
     'Simulate a series RL circuit': ['example', 'series-rl'],
@@ -47,11 +40,11 @@ test('requests route only to existing examples, PCB is coming later, the rest is
   for (const key of examples) assert.match(fixtures, new RegExp('"' + key + '": \\{"svg"'), key + ' exists in Circuit Studio');
 });
 
-test('the prompt boxes say plainly that the assistant is not live', () => {
+test('homepage offers conversation; Studio retains its offline fallback', () => {
   const home = readFileSync(join(process.cwd(), 'public/ohmspire/index.html'), 'utf8');
   const studio = readFileSync(join(process.cwd(), 'public/ohmspire/circuit-studio/index.html'), 'utf8');
-  assert.match(home, /The AI assistant isn’t live yet/);
+  assert.match(home, /Ask a question here/);
+  assert.doesNotMatch(home, /assistant isn’t live yet/);
   assert.match(studio, /The AI assistant isn’t live yet/);
   assert.match(studio, /this chat matches keywords to circuits Ohmspire already has/);
-  assert.match(readFileSync(join(assets, 'landing.js'), 'utf8'), /AI assistant isn’t live yet/);
 });

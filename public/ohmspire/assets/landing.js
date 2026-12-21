@@ -56,35 +56,12 @@ for(const b of [tw,tc])b.addEventListener('keydown',e=>{if(e.key==='ArrowRight'|
 }
 
 {
-/* ask-rules:start */
-// Keyword matching only. The AI assistant is not live, so nothing here designs,
-// simulates or invents a result; it only points to what Ohmspire already has.
-const askRules=[
- {to:'pcb',re:/\b(pcb|printed circuit|footprints?|gerbers?|copper|stack-?up|vias?|board layout|lay ?out|layouts?)\b/i},
- {to:'series-rl',re:/\b(rl|r-l|series rl|rl circuit|l\/r|inductor current|resistor and inductor|inductor and resistor)\b/i},
- {to:'buck',re:/\b(buck|step-?down|dc-?dc|dc to dc)\b/i},
- {to:'bridge',re:/\b(rectifiers?|bridge|ac to dc|ac-dc|full-?wave)\b/i},
- {to:'amplifier',re:/\b(amplifiers?|amp|common[- ]emitter|bjt)\b/i},
- {to:'oscillator',re:/\b(oscillators?|schmitt|astable|square wave|clock)\b/i},
- {to:'motor',re:/\b(motors?|low-?side|mosfet driver)\b/i},
- {to:'logic',re:/\b(and gate|logic gates?|logic|gates?)\b/i},
- {to:'studio',re:/\b(circuits?|schematics?|filters?|resistors?|capacitors?|inductors?|op-?amps?|dividers?|leds?|transistors?|diodes?|voltage|current|simulate|simulation|spice|ngspice|regulators?|converters?|sensors?)\b/i}
-];
-const askNames={'series-rl':'series RL simulation',buck:'P-channel asynchronous buck',bridge:'full-wave bridge rectifier',amplifier:'common-emitter amplifier',oscillator:'Schmitt-trigger RC oscillator',motor:'low-side DC motor driver',logic:'powered two-input AND gate'};
-function matchAsk(text){
- const t=String(text||'').slice(0,300);
- const hits=askRules.filter(r=>r.re.test(t)).map(r=>r.to);
- const example=hits.find(h=>h in askNames)||null;
- if(hits[0]==='pcb')return {kind:'pcb',example};
- if(example)return {kind:'example',example};
- if(hits.includes('studio'))return {kind:'studio',example:null};
- return {kind:'none',example:null};
-}
-/* ask-rules:end */
 const bot=document.getElementById('bot'),box=document.getElementById('ask'),go=document.getElementById('ask-go'),out=document.getElementById('ask-out');
 if(bot&&box&&go&&out){
  const still=matchMedia('(prefers-reduced-motion: reduce)');
- let held=0,idle=null,step=0;
+ const status=document.getElementById('ask-status'), assistant=globalThis.ohmspireAssistant;
+ let held=0,idle=null,step=0,busy=false;
+ const conversation=[];
  const mood=(m,ms)=>{bot.dataset.mood=m;clearTimeout(held);if(ms)held=setTimeout(()=>{bot.dataset.mood='smile';cycle()},ms)};
  function cycle(){clearTimeout(idle);if(still.matches)return;idle=setTimeout(()=>{if(document.activeElement===box||bot.dataset.mood==='think'){cycle();return}const seq=['happy','smile','curious','smile'];mood(seq[step++%seq.length]);cycle()},3800)}
  cycle();
@@ -93,36 +70,51 @@ if(bot&&box&&go&&out){
  if(matchMedia('(pointer:fine)').matches)addEventListener('pointermove',look,{passive:true});
  bot.addEventListener('click',()=>mood('happy',1400));
  const fit=()=>{box.style.height='auto';box.style.height=Math.min(box.scrollHeight,160)+'px'};
- const sync=()=>{go.disabled=!box.value.trim()};
+ const sync=()=>{go.disabled=busy||!box.value.trim()};
  box.addEventListener('focus',()=>{mood('curious');bot.style.setProperty('--ly','5px')});
  box.addEventListener('blur',()=>{if(bot.dataset.mood==='curious')mood('smile');bot.style.setProperty('--ly','0px')});
  box.addEventListener('input',()=>{fit();sync()});
- function say(parts){out.replaceChildren(...parts.map(p=>{if(typeof p==='string')return p;const a=document.createElement('a');a.href=p.href;a.textContent=p.text;return a}))}
- function send(){
-  const text=box.value.trim();if(!text)return;
-  const m=matchAsk(text),q='circuit-studio/?ask='+encodeURIComponent(text);
-  mood('think');go.disabled=true;
-  setTimeout(()=>{
-   if(m.kind==='example'){
-    mood('happy');say(['Opening the '+askNames[m.example]+' in Circuit Studio…']);
-    setTimeout(()=>{location.href=q+'&example='+m.example},700);
-   }else if(m.kind==='studio'){
-    mood('happy');say(['Circuit Studio doesn’t have a ready-made example for that yet. Opening it so you can pick a reference circuit…']);
-    setTimeout(()=>{location.href=q},1100);
-   }else if(m.kind==='pcb'){
-    mood('sorry',2600);
-    say(m.example?['PCB Studio is coming later, so Ohmspire can’t lay out a board yet. The schematic side is ready: ',{href:q+'&example='+m.example,text:'open the '+askNames[m.example]},'.']:['PCB Studio is coming later, so Ohmspire can’t lay out a board yet. You can ',{href:'circuit-studio/',text:'work on the schematic in Circuit Studio'},' today.']);
-    sync();
-   }else{
-    mood('sorry',2600);
-    say(['The Ohmspire AI assistant isn’t live yet, so it can’t build from a description. Today you can ',{href:'circuit-studio/?example=series-rl',text:'run the series RL simulation'},' or ',{href:'circuit-studio/',text:'open a reference circuit'},'.']);
-    sync();
-   }
-  },420);
+ function addTurn(role,text){
+  const p=document.createElement('p');
+  const label=document.createElement('strong');
+  label.textContent=role==='user'?'You: ':'Ohmspire: ';
+  p.append(label,text);out.append(p);
+  while(out.childElementCount>12)out.firstElementChild.remove();
  }
+ async function send(){
+  const text=box.value.trim();if(!text||busy)return;
+  busy=true;sync();mood('think');
+  status.textContent='Reading your message…';
+  const request=[...conversation.slice(-8),{role:'user',text}];
+  let leaving=false;
+  try{
+   if(!await assistant?.whenReady())throw Error('Ohmspire chat isn’t available here right now. You can still open Circuit Studio directly.');
+   const answer=await assistant.ask(request,null,null,{home:true,onProgress:stage=>{
+    if(stage==='waiting')status.textContent='Still working on it…';
+    else if(stage==='designing')status.textContent='Thinking…';
+   }});
+   addTurn('user',text);box.value='';fit();
+   const message=answer.kind==='circuit'?'Taking you to Circuit Studio…':answer.message;
+   addTurn('assistant',message);
+   conversation.splice(0,conversation.length,...request,{role:'assistant',text:message});
+   status.textContent='';
+   mood('happy',1400);
+   if(answer.kind==='circuit'){
+    if(!globalThis.ohmspireStudioHandoff?.save(answer.brief)){
+     status.textContent='This browser blocked the handoff. Copy your request and open Circuit Studio directly.';
+     box.value=text;fit();return;
+    }
+    leaving=true;
+    // Let the handoff message paint before navigating.
+    setTimeout(()=>location.assign('/ohmspire/circuit-studio/'),650);
+   }
+  }catch(err){mood('sorry',1500);status.textContent=/^Ohmspire/.test(err?.message)?err.message:'Ohmspire couldn’t answer right now. Your message is still here. Try again.';}
+  finally{if(!leaving){busy=false;sync();}}
+ }
+ addEventListener('pageshow',e=>{if(e.persisted){busy=false;sync();}});
  go.addEventListener('click',send);
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
- for(const c of document.querySelectorAll('[data-ask]'))c.addEventListener('click',()=>{box.value=c.dataset.ask;fit();sync();send()});
+ for(const c of document.querySelectorAll('[data-ask]'))c.addEventListener('click',()=>{if(busy)return;box.value=c.dataset.ask;fit();sync();send()});
  sync();
 }
 }

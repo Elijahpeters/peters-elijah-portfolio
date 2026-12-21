@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><script src="./assets/landing.js" defer></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><script src="./assets/engine/assistant-client.js" defer></script><script src="./assets/engine/studio-handoff.js" defer></script><script src="./assets/landing.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
  <div class="wrap bar">
@@ -159,8 +159,8 @@
    </svg>
   </div>
   <div class="askbox">
-   <label class="sr" for="ask">What do you want to build?</label>
-   <textarea id="ask" rows="1" maxlength="300" placeholder="What do you want to build?" autocomplete="off" spellcheck="true"></textarea>
+   <label class="sr" for="ask">Ask Ohmspire</label>
+   <textarea id="ask" rows="1" maxlength="2000" placeholder="Ask Ohmspire about electronics…" autocomplete="off" spellcheck="true"></textarea>
    <button type="button" id="ask-go" class="ask-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
   </div>
   <div class="askchips" aria-label="Examples">
@@ -169,8 +169,9 @@
    <button type="button" data-ask="Full-wave bridge rectifier">Full-wave bridge rectifier</button>
    <button type="button" data-ask="Lay out a PCB for my board">Lay out a PCB</button>
   </div>
-  <p class="ask-out" id="ask-out" role="status" aria-live="polite"></p>
-  <p class="ask-note">The AI assistant isn’t live yet. For now, Ohmspire matches your words to what already works.</p>
+  <div class="ask-out" id="ask-out" role="log" aria-live="polite" aria-label="Conversation"></div>
+  <p class="ask-note" id="ask-status" role="status"></p>
+  <p class="ask-note">Ask a question here, or tell Ohmspire what you’d like to build.</p>
  </div>
 </section>
 
