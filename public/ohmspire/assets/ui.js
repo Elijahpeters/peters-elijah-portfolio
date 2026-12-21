@@ -110,7 +110,10 @@ if(box&&go&&out&&app){
    return new RegExp(String.raw`^-?\d+(?:\.\d+)? [kmµn]?`+units[part.type]+'$').test(value)?value:null;
   }
   if(part.type==='vac')return /^-?\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
-  if(part.type==='pulse')return /^-?\d{1,9}(?:\.\d{1,8})? to -?\d{1,9}(?:\.\d{1,8})? V$/.test(value)?value:null;
+  if(part.type==='pulse'){
+   const m=/^(\d{1,2}(?:\.\d{1,3})?) to (\d{1,2}(?:\.\d{1,3})?) V$/.exec(value);
+   return m&&+m[1]<+m[2]&&+m[2]>=1&&+m[2]<=15?value:null;
+  }
   return null;
  }
  function makeMatch(text,mode){
@@ -438,6 +441,7 @@ if(box&&go&&out&&app){
     }
     for(const p of components??[]){
      if(p.type!=='pulse')continue;
+     if(p.heldStep&&Number(p.value.split(' ')[0])!==0)problem??=p.ref+': a held step must start at 0 V.';
      if(p.pulseHighUs!==undefined&&p.pulsePeriodUs!==undefined&&p.pulseHighUs>=p.pulsePeriodUs)problem??=p.ref+': the period must be longer than the high time.';
      if(p.pulsePeriodUs!==undefined&&(p.pulseHighUs??Math.floor(p.pulsePeriodUs/2))+(p.pulseRiseUs??.1)+(p.pulseFallUs??.1)>=p.pulsePeriodUs)problem??=p.ref+': the high time plus both edges must fit within the period.';
      const timed=p.heldStep||p.pulseHighUs!==undefined||p.pulsePeriodUs!==undefined;
@@ -516,6 +520,7 @@ if(box&&go&&out&&app){
         const value=part.type==='pulse'?parseFloat(part.value.match(/to\s+([\d.]+)/)?.[1]):number*factor;
         if(['resistor','capacitor','inductor','vdc','vac','pulse'].includes(part.type)&&Number.isFinite(value))copy.value=value;
        }
+       if(part.type==='pulse'){delete copy.pulseLowV;if(number!==0)copy.pulseLowV=number;}
        for(const key of ['pulseHighUs','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','sineHz']){delete copy[key];if(Object.hasOwn(part,key))copy[key]=part[key];}
        return copy;
       })};

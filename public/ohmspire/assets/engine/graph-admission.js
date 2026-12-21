@@ -116,17 +116,17 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     insist(typeof circuit?.name==='string'&&circuit.name===graph.title&&circuit.ground_net===reference&&
       stable(normal(circuit))===stable(normal(expectedCircuit)),'Graph differs from the canonical structural mapping');
 
-    insist(keys(layout,['sheet','placements','label_at'],['net_labels'])&&point(layout.sheet,600,3200,50)&&
+    insist(keys(layout,['sheet','placements','label_at'],['net_labels'])&&point(layout.sheet,600,4800,50)&&
       keys(layout.placements,[...refs])&&keys(layout.label_at,graph.components.filter(p=>p.type!=='ground').map(p=>p.ref)),
       'Invalid layout or sheet budget');
-    for(const a of Object.values(layout.placements))insist(Array.isArray(a)&&(a.length===3||a.length===4)&&point(a.slice(0,2),0,3200,50)&&
+    for(const a of Object.values(layout.placements))insist(Array.isArray(a)&&(a.length===3||a.length===4)&&point(a.slice(0,2),0,4800,50)&&
       [0,90,180,270].includes(a[2])&&(a.length===3||typeof a[3]==='boolean'),'Invalid placement or orientation');
-    for(const a of Object.values(layout.label_at))insist(point(a,0,3200),'Invalid label placement');
+    for(const a of Object.values(layout.label_at))insist(point(a,0,4800),'Invalid label placement');
     const labels=layout.net_labels??{};
     insist(labels&&typeof labels==='object'&&!Array.isArray(labels)&&Object.keys(labels).length<=24&&
       (!Object.hasOwn(layout,'net_labels')||layout.net_labels!==null),'Invalid port label map');
     for(const [n,l] of Object.entries(labels)){
-      insist(n!==reference&&netMap.has(n)&&keys(l,['at','offset'],['display'])&&point(l.at,0,3200,50)&&
+      insist(n!==reference&&netMap.has(n)&&keys(l,['at','offset'],['display'])&&point(l.at,0,4800,50)&&
         point(l.offset,-12,52)&&l.offset[0]===12&&[-12,52].includes(l.offset[1])&&
         (!Object.hasOwn(l,'display')||[n,n==='IN'?'VIN':n==='OUT'?'VOUT':n].includes(l.display)),'Invalid port label');
     }

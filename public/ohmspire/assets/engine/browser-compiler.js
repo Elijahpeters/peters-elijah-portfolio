@@ -191,20 +191,20 @@ function validateElectricalGraph(graph,bank){
 }
 function validateLayout(layout,{parts,refs,counts}){
   fields(layout,['sheet','placements','label_at'],['net_labels']);
-  pair(layout.sheet,600,3200,50);
+  pair(layout.sheet,600,4800,50);
   fields(layout.placements,refs);
   fields(layout.label_at,parts.filter(p=>p.type!=='ground').map(p=>p.ref));
   for(const a of Object.values(layout.placements)){
     require(Array.isArray(a)&&(a.length===3||a.length===4),'Invalid placement');
-    pair(a.slice(0,2),0,3200,50);
+    pair(a.slice(0,2),0,4800,50);
     require([0,90,180,270].includes(a[2])&&(a.length===3||typeof a[3]==='boolean'),'Invalid symbol orientation');
   }
-  for(const a of Object.values(layout.label_at))pair(a,0,3200);
+  for(const a of Object.values(layout.label_at))pair(a,0,4800);
   if(hasOwn(layout,'net_labels')){
     require(object(layout.net_labels)&&Object.keys(layout.net_labels).length<=Math.min(24,counts.size)&&
       Object.keys(layout.net_labels).every(k=>k!=='0'&&counts.has(k)),'Invalid or excessive port labels');
     for(const [n,l] of Object.entries(layout.net_labels)){
-      fields(l,['at','offset'],['display']);pair(l.at,0,3200,50);
+      fields(l,['at','offset'],['display']);pair(l.at,0,4800,50);
       if(Array.isArray(l.offset))l.offset=l.offset.map(x=>x instanceof FloatToken?x.value:x);
       require((identical(l.offset,[12,-12])||identical(l.offset,[12,52]))&&
         (!hasOwn(l,'display')||l.display===n||(hasOwn(aliases,n)&&l.display===aliases[n])),'Invalid port label placement or alias');

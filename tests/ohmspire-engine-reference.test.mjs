@@ -518,6 +518,32 @@ LFB A F 2.2m
 RLOAD OUT 0 1.5k
 .tran 10u 9m
 .end`],
+    [23, 'FENNEC', 20, `* Cross-wired RC mesh on independent rails
+VSaffron SUNRAIL 0 DC 9
+VMonsoon TIDERAIL 0 PULSE(1 5 2m 15u 25u 30m 60m)
+REmber SUNRAIL IBIS 470
+RThicket IBIS KESTREL 820
+RJuniper KESTREL ORYX 1.2k
+RSlate ORYX FENNEC 560
+RCairn FENNEC 0 3.3k
+RHarbor TIDERAIL MARLIN 680
+RDrift MARLIN PUFFIN 750
+RReef PUFFIN MANTA 1.5k
+RShale MANTA GECKO 910
+RShoal GECKO 0 4.7k
+RVine IBIS PUFFIN 2.2k
+RCanopy KESTREL MANTA 1.8k
+RRavine ORYX GECKO 2.7k
+CMist IBIS 0 47n
+CDew KESTREL 0 68n
+CBrine MARLIN 0 82n
+CFoam PUFFIN 0 120n
+CPebble GECKO 0 180n
+CGust ORYX PUFFIN 33n
+CTwilight KESTREL FENNEC 56n
+CSpindrift IBIS MANTA 100n
+.tran 10u 20m
+.end`],
   ];
   const origin='https://site.test';
   let model;
@@ -533,11 +559,15 @@ RLOAD OUT 0 1.5k
     return (await response.text()).trim().split('\n').map(JSON.parse).at(-1);
   };
   const scale={V:1,mV:1e-3,'Ω':1,'kΩ':1e3,'MΩ':1e6,H:1,mH:1e-3,'µH':1e-6,mF:1e-3,'µF':1e-6,nF:1e-9,pF:1e-12};
+  const densePrompt='I want to see how a voltage step spreads through a cross-wired RC network. '+
+    'VMonsoon pulses from 1 V to 5 V; it starts at 2 ms, stays high for 30 ms and repeats every 60 ms, '+
+    'with a 15 microsecond rise and a 25 microsecond fall. Run the simulation for 20 ms.';
   for(const [index,[count,node,stopMs,netlist]] of cases.entries()){
     const expected=structuredClone(layoutScope.ohmspireCircuitInput.parseNetlist(netlist).graph);
     let graph=expected;
-    if(index<3){
-      const parts=expected.components.filter(p=>p.type!=='ground').map(({ref,type,value,pins,sineHz})=>{
+    if(index<3||count===23){
+      const parts=expected.components.filter(p=>p.type!=='ground').map(({ref,type,value,pins,sineHz,...timing})=>{
+        if(type==='pulse')return {ref,type,value:5,terminals:Object.values(pins),...timing}; // exercise recovery when the model omits the low level
         const [n,u]=value.split(' ');
         return {ref,type,value:scale[u]===undefined?0:Number(n)*scale[u],terminals:Object.values(pins),
           ...(sineHz===undefined?{}:{sineHz})};
@@ -549,7 +579,7 @@ RLOAD OUT 0 1.5k
         'Build a bridge with two independent sine inputs and two output filter sections.',
         'Build two diode limiter branches with the same AC input, not a rectifier.',
         'Draw an AC-coupled diode steering network with a separate DC bias.',
-      ][index]);
+      ][index]??densePrompt);
       assert.equal(error,undefined);
       assert.equal(answer?.kind,'proposal');
       assert.equal(modelFetch.mock.callCount()-previousCalls,1);
@@ -558,6 +588,7 @@ RLOAD OUT 0 1.5k
         const original=expected.components.find(x=>x.ref===p.ref);
         assert.deepEqual(p.pins,original.pins,p.ref+' preserves its terminals');
         assert.equal(p.sineHz,original.sineHz);
+        assert.equal(p.value,original.value);
       }
     }
     assert.equal(graph.components.length,count+1); // includes the ground symbol
@@ -590,10 +621,24 @@ RLOAD OUT 0 1.5k
       assert.match(profile.makeDeck(),/SIN\(0 6e\+0 1000\)/);
       assert.match(profile.makeDeck(),/SIN\(0 4e\+0 1700\)/);
       t.diagnostic('Differential ripple: '+ripple(rect).toFixed(3)+' V at bridge, '+ripple(filtered).toFixed(3)+' V at output.');
+    }else if(count===23){
+      const tide=output.probe.columns['s'+profile.probes.nets.TIDERAIL];
+      const gecko=output.probe.columns['s'+profile.probes.nets.GECKO];
+      assert.ok(Math.abs(tide[0]-1)<1e-9);
+      assert.ok(Math.abs(tide.at(-1)-5)<1e-9);
+      // Independently obtained with the resistive nodal equations (capacitors open in steady state).
+      assert.ok(Math.abs(samples.at(-1)-4.0027734)<.001);
+      assert.ok(Math.abs(gecko.at(-1)-4.4731897)<.001);
+      assert.match(profile.makeDeck(),/PULSE\(1e\+0 5e\+0 /);
     }else assert.ok(peak>.1&&peak<3.2,node+' peak='+peak);
     assert.ok(Math.abs(output.probe.time.at(-1)-stopMs/1000)<1e-9);
     t.diagnostic(count+' components, '+node+' peak '+peak.toFixed(4)+' V, '+stopMs+' ms');
   }
+  const alternate=await ask(densePrompt.replace('pulses from 1 V to 5 V','pulses with a low level of 1 V and a high level of 5 V'));
+  assert.equal(alternate.answer?.graph?.components.find(p=>p.ref==='VMonsoon')?.value,'1 to 5 V');
+  const negative=await ask(densePrompt.replace('pulses from 1 V to 5 V','pulses with -1 V low and 5 V high'));
+  assert.notEqual(negative.answer?.kind,'proposal','a negative low level must never be reinterpreted as a positive one');
+
 });
 
 test('new divider and filter pass real ngspice measurements to calculation chat', async t=>{
