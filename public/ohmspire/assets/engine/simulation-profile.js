@@ -341,6 +341,13 @@ function compileGeneric(graph,reject){
     }
   }
   if(end/maxstep>20000||end/tstep>4800||pulses.length>4)return reject('the requested analysis exceeds the browser run limits');
+  // ngspice linearizes on the output grid and omits an off-grid stop point,
+  // even when its adaptive solver reached that stop. Fit whole intervals to
+  // the requested duration without loosening the worker's endpoint check.
+  // Round slightly inward (at most 0.4 ps) so floating point accumulation at
+  // the last grid point cannot put it beyond tstop and drop a whole sample.
+  const outputIntervals=Math.ceil(end/tstep-1e-9);
+  const outputStep=(end/outputIntervals*(1-4e-13)).toExponential(16);
   const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('npn')[0]??half[0];
   if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
   else if(chosen?.t==='and'||chosen?.t==='schmitt'){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
@@ -432,7 +439,7 @@ function compileGeneric(graph,reject){
     deck:lines.concat([...models.values()].flat(),[
       (half.length?'.options method=trap':'.options method=gear'),'.control','set wr_singlescale','set wr_vecnames','option numdgt=16',
       ...control.before,
-      'tran '+sf(tstep)+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length?'':' uic'),
+      'tran '+outputStep+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length?'':' uic'),
       ...control.after,'.endc','.end',''
     ]).join('\n')};
 }

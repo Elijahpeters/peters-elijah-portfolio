@@ -641,6 +641,64 @@ CSpindrift IBIS MANTA 100n
 
 });
 
+test('a transient whose natural sample spacing misses the stop still returns a complete waveform', {timeout:15000}, async t=>{
+  const {scope,inbox}=await bootWorker();
+  const inputScope=vm.createContext({});
+  vm.runInContext(file('netlist-input.js').toString(),inputScope);
+  const deck=`* RLC user case
+VQuasar QUASAR 0 DC 8
+VSleet SLEET 0 PULSE(0.7 4.6 0.8m 18u 31u 0.92m 3.17m)
+VChime CHIME 0 SIN(0 1.8 1370)
+RFlare QUASAR TOPAZ 390
+RFlint TOPAZ RAVEN 620
+RDrizzle SLEET LAGOON 510
+RClove CHIME NIMBUS 750
+RForge TOPAZ LAGOON 2.2k
+RThorn NIMBUS RAVEN 1.3k
+RWeft LAGOON SABLE 1.8k
+RSpoke NIMBUS 0 3.3k
+RPerch RAVEN 0 2.7k
+RAnchor SABLE 0 4.7k
+RSeam RAVEN SABLE 910
+LBramble LAGOON RAVEN 3.9m
+LGlint NIMBUS SABLE 6.8m
+CQuill TOPAZ 0 68n
+CDroplet LAGOON 0 120n
+CFeather RAVEN 0 150n
+CGravel SABLE 0 220n
+CThread TOPAZ SABLE 39n
+CMirror LAGOON NIMBUS 56n
+CFringe RAVEN CHIME 82n
+.tran 10u 13.6m
+.end`;
+  const {graph}=inputScope.ohmspireCircuitInput.parseNetlist(deck);
+  const cases=[
+    [13600,1370],[13817,997],[15379,1699],[7091,2501],[9637,1999],[24563,733],
+  ];
+  for(const [i,[us,hz]] of cases.entries()){
+    const changed=structuredClone(graph);
+    changed.transientStopUs=us;
+    changed.components.find(p=>p.ref==='VChime').sineHz=hz;
+    const profile=scope.resolveStudioSimulation(changed);
+    assert.ok(profile);
+    const deckHash=createHash('sha256').update(profile.makeDeck()).digest('hex');
+    await scope.onmessage({data:{graph:changed,revision:'e'.repeat(64),runId:i+1,profileId:profile.id,deckHash}});
+    const result=inbox.shift();
+    assert.equal(result.error,undefined,'stop '+us+' µs, '+hz+' Hz');
+    assert.equal(result.version,'ngspice-47');
+    assert.ok(result.probe.time.length>1000&&result.probe.time.length<=2001);
+    assert.ok(Math.abs(result.probe.time.at(-1)-us/1e6)<1e-12);
+    const samples=n=>result.probe.columns['s'+profile.probes.nets[n]];
+    assert.ok(Math.abs(Math.min(...samples('SLEET'))-.7)<1e-6);
+    assert.ok(Math.abs(Math.max(...samples('SLEET'))-4.6)<1e-6);
+    if(i===0){
+      assert.ok(Math.abs(Math.max(...samples('RAVEN'))-4.245674)<.002);
+      assert.ok(Math.abs(Math.max(...samples('SABLE'))-2.883666)<.002);
+    }
+    t.diagnostic(hz+' Hz: stop '+us+' µs, '+result.probe.time.length+' samples');
+  }
+});
+
 test('new divider and filter pass real ngspice measurements to calculation chat', async t=>{
   const {scope,inbox}=await bootWorker();
   const summary=vm.runInNewContext(file('studio-generation.js').toString()+'\n;studioChatRunSummary');
