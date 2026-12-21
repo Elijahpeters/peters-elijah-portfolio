@@ -86,7 +86,8 @@ const supported={
   ...pins,pulse:['P','N'],npn:['B','C','E'],pmos:['G','D','S'],nmos:['G','D','S'],
   schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N'],
   led:['A','K'],zener:['A','K'],pnp:['B','C','E'],
-  switch:['one','two'],pot:['one','W','two'],isrc:['P','N']
+  switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
+  njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2']
 };
 const numberUnits=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ|pF|nF|µF|mF|H|mH|µH|V|mV)(?![\s\S])/;
 const unitScale={'Ω':1,'kΩ':1e3,'MΩ':1e6,pF:1e-12,nF:1e-9,'µF':1e-6,mF:1e-3,H:1,mH:1e-3,'µH':1e-6,V:1,mV:1e-3};
@@ -103,7 +104,10 @@ const settings={
   nmos:['N-channel MOSFET','MNGEN','.model MNGEN NMOS(LEVEL=1 VTO=2.5 KP=0.05 LAMBDA=0.02 RD=0.06 RS=0.06 IS=1e-10)'],
   // Generic red LED: about 1.9 V at 10 mA. Generic small-signal PNP, the NPN's mirror.
   led:['LED','DLED','.model DLED D(IS=1e-22 N=1.6 RS=2 BV=5 IBV=10u CJO=30p)'],
-  pnp:['PNP BJT','QPNP','.model QPNP PNP(IS=1e-14 BF=150 VAF=75 CJE=10p CJC=4p TF=0.4n)']
+  pnp:['PNP BJT','QPNP','.model QPNP PNP(IS=1e-14 BF=150 VAF=75 CJE=10p CJC=4p TF=0.4n)'],
+  // Generic small-signal JFETs: pinch-off at 2 V, about 5 mA with the gate tied to the source.
+  njfet:['N-channel JFET','JNGEN','.model JNGEN NJF(VTO=-2 BETA=1.25m LAMBDA=0.01 RD=10 RS=10 CGS=3p CGD=3p IS=1e-14)'],
+  pjfet:['P-channel JFET','JPGEN','.model JPGEN PJF(VTO=-2 BETA=1.25m LAMBDA=0.01 RD=10 RS=10 CGS=3p CGD=3p IS=1e-14)']
 };
 // A generic Zener breaks down at its labelled voltage at 5 mA; 1.8 to 30 V.
 const zenerValue=/^(\d{1,2}(?:\.\d{1,2})?) V Zener$/;
@@ -156,6 +160,14 @@ const blocks={
     '.model HYS SW(RON=1 ROFF=1e12 VT=0.5 VH=0.15)',
     'Bdrive SRC VN V={v(ST,VN)}','Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCSCH'
   ]],
+  // Idealised op-amp: open-loop gain 100,000 with one pole at 100 Hz (10 MHz
+  // gain-bandwidth), no supply pins, output limited smoothly to ±14 V.
+  opamp:['Ideal op-amp','OPIDEAL',[
+    '.subckt OPIDEAL INP INN OUT',
+    'Bgain A 0 V={1e5*(v(INP)-v(INN))}','Rpole A P 1k','Cpole P 0 1.5915u',
+    'Bout O 0 V={14*tanh(v(P)/14)}','Vsense O OUT 0',
+    '.ends OPIDEAL'
+  ]],
   motor:['12 V motor','GENMOTOR',[
     '.subckt GENMOTOR P N',
     'Vsense P RP 0','Ra RP LP 4','La LP EMF 1m',
@@ -183,6 +195,9 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='switch'){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
     else if(p.type==='pot'){row.across=[pins.one,pins.two];current('@r'+p.ref.toLowerCase()+'a[i]','Current, pin 1 to wiper');current('@r'+p.ref.toLowerCase()+'b[i]','Current, wiper to pin 3');}
     else if(p.type==='isrc'){row.across=[pins.P,pins.N];current('i(VI'+p.ref+')','Current out of +');}
+    else if(p.type==='njfet'||p.type==='pjfet'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
+    else if(p.type==='opamp'){row.across=[pins.OUT,'0'];current('i(v.'+e.toLowerCase()+'.vsense)','Output current');}
+    else if(p.type==='xfmr'){row.across=[pins.P1,pins.P2];current('i(L'+p.ref+'P)','Primary current');current('i(L'+p.ref+'S)','Secondary current');}
     else if(p.type==='pnp'){row.across=[pins.E,pins.C];current('@'+e.toLowerCase()+'[ic]','Current out of collector',-1);current('@'+e.toLowerCase()+'[ib]','Current out of base',-1);}
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
@@ -226,7 +241,9 @@ function compileGeneric(graph,reject){
     if(used.has(r.ref.toUpperCase())||typeof r.value!=='string'||r.value.length>64||!r.pins||
        Object.keys(r.pins).length!==supported[r.type].length)return reject('unsupported value or pin definition for '+r.ref);
     const ports=supported[r.type].map(k=>Object.hasOwn(r.pins,k)?r.pins[k]:null);
-    const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B;
+    const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B||
+      r.type==='opamp'&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)||
+      r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2;
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     const t=r.type;
@@ -267,6 +284,11 @@ function compileGeneric(graph,reject){
       const total=m?+m[1]*unitScale[m[2]]:null;
       if(!m||total<100||total>1e6||+m[3]>100)return reject(r.ref+' needs 100 Ω to 1 MΩ and a wiper setting from 0% to 100%');
       amount={total,top:Math.max(total*+m[3]/100,1e-3),bottom:Math.max(total*(100-+m[3])/100,1e-3)};
+    }else if(t==='xfmr'){
+      const m=/^([0-9]{1,4}(?:\.[0-9]{1,6})?):([0-9]{1,4}(?:\.[0-9]{1,6})?)$/.exec(r.value);
+      const ratio=m&&+m[2]>0?+m[1]/+m[2]:null;
+      if(!ratio||ratio<0.01||ratio>100)return reject(r.ref+' needs a turns ratio from 1:100 to 100:1');
+      amount=ratio;
     }else if(t==='isrc'){
       const m=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (µA|mA|A)$/.exec(r.value);
       amount=m?+m[1]*{'µA':1e-6,mA:1e-3,A:1}[m[2]]:null;
@@ -383,8 +405,9 @@ function compileGeneric(graph,reject){
   // the last grid point cannot put it beyond tstop and drop a whole sample.
   const outputIntervals=Math.ceil(end/tstep-1e-9);
   const outputStep=(end/outputIntervals*(1-4e-13)).toExponential(16);
-  const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('npn')[0]??half[0];
-  if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
+  const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('opamp')[0]??byType('npn')[0]??half[0];
+  if(chosen?.t==='opamp'){observation='v('+node(chosen.r.pins.OUT)+')';quantity='Op-amp output';}
+  else if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
   else if(chosen?.t==='and'||chosen?.t==='schmitt'){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
   else if(chosen?.t==='npn'){
     const q=chosen.r.pins.C;
@@ -402,7 +425,7 @@ function compileGeneric(graph,reject){
     observation='v('+node(candidates[0])+')';quantity='Voltage at '+candidates[0];
   }
   const lines=['Checked graph: bounded transient (illustrative models, not hardware validation)'];
-  const probes=probeSet(graph,node,r=>(Object.hasOwn(settings,r.type)||r.type==='zener'?{npn:'Q',pnp:'Q',pmos:'M',nmos:'M'}[r.type]??'D':r.type==='pulse'?'V':prefix[r.type]??'X')+r.ref);
+  const probes=probeSet(graph,node,r=>(Object.hasOwn(settings,r.type)||r.type==='zener'?{npn:'Q',pnp:'Q',pmos:'M',nmos:'M',njfet:'J',pjfet:'J'}[r.type]??'D':r.type==='pulse'?'V':prefix[r.type]??'X')+r.ref);
   if(!probes)return reject('the circuit has too many parts to probe in the browser');
   for(const {r,t,ports,amount} of parts){
     const p=r.pins;
@@ -413,9 +436,10 @@ function compileGeneric(graph,reject){
       const model=fitted?.[1]??genericName;
       models.set(model,fitted?.[2]??[genericDefinition]);
       if(t==='npn'||t==='pnp')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
+      else if(t==='njfet'||t==='pjfet')lines.push('J'+name+' '+[p.D,p.G,p.S].map(node).concat(model).join(' '));
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
-      notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
+      notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t.endsWith('jfet')?'generic JFET, 2 V pinch-off, about 5 mA at zero gate voltage':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
     }else if(t==='switch'){
       // A sense source gives the switch current; a hidden control source sets its state.
       const {closed,at}=amount,on=closed?1:0;
@@ -427,6 +451,12 @@ function compileGeneric(graph,reject){
     }else if(t==='pot'){
       lines.push('R'+name+'A '+node(p.one)+' '+node(p.W)+' '+sf(amount.top),'R'+name+'B '+node(p.W)+' '+node(p.two)+' '+sf(amount.bottom));
       notes.add(name+': potentiometer as two resistors split at the wiper');
+    }else if(t==='xfmr'){
+      // Coupled windings: 1 H primary, secondary scaled by the turns ratio, k = 0.999.
+      // A 1 GΩ leak to ground keeps an isolated winding's voltage defined.
+      lines.push('L'+name+'P '+node(p.P1)+' '+node(p.P2)+' 1','L'+name+'S '+node(p.S1)+' '+node(p.S2)+' '+sf(1/(amount*amount)),'K'+name+' L'+name+'P L'+name+'S 0.999');
+      for(const [k,net] of [['P',p.P2],['S',p.S2]])if(net!=='0')lines.push('R'+name+'G'+k+' '+node(net)+' 0 1e9');
+      notes.add(name+': transformer '+r.value+' (1 H primary, coupling 0.999)');
     }else if(t==='isrc'){
       // Current leaves P into the circuit; the 0 V source reads it back.
       lines.push('I'+name+' '+node(p.N)+' XI'+name+' DC '+sf(amount),'VI'+name+' XI'+name+' '+node(p.P)+' 0');
@@ -438,9 +468,9 @@ function compileGeneric(graph,reject){
       notes.add('generic Zener, breakdown at its labelled voltage at 5 mA');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
-      const ordered=t==='motor'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
+      const ordered=t==='motor'||t==='opamp'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
       lines.push('X'+name+' '+ordered.map(node).join(' ')+' '+model);
-      notes.add(t==='motor'?'generic 12 V motor, no external load':'functional logic, not manufacturer timing or power');
+      notes.add(t==='motor'?'generic 12 V motor, no external load':t==='opamp'?'idealised op-amp: gain 100,000, 10 MHz gain-bandwidth, output limited to ±14 V, no supply pins':'functional logic, not manufacturer timing or power');
     }else if(t==='pulse'){
       const low=Number(r.value.split(' ')[0]);
       const index=pulses.findIndex(x=>x.r===r);

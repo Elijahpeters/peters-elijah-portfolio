@@ -149,3 +149,64 @@ test('batch 2: netlist import reads a DC current source with SPICE polarity', ()
   assert.equal(i1.type, 'isrc'); assert.equal(i1.value, '2 mA'); assert.equal(i1.pins.P, 'OUT'); assert.equal(i1.pins.N, '0');
   assert.throws(() => scope.ohmspireCircuitInput.parseNetlist('I1 0 out PULSE(0 1m 0 1n 1n 1m 2m)\nR1 out 0 1k\n.end'), /DC current sources only/);
 });
+
+test('batch 3: JFETs, ideal op-amp and transformer draw, pass admission and simulate in ngspice 47', { timeout: 90000 }, async t => {
+  const check = await boot();
+  const late = a => a.slice(Math.floor(a.length / 2));
+  for (const [type, gate, src] of [['njfet', '0', 'SRC'], ['pjfet', 'VG', 'SRC']]) {
+    const on = await check({ title: type + ' on', components: type === 'njfet' ? [
+      { ref: 'V1', type: 'vdc', value: '10 V', pins: { P: 'VDD', N: '0' } },
+      { ref: 'RD', type: 'resistor', value: '100 Ω', pins: { one: 'VDD', two: 'D' } },
+      { ref: 'J1', type, value: 'N-channel JFET', pins: { D: 'D', G: '0', S: 'SRC' } },
+      { ref: 'RS', type: 'resistor', value: '1 Ω', pins: { one: 'SRC', two: '0' } }, ground] : [
+      { ref: 'V1', type: 'vdc', value: '10 V', pins: { P: 'VG', N: '0' } },
+      { ref: 'RS', type: 'resistor', value: '1 Ω', pins: { one: 'VG', two: 'SRC' } },
+      { ref: 'J1', type, value: 'P-channel JFET', pins: { D: 'D', G: 'VG', S: 'SRC' } },
+      { ref: 'RD', type: 'resistor', value: '100 Ω', pins: { one: 'D', two: '0' } }, ground] });
+    const id = Math.abs(on.cur('J1').at(-1));
+    assert.ok(id > 4.5e-3 && id < 5.8e-3, type + ' Idss=' + id);
+    t.diagnostic(`${type}: ${(id * 1e3).toFixed(3)} mA with the gate at the source`);
+  }
+  let r = await check({ title: 'Inverting amp', components: [
+    { ref: 'V1', type: 'vac', value: '100 mV peak', sineHz: 1000, pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VIN', two: 'INV' } },
+    { ref: 'R2', type: 'resistor', value: '10 kΩ', pins: { one: 'INV', two: 'VOUT' } },
+    { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: '0', INN: 'INV', OUT: 'VOUT' } }, ground] });
+  const hi = Math.max(...late(r.net('VOUT'))), lo = Math.min(...late(r.net('VOUT')));
+  assert.ok(Math.abs(hi - 1) < 0.02 && Math.abs(lo + 1) < 0.02, 'inverting gain ' + hi + ' ' + lo);
+  assert.match(r.profile.note, /idealised op-amp/);
+  t.diagnostic(`Op-amp: inverting gain of 10 gives ${lo.toFixed(3)} to ${hi.toFixed(3)} V`);
+  r = await check({ title: 'Follower', components: [
+    { ref: 'V1', type: 'vdc', value: '3.3 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: 'VIN', INN: 'VOUT', OUT: 'VOUT' } },
+    { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'VOUT', two: '0' } }, ground] });
+  assert.ok(Math.abs(r.net('VOUT').at(-1) - 3.3) < 1e-3 && Math.abs(r.cur('U1').at(-1) - 0.033) < 1e-4);
+  r = await check({ title: 'Step down', components: [
+    { ref: 'V1', type: 'vac', value: '24 V peak', pins: { P: 'AC1', N: '0' } },
+    { ref: 'T1', type: 'xfmr', value: '10:1', pins: { P1: 'AC1', P2: '0', S1: 'SEC', S2: 'SEC2' } },
+    { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'SEC', two: 'SEC2' } }, ground] });
+  const sec = r.net('SEC').map((v, i) => v - r.net('SEC2')[i]), peak = Math.max(...late(sec));
+  assert.ok(peak > 2.3 && peak < 2.42, '10:1 secondary peak ' + peak);
+  t.diagnostic(`Transformer 10:1: ${peak.toFixed(3)} V peak from 24 V peak into 100 Ω`);
+  r = await check({ title: 'Shared ground', components: [
+    { ref: 'V1', type: 'vac', value: '5 V peak', sineHz: 1000, pins: { P: 'AC1', N: '0' } },
+    { ref: 'T1', type: 'xfmr', value: '1:2', pins: { P1: 'AC1', P2: '0', S1: 'SEC', S2: '0' } },
+    { ref: 'RL', type: 'resistor', value: '10 kΩ', pins: { one: 'SEC', two: '0' } }, ground] });
+  const up = Math.max(...late(r.net('SEC')));
+  assert.ok(up > 9.7 && up < 10.1, '1:2 secondary peak ' + up);
+});
+
+test('batch 3: shared pins are allowed only where the part uses them', () => {
+  const scope = vm.createContext({});
+  vm.runInContext(file('netlist-input.js').toString(), scope);
+  const { graph } = scope.ohmspireCircuitInput.parseNetlist('* t\nV1 vdd 0 12\nJ1 vdd 0 s JNGEN\nR1 s 0 1k\nJ2 vdd 0 x JPGEN\nR2 x 0 1k\n.end');
+  assert.equal(graph.components.find(p => p.ref === 'J1').type, 'njfet');
+  assert.equal(graph.components.find(p => p.ref === 'J2').type, 'pjfet');
+  const sim = vm.createContext({ crypto, TextEncoder });
+  for (const f of ['series-rl.js', 'simulation-profile.js']) vm.runInContext(file(f).toString(), sim);
+  const graph2 = comps => ({ schema: 1, title: 'Pins', mode: 'schematic-only', components: [...comps, { ref: 'GND', type: 'ground', value: '0 V', pins: { REF: '0' } }] });
+  const src = { ref: 'V1', type: 'vac', value: '5 V peak', pins: { P: 'A', N: '0' } }, load = { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'B', two: '0' } };
+  assert.ok(sim.resolveStudioSimulation(graph2([src, load, { ref: 'T1', type: 'xfmr', value: '2:1', pins: { P1: 'A', P2: '0', S1: 'B', S2: '0' } }])));
+  assert.equal(sim.resolveStudioSimulation(graph2([src, load, { ref: 'T1', type: 'xfmr', value: '2:1', pins: { P1: 'A', P2: 'A', S1: 'B', S2: '0' } }])), null);
+  assert.equal(sim.resolveStudioSimulation(graph2([src, load, { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: 'A', INN: 'A', OUT: 'B' } }])), null);
+});

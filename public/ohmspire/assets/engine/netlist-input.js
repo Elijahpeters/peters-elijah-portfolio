@@ -61,13 +61,13 @@ function hasSpiceShape(line) {
   const [ref,...words]=line.split(/\s+/);
   if (!ident.test(ref)) return false;
   const kind=ref[0].toLowerCase();
-  const pins=kind==='m'||kind==='q'?3:2;
+  const pins=kind==='m'||kind==='q'||kind==='j'?3:2;
   if (words.length <= pins || !words.slice(0,pins).every(w=>nodeToken.test(w))) return false;
   const t=words.slice(pins).join(' ');
   if ('rcl'.includes(kind)) return words.length===3 && number(t)!==null;
   if (kind==='i') return /^(?:dc\s+)?\S+$/i.test(t)&&number(t.replace(/^dc\s+/i,''))!==null;
   if (kind==='v') return /^(?:pulse|sin)\s*\(/i.test(t) || /^(?:dc\s+)?\S+$/i.test(t)&&number(t.replace(/^dc\s+/i,''))!==null;
-  if (kind==='q'||kind==='d'||kind==='m') return words.length<=pins+2 && /^[a-z_][\w.-]*$/i.test(words.at(-1));
+  if (kind==='q'||kind==='d'||kind==='m'||kind==='j') return words.length<=pins+2 && /^[a-z_][\w.-]*$/i.test(words.at(-1));
   return false;
 }
 function looksLikeNetlist(text) {
@@ -85,7 +85,7 @@ function parseNetlist(text, title = 'Pasted netlist') {
     if(!model)throw Error(ref+' needs a model name');
     if(models.has(model))throw Error(ref+' uses a custom .model ('+model+'). Studio can’t simulate that model and won’t replace it with a generic one');
     if(Object.hasOwn(fitted,model)&&genericTypes.includes(fitted[model][0]))return fitted[model];
-    const generic={dgen:'diode',dsch:'schottky',dled:'led',qnpn:'npn',qpnp:'pnp',mngen:'nmos',mpgen:'pmos'};
+    const generic={dgen:'diode',dsch:'schottky',dled:'led',qnpn:'npn',qpnp:'pnp',mngen:'nmos',mpgen:'pmos',jngen:'njfet',jpgen:'pjfet'};
     if(Object.hasOwn(generic,model)&&genericTypes.includes(generic[model]))return [generic[model]];
     throw Error(ref+' requests model “'+model+'”, which Studio can’t simulate. No generic model was substituted');
   }
@@ -114,18 +114,18 @@ function parseNetlist(text, title = 'Pasted netlist') {
     }
     // SPICE puts a title on the first line, but people often leave it out. A
     // real first part shares a node with some other line; a title does not.
-    const pinCount = {q: 3, m: 3}[kind] ?? 2;
+    const pinCount = {q: 3, m: 3, j: 3}[kind] ?? 2;
     const others = new Set(rows.filter(r => r !== l).flatMap(r => r.split(/\s+/).slice(1)).map(w => w.toLowerCase()));
-    const isPart = /^[rclvdqmi]/i.test(head) && words.length >= 3 && (/\d/.test(head) || head.length <= 5) &&
+    const isPart = /^[rclvdqmij]/i.test(head) && words.length >= 3 && (/\d/.test(head) || head.length <= 5) &&
       words.slice(1, 1 + pinCount).some(w => !/^(0|gnd)$/i.test(w) && others.has(w.toLowerCase()));
-    const deviceRef=/^[rclvdqmi][a-z_]*\d[a-z0-9_]*$/i.test(head);
+    const deviceRef=/^[rclvdqmij][a-z_]*\d[a-z0-9_]*$/i.test(head);
     const nodesPresent=words.length>pinCount && words.slice(1,1+pinCount).every(w=>nodeToken.test(w));
     if (first && !hasSpiceShape(l) && !(isPart&&nodesPresent) && !deviceRef) {
       if (rows.length>1 && numbered[row+1].text.startsWith('+')) throw Error('A continuation needs a preceding component');
       title = l; first = false; continue;
     }
     first = false;
-    if (!/^[rclvdqmi]/i.test(head)) throw Error('Studio can’t draw the part “' + head + '” yet. It supports R, C, L, V, I (DC), D, Q and M (MOSFET)');
+    if (!/^[rclvdqmij]/i.test(head)) throw Error('Studio can’t draw the part “' + head + '” yet. It supports R, C, L, V, I (DC), D, Q, M (MOSFET) and J (JFET)');
     if (!nodesPresent) throw Error('Check the node connections on '+head);
     const ref = refName(head, used), n = i => netName(words[i] ?? '', names);
     if (kind === 'i') {
@@ -200,6 +200,10 @@ function parseNetlist(text, title = 'Pasted netlist') {
       const model=words[4].toLowerCase();
       const [type,modelPart]=modelFor(head,model,['npn','pnp']);
       components.push({ref,type,value:type==='pnp'?'PNP BJT':'NPN BJT',pins:{C:n(1),B:n(2),E:n(3)},...(modelPart&&{modelPart})});
+    } else if (kind === 'j') {
+      if(words.length!==5)throw Error(head+' has JFET settings Studio can’t preserve');
+      const [type]=modelFor(head,words[4].toLowerCase(),['njfet','pjfet']);
+      components.push({ref,type,value:type==='pjfet'?'P-channel JFET':'N-channel JFET',pins:{D:n(1),G:n(2),S:n(3)}});
     } else if (kind === 'm') {
       if(![5,6].includes(words.length))throw Error(head+' has MOSFET settings Studio can’t preserve');
       const model=words.at(-1).toLowerCase();
@@ -232,7 +236,8 @@ function parseGraph(value) {
   if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
   const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
    ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND'],
-   led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N']};
+   led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
+   njfet:['D','G','S'],pjfet:['D','G','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);

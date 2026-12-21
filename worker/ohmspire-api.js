@@ -27,6 +27,10 @@ const partKinds=Object.freeze({
  switch:{pins:['one','two'],range:[0,1]},
  pot:{pins:['one','W','two'],range:[100,1e6]},
  isrc:{pins:['P','N'],range:[1e-6,1],source:true},
+ njfet:{pins:['D','G','S'],range:[0,0],text:'N-channel JFET'},
+ pjfet:{pins:['D','G','S'],range:[0,0],text:'P-channel JFET'},
+ opamp:{pins:['INP','INN','OUT'],range:[0,0],text:'Ideal op-amp'},
+ xfmr:{pins:['P1','P2','S1','S2'],range:[0.01,100]},
 });
 const typesAllowed=Object.keys(partKinds);
 const netName=/^(?:0|[A-Z][A-Z0-9_]{0,15})$/;
@@ -48,11 +52,14 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - zener: terminals [anode, cathode]; value is the breakdown voltage, 1.8 to 30 V. For regulation, the cathode goes to the more positive node through a series resistor.
 - switch: two terminals; value 1 for closed or 0 for open. For a switch that changes once during the run, set switchAtMs to that time in milliseconds (0.001 to 1000) and value to the state it changes to; it starts in the other state.
 - pot (potentiometer): terminals [end 1, wiper, end 2]; value is the total resistance, 100 to 1000000 ohms; set wiperPercent (whole number 0 to 100, default 50) to the share of the resistance between end 1 and the wiper.
+- njfet or pjfet: terminals [drain, gate, source]; value 0 (generic JFET, pinch-off 2 V, about 5 mA with the gate at the source).
+- opamp: idealised op-amp, terminals [non-inverting input, inverting input, output]; value 0. It has no supply pins; its output is limited to about ±14 V. Feedback from the output to an input is allowed.
+- xfmr: transformer, terminals [primary start, primary end, secondary start, secondary end]; value is the turns ratio primary to secondary, 0.01 to 100 (10 means 10:1 step-down). Use it with an AC source. The primary end and secondary end may share a node such as ground.
 - isrc: ideal DC current source, terminals [positive, negative]; the current leaves the positive terminal into the circuit; value in amperes, 0.000001 to 1. It counts as a source.
 - nmos or pmos: terminals [drain, gate, source]; value 0 (generic enhancement MOSFET, body tied to source). A high-side pmos switch has its source on a DC supply rail, and its gate drive is a pulse from the gate to ground (0) whose high level equals that supply, so the switch is off while the pulse is high.
 Include at least one vdc, pulse, vac or isrc source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
 Net names: use exactly 0 for ground (never GND); every other net name is capital letters, digits and underscores, starting with a letter. Every net, including VOUT, must connect at least two distinct components. Plotting or naming a net does not add a load. When the user specifies a complete circuit, use only the requested components and connections; do not add optional loads, pull-ups, bleeders or other parts. If a requested output would really be dangling, ask before adding anything. Honor exact component counts (the ground symbol is not a component in the proposal). If a user gives a Parts: / End parts block, match every listed component, value, terminal and catalog number using the named nets; do not add or omit anything. When the user asks you to design a circuit without specifying the parts, explain in one short sentence what you chose and why. The title is plain words, no colons. Keep the message under 600 characters.
-Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R (resistors and potentiometers), C, L, D (all diodes, LEDs and Zeners), S (switches), I (current sources), Q (NPN and PNP) or M (all MOSFETs). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
+Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R (resistors and potentiometers), C, L, D (all diodes, LEDs and Zeners), S (switches), I (current sources), J (JFETs), U (op-amps), T (transformers), Q (NPN and PNP) or M (all MOSFETs). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
 For diode, schottky, npn, nmos and pmos, use mpn only (never for led, zener or pnp, which are generic only) from server-supplied catalogCandidates for that type. Prefer a suitable fittedModel entry if choosing for the user; otherwise use generic parts unless a specific listed part was requested. Never invent a number. A generic semiconductor is only appropriate when the user did not specify a device family or exact model that it cannot represent. An LED or light-emitting diode is type led and a Zener is type zener, never a generic rectifier or Schottky diode. A TVS, PIN diode or photodiode is not a generic rectifier or Schottky diode either. If a design requires an unmodeled device, set unmodeledDevice to its family and return unsupported, never a generic substitute. For a conversational explanation without a build request, answer normally. List explicitly required user part numbers in requiredMpns (not optional or forbidden parts). Keep catalogue numbers out of title and message; the review card provides verified references.
 Part numbers identify catalog parts, not simulator models. Describe the circuit topology and assumptions in message, but leave all model provenance and simulation claims out of that prose; Studio reports the actual simulation models separately.
 If rejectedProposal is present, your previous answer for these turns broke the rule in its reason. Re-read the user turns and keep their intent, especially their latest corrections. If the design is delegated, return a proposal using only supported parts. Never substitute for an explicitly required feature; if its requirement is unclear, ask one focused question.
@@ -86,13 +93,14 @@ function valueText(type,v,low=0){
  const kind=partKinds[type];
  if(kind.text)return kind.text;
  if(type==='zener')return tidy(v)+' V Zener';
+ if(type==='xfmr')return v>=1?tidy(v)+':1':'1:'+tidy(1/v);
  if(type==='pulse')return tidy(low)+' to '+tidy(v)+' V';
  if(type==='vac')return v<1?tidy(v*1e3)+' mV peak':tidy(v)+' V peak';
  const steps=unitSteps[type],[f,u]=steps.find(([f])=>v>=f*0.9999995)??steps.at(-1);
  const t=tidy(v/f);
  return /e/.test(t)?null:t+u;
 }
-const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I'};
+const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I',njfet:'J',pjfet:'J',opamp:'U',xfmr:'T'};
 // Gemini sometimes writes ground as GND, nets in lower case, a title with a
 // colon, or an extra key. Those slips are fixed here. Anything that changes the
 // circuit itself (range, pin count, a loose net) is rejected with the reason.
@@ -136,7 +144,9 @@ function checkProposal(value){
   if(!Array.isArray(p.terminals)||p.terminals.length!==kind.pins.length)return {error:name+' needs exactly '+kind.pins.length+' terminals'};
   const terminals=p.terminals.map(cleanNet);
   if(terminals.some(n=>!n||n==='SCHEMATIC_RETURN'))return {error:name+' has an empty or reserved net name'};
-  const diodeConnected=type==='npn'&&terminals[0]===terminals[1]&&terminals[2]!==terminals[0];
+  const diodeConnected=type==='npn'&&terminals[0]===terminals[1]&&terminals[2]!==terminals[0]||
+   type==='opamp'&&terminals[0]!==terminals[1]&&(terminals[2]===terminals[0]||terminals[2]===terminals[1])||
+   type==='xfmr'&&terminals[0]!==terminals[1]&&terminals[2]!==terminals[3];
   if(!diodeConnected&&new Set(terminals).size!==terminals.length)return {error:name+' has an unsupported local pin short'};
   if(kind.source){if(type==='pulse'&&terminals[1]!=='0')return {error:name+' must have its negative terminal on ground (0)'};sources++;}
   for(const n of new Set(terminals))counts.set(n,(counts.get(n)||0)+1);
@@ -798,7 +808,7 @@ function checkIntent(request,parts){
  }
  return {requiresCatalog:spec.rows.some(row=>row.mpn),note:spec.complete?'Request check: the listed parts, values and named connections match the proposal.':spec.rows.length||spec.forbids.length?'Request check: the recognized component and connection requirements match. Review the rest of the proposal before approval.':null};
 }
-const simulatorModels={npn:'BJT',pnp:'BJT',nmos:'MOSFET',pmos:'MOSFET',diode:'diode',schottky:'Schottky diode',led:'LED',zener:'Zener diode'};
+const simulatorModels={njfet:'JFET',pjfet:'JFET',npn:'BJT',pnp:'BJT',nmos:'MOSFET',pmos:'MOSFET',diode:'diode',schottky:'Schottky diode',led:'LED',zener:'Zener diode'};
 function semiconductorNotice(parts){
  const types=[...new Set(parts.map(p=>simulatorModels[p.type]).filter(Boolean))];
  if(!types.length)return null;
@@ -823,7 +833,7 @@ async function unsupportedReply(value,env,input){
  const why=['part','part_type','value_range','timing','feature'].includes(value.unsupported?.why)?value.unsupported.why:'feature';
  const raw=String((input?.userTurns??[]).join(' '));
  // A part's own name in the request ("L1 3.3 mH") or a type Studio draws is never the blocker.
- const drawable=/^(?:resistors?|capacitors?|inductors?|switch(?:es)?|potentiometers?|pots?|current sources?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|wires?|ground)$/i;
+ const drawable=/^(?:resistors?|capacitors?|inductors?|switch(?:es)?|potentiometers?|pots?|current sources?|transformers?|op[ -]?amps?|operational amplifiers?|jfets?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|wires?|ground)$/i;
  const designator=t=>/^[A-Za-z]{1,8}[0-9]{0,3}[A-Za-z_]*$/.test(t)&&new RegExp(String.raw`(?:^|[^A-Za-z0-9_])`+t.replace(/[.+]/g,'\\$&')+String.raw`\s*(?:is\s+|=\s*|:\s*|,\s*)?(?:an?\s+)?\d`).test(raw);
  const named=[...new Set((Array.isArray(value.unsupported?.items)?value.unsupported.items:[])
   .map(t=>String(t).replace(/[^A-Za-z0-9 ._+\-\/µΩ]/g,'').replace(/\s+/g,' ').trim().slice(0,40))
