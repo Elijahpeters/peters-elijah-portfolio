@@ -312,12 +312,18 @@ function draw(graph,layout,bank,guard){
       guard();
       const forbid=new Set([...used].filter(([,n])=>n!==net).map(([k])=>k));
       for(const [,q] of pairs){const k=key(q);if(k!==key(start)&&!goals.has(k))forbid.add(k);}
+      // Index wire endpoints once instead of scanning every wire for each blocked point.
+      const incidentByPoint=new Map();
+      for(const [a,b] of wires.values())for(const [p,q] of [[a,b],[b,a]]){
+        const k=key(p);
+        if(!forbid.has(k)||anchors.has(k)||occupied.has(k)||jumped.has(k)||reserved.has(k))continue;
+        if(!incidentByPoint.has(k))incidentByPoint.set(k,[]);
+        incidentByPoint.get(k).push(q);
+      }
       const crossings=new Map();
-      for(const p of sorted([...forbid].filter(k=>!anchors.has(k)&&!occupied.has(k)&&!jumped.has(k)&&!reserved.has(k)).map(pt),tuple)){
-        guard();
-        const incident=[];
-        for(const [a,b] of wires.values())if(identical(p,a))incident.push(b);else if(identical(p,b))incident.push(a);
-        if(incident.length===2&&identical(plus(...incident),[2*p[0],2*p[1]])&&incident.every(q=>man(p,q)===50))crossings.set(key(p),incident[0][1]===p[1]?0:1);
+      for(const [k,incident] of incidentByPoint){
+        const p=pt(k);
+        if(incident.length===2&&identical(plus(...incident),[2*p[0],2*p[1]])&&incident.every(q=>man(p,q)===50))crossings.set(k,incident[0][1]===p[1]?0:1);
       }
       const path=route(start,goals,occupied,dim,new Set([...forbid,...anchors.keys(),...jumped]),crossings,guard);
       if(!path)throw Error(`net='${net}' start=${repr(start)} goals={${[...goals].map(k=>repr(pt(k))).join(', ')}}: No unambiguous route; adjust placement, not electrical connectivity`.slice(0,160));
@@ -418,10 +424,10 @@ globalThis.ohmspireValidateElectricalGraph = function(raw,bank){
   const {graph}=decode('{"graph":'+raw+',"layout":null}');
   validateElectricalGraph(graph,bank);
 };
-globalThis.ohmspireCompile = function(raw,bank){
+globalThis.ohmspireCompile = function(raw,bank,deadline=Infinity){
   const started=performance.now(), {graph,layout}=decode(raw);
   const routingStarted=performance.now();
-  const guard=()=>require(performance.now()-routingStarted<=2000,'Schematic compilation exceeded its time budget');
+  const guard=()=>require(performance.now()<=Math.min(deadline,routingStarted+2000),'Schematic compilation exceeded its time budget');
   const checked=validateElectricalGraph(graph,bank);
   validateLayout(layout,checked);guard();
   const {circuit}=checked;

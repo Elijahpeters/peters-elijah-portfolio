@@ -76,7 +76,16 @@ function candidate(graph, variant, bank) {
   const {level} = levels(rest, variant.skipRails);
   const columns = [];
   for (const p of rest) (columns[level.get(p.ref)] ??= []).push(p);
-  const filled = columns.filter(Boolean);
+  // Long or crowded signal layers can exceed the sheet even when all parts
+  // fit. Offer a compact pass that packs the same level-ordered parts into
+  // bounded columns instead of giving each signal depth a full column.
+  let filled = columns.filter(Boolean);
+  if (variant.packRows) {
+    const ordered = filled.flatMap(col => col.slice().sort((a, b) =>
+      a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+    filled = Array.from({length: Math.ceil(ordered.length / variant.packRows)},
+      (_, c) => ordered.slice(c * variant.packRows, (c + 1) * variant.packRows));
+  }
   // Barycentric ordering keeps connected parts on similar rows.
   const row = new Map();
   filled[0].forEach((p, i) => row.set(p.ref, i));
@@ -335,7 +344,7 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
     const raw = JSON.stringify({graph, layout});
     if (seen.has(raw)) return;
     seen.add(raw);
-    try { const out = compile(raw, bank); found.push({out, tier, s: s ?? score(out)}); }
+    try { const out = compile(raw, bank, deadline); found.push({out, tier, s: s ?? score(out)}); }
     catch (err) { lastError = String(err?.message || err).split('\n')[0]; }
   };
   const byScore = (a, b) => a.s - b.s;
@@ -354,6 +363,16 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
       if (performance.now() > deadline || found.filter(f => f.tier === 3).length >= 8) break;
       const layout = candidate(graph, variant, bank);
       if (layout) attempt(layout, 3);
+    }
+  }
+  if (more || !found.length) {
+    for (const [packRows, rowH, colW] of [[4, 550, 450], [5, 450, 450], [4, 500, 500], [5, 450, 550]]) {
+      for (const order of ['bary', 'reverse']) {
+        if (performance.now() > deadline || found.filter(f => f.tier === 4).length >= 3) break;
+        const layout = candidate(graph, {packRows, rowH, colW, margin: 150, order,
+          groundDrop: 400, groundShift: 100, skipRails: true, labelsAbove: true}, bank);
+        if (layout) attempt(layout, 4);
+      }
     }
   }
   if (!found.length) throw new Error('Could not lay out this circuit automatically (' + lastError.slice(0, 100) + ')');

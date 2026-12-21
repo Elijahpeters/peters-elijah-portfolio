@@ -382,3 +382,107 @@ test('five allowlisted datasheet fits run in Studio ngspice WASM and differ from
     assert.equal(select(b),null);
   }
 });
+
+test('dense circuits compile through the automatic-layout worker and run the admitted graph in ngspice', {timeout:25000}, async t=>{
+  const {scope,inbox}=await bootWorker();
+  const compiled=[];
+  const layoutScope=vm.createContext({
+    performance, TextEncoder, postMessage: text=>compiled.push(JSON.parse(text)),
+    importScripts: (...names)=>names.forEach(name=>vm.runInContext(file(name).toString(),layoutScope,{filename:name}))
+  });
+  layoutScope.self=layoutScope;
+  for(const script of ['netlist-input.js','compiler-worker.js','fixture-policy.js','graph-admission.js'])
+    vm.runInContext(file(script).toString(),layoutScope,{filename:script});
+  const gate=layoutScope.createSchematicGraphAdmission(layoutScope.reviewPolicy.symbols);
+  const cases=[
+    [19, 'OUTA', 12, `* Coupled RLC filter, 19 parts
+VA INA 0 PULSE(0 3 0.4m 20u 30u 0.7m 2.4m)
+VB INB 0 PULSE(0 2 1.2m 20u 30u 0.45m 3.1m)
+RA INA A1 150
+LA A1 A2 2.2m
+RISOA A2 OUTA 47
+CA1 A1 0 100n
+CA2 OUTA 0 220n
+RLOADA OUTA 0 2.2k
+RB INB B1 220
+LB B1 B2 3.3m
+RISOB B2 OUTB 68
+CB1 B1 0 68n
+CB2 OUTB 0 150n
+RLOADB OUTB 0 3.3k
+CC A2 B2 47n
+RC A1 B1 1.5k
+ROUT OUTA OUTB 4.7k
+DAB OUTA OUTB DSCH
+DBA OUTB OUTA DSCH
+.tran 10u 12m
+.end`],
+    [19, 'PC', 6, `* Three staggered sensing channels on a shared return
+VA IA 0 PULSE(0 3 0.2m 10u 10u 0.4m 1.1m)
+VB IB 0 PULSE(0 2 0.3m 10u 10u 0.3m 1.4m)
+VC IC 0 PULSE(0 1 0.5m 10u 10u 0.2m 1.8m)
+RA IA NA 100
+RB IB NB 120
+RC IC NC 220
+LA NA PA 1m
+LB NB PB 2m
+LC NC PC 3m
+CA PA 0 47n
+CB PB 0 68n
+CC PC 0 100n
+RLA PA 0 2k
+RLB PB 0 3k
+RLC PC 0 4k
+CX NA NB 10n
+CY NB NC 22n
+RAB PA PB 5k
+RBC PB PC 7k
+.tran 10u 6m
+.end`],
+    [17, 'OUT', 9, `* One pulse through seven loaded stages with end-to-start coupling
+V1 IN 0 PULSE(0 2 0.3m 20u 25u 0.55m 2.1m)
+R1 IN A 100
+R2 A B 120
+R3 B C 150
+R4 C D 180
+R5 D E 220
+R6 E F 270
+R7 F OUT 330
+C1 A 0 22n
+C2 B 0 47n
+C3 C 0 68n
+C4 D 0 100n
+C5 E 0 150n
+C6 F 0 180n
+C7 OUT 0 220n
+LFB A F 2.2m
+RLOAD OUT 0 1.5k
+.tran 10u 9m
+.end`],
+  ];
+  for(const [count,node,stopMs,netlist] of cases){
+    const graph=structuredClone(layoutScope.ohmspireCircuitInput.parseNetlist(netlist).graph);
+    assert.equal(graph.components.length,count+1); // includes the ground symbol
+    layoutScope.onmessage({data:{graph:JSON.stringify(graph),autoLayout:true}});
+    const {error,candidates}=compiled.shift();
+    assert.equal(error,undefined);
+    assert.ok(candidates?.length);
+    const candidate=candidates[0];
+    const admitted=gate.admit(candidate.project);
+    assert.deepEqual(structuredClone(admitted.design),graph);
+    assert.equal([...candidate.svg.matchAll(/data-ref=/g)].length,count+1);
+    const profile=scope.resolveStudioSimulation(admitted.design);
+    assert.ok(profile);
+    const deckHash=createHash('sha256').update(profile.makeDeck()).digest('hex');
+    await scope.onmessage({data:{graph:admitted.design,revision:'e'.repeat(64),runId:1,profileId:profile.id,deckHash}});
+    const output=inbox.shift();
+    assert.equal(output.error,undefined);
+    assert.equal(output.version,'ngspice-47');
+    const samples=output.probe.columns['s'+profile.probes.nets[node]];
+    assert.ok(samples.length>100&&samples.every(Number.isFinite));
+    const peak=Math.max(...samples);
+    assert.ok(peak>.1&&peak<3.2,node+' peak='+peak);
+    assert.ok(Math.abs(output.probe.time.at(-1)-stopMs/1000)<1e-9);
+    t.diagnostic(count+' components, '+node+' peak '+peak.toFixed(4)+' V, '+stopMs+' ms');
+  }
+});
