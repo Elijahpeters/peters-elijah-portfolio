@@ -158,7 +158,7 @@ function candidate(graph, variant, bank) {
     placements[ground.ref] = [gx, gy, 0];
     sheetH = Math.max(sheetH, snap(gy + 250));
   }
-  if (sheetW > 3200 || sheetH > 3200) return null;
+  if (Math.max(sheetW,sheetH) > (variant.maxSheet ?? 3200)) return null;
   return {sheet: [sheetW, sheetH], placements, label_at};
 }
 
@@ -385,11 +385,28 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
       if (layout) attempt(layout, 5);
     }
   }
+  if (more || !found.length) {
+    for (const [packRows, rowH, colW, order, labelsAbove, skipRails] of [
+      [4, 650, 560, 'bary', true, false], [5, 650, 600, 'bary', true, false],
+      [6, 600, 700, 'reverse', false, false], [5, 750, 640, 'reverse', true, true],
+      [6, 650, 650, 'given', true, false], [4, 720, 700, 'bary', false, true],
+      [5, 700, 750, 'bary', true, true], [6, 680, 750, 'bary', false, true],
+      [6, 750, 700, 'reverse', true, false], [5, 650, 780, 'given', false, false]
+    ]) {
+      if (performance.now() > deadline || found.filter(f => f.tier === 6).length >= 3) break;
+      const layout = candidate(graph, {packRows, rowH, colW, order, labelsAbove, skipRails, maxSheet: 4800,
+        margin: 150, rowStart: 250, rowClearance: 220, groundDrop: 400, groundShift: 150}, bank);
+      if (layout && Math.max(...layout.sheet) > 3200) attempt(layout, 6);
+    }
+  }
   if (!found.length) throw new Error('Could not lay out this circuit automatically (' + lastError.slice(0, 100) + ')');
   if (!more) return found.sort(byScore).slice(0, keep).map(f => f.out);
   // Second call: everything the first call did not offer, ladder and moved-label
   // drawings first, then the remaining original placements.
   const rest = found.filter(f => !first.includes(f)).sort((a, b) => (a.tier >= 2 ? 0 : 1) - (b.tier >= 2 ? 0 : 1) || byScore(a, b));
+  // Reserve one retry for a roomier sheet when the compact drawings failed inspection.
+  const roomy = rest.findIndex(f => f.tier === 6);
+  if (roomy > 0) rest.unshift(...rest.splice(roomy, 1));
   const out = [];
   let bytes = 0;
   for (const f of rest) {

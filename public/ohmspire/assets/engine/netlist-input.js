@@ -147,10 +147,10 @@ function parseNetlist(text, title = 'Pasted netlist') {
         components.push(part);
       } else if (pulse) {
         const low = number(pulse[1]), high = number(pulse[2]);
-        if (low !== 0 || !(high > 0)) throw Error('Studio supports a pulse from 0 V to a positive level for ' + head);
+        if (low === null || low < 0 || !(low < high) || high < 1 || high > 15 || [low,high].some(v=>Number(v.toFixed(3))!==v)) throw Error('Studio needs pulse levels 0 V ≤ low < high ≤ 15 V, high at least 1 V, for ' + head);
         // PULSE(V1 V2 TD TR TF PW PER): keep each time Studio can run, and say which it couldn't.
         const times = (pulse[3] ?? '').trim().split(/\s+/).filter(Boolean).map(number);
-        const part = {ref, type: 'pulse', value: '0 to ' + tidy(high) + ' V', pins: {P: n(1), N: n(2)}};
+        const part = {ref, type: 'pulse', value: tidy(low) + ' to ' + tidy(high) + ' V', pins: {P: n(1), N: n(2)}};
         const us = x => x === null || x === undefined ? null : Math.round(x * 1e6);
         const [td, tr, tf, pw, per] = times.map(us);
         const skipped = [];

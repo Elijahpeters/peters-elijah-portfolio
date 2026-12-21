@@ -235,8 +235,9 @@ function compileGeneric(graph,reject){
       amount=+m[1]*unitScale[m[2]];
       if(amount<min||amount>max)return reject(r.ref+' is outside the supported value range ('+min+'–'+max+' '+({vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H'}[t])+')');
     }else if(t==='pulse'){
-      amount=value(r,/^0 to (\d{1,2}(?:\.\d{1,3})?) V$/,1,15);
-      if(amount===null)return reject('unsupported pulse amplitude for '+r.ref+' (1–15 V)');
+      const levels=/^(\d{1,2}(?:\.\d{1,3})?) to (\d{1,2}(?:\.\d{1,3})?) V$/.exec(r.value);
+      amount=levels?+levels[2]:null;
+      if(amount===null||amount<1||amount>15||+levels[1]>=amount||(r.heldStep&&+levels[1]!==0))return reject('unsupported pulse levels for '+r.ref+' (0 V ≤ low < high ≤ 15 V, high at least 1 V)');
     }else if(t==='vac'){
       // Volt-scale sources are taken as 50 Hz mains, millivolt sources as a 1 kHz test signal.
       const m=/^([0-9]{1,4}(?:\.[0-9]{1,3})?) (V RMS|V peak|mV peak|mV RMS)(?![\s\S])/.exec(r.value);
@@ -379,6 +380,7 @@ function compileGeneric(graph,reject){
       lines.push('X'+name+' '+ordered.map(node).join(' ')+' '+model);
       notes.add(t==='motor'?'generic 12 V motor, no external load':'functional logic, not manufacturer timing or power');
     }else if(t==='pulse'){
+      const low=Number(r.value.split(' ')[0]);
       const index=pulses.findIndex(x=>x.r===r);
       const highSide=half.find(x=>x.r.pins.G===p.P);
       const highUs=r.pulsePeriodUs===undefined?r.pulseHighUs:widthUs(r);
@@ -387,6 +389,7 @@ function compileGeneric(graph,reject){
       const rise=r.pulseRiseUs===undefined?'100n':sf(r.pulseRiseUs/1e6),fall=r.pulseFallUs===undefined?'100n':sf(r.pulseFallUs/1e6);
       if(customEdges)notes.add(name+': '+(r.pulseRiseUs??.1)+' µs rise'+(r.heldStep?'':', '+(r.pulseFallUs??.1)+' µs fall'));
       if((highUs!==undefined||r.heldStep)&&p.N!=='0')return reject(name+' needs a ground-referenced timed pulse');
+      if(highSide&&low!==0)return reject(name+' needs a 0 V low level for the supported high-side drive');
       if((highUs!==undefined||r.heldStep)&&highSide&&!isRail(highSide.r.pins.S,p.N,amount,amount))return reject(name+' must match the high-side MOSFET supply');
       if(r.heldStep){
         const t=r.pulseDelayUs;
@@ -396,7 +399,7 @@ function compileGeneric(graph,reject){
       }else if(highUs!==undefined){
         const width=highUs/1e6;
         const period=r.pulsePeriodUs===undefined?end+0.002:r.pulsePeriodUs/1e6;
-        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE(0 '+sf(amount)+' '+(r.pulseDelayUs===undefined?'1m':sf(r.pulseDelayUs/1e6))+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+(r.pulseDelayUs===undefined?'1m':sf(r.pulseDelayUs/1e6))+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(name+': '+highUs/1000+' ms high, '+(r.pulseDelayUs===undefined?'':r.pulseDelayUs/1000+' ms delay, ')+Number((period*1000).toFixed(3))+' ms period');
       }else if(highSide){
         if(p.N!=='0'||!isRail(highSide.r.pins.S,p.N,amount,amount))return reject(name+' must be ground-referenced and match the high-side MOSFET supply');
@@ -409,7 +412,7 @@ function compileGeneric(graph,reject){
         const period=drive?0.004:0.002*(2**index);
         const width=period/2-1e-7;
         if(customEdges&&width+edgeUs/1e6>=period)return reject(name+' edge times do not fit the default pulse period; set a longer period');
-        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE(0 '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
     }else if(t==='vac'){

@@ -76,7 +76,7 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
     attrs(root,['xmlns','class','viewBox','role','aria-label']);
     const [x,y,w,h]=root.getAttribute('viewBox').split(' ').map(number);
     fail(root.getAttribute('class')==='diagram shared-schematic'&&root.getAttribute('role')==='img'&&
-      root.getAttribute('aria-label')===design.title&&x===0&&y===0&&w>=600&&w<=3200&&h>=600&&h<=3200&&grid([w,h])&&same([w,h],layout.sheet),
+      root.getAttribute('aria-label')===design.title&&x===0&&y===0&&w>=600&&w<=4800&&h>=600&&h<=4800&&grid([w,h])&&same([w,h],layout.sheet),
       'Unrecognized schematic viewport');
     const [title,desc,wires,symbols,labels,nodes,...other]=root.children;
     fail(other.length===0&&[title,desc,wires,symbols,labels,nodes].every(Boolean),'Invalid schematic layers');
