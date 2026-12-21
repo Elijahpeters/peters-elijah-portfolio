@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ohmspireApi } from '../worker/ohmspire-api.js';
+const origin='https://site.test';
+const env={GEMINI_API_KEY:'mock',OHMSPIRE_BACKOFF_MS:'0',OHMSPIRE_JITTER_MS:'0'};
+const unsupported=(item,alternative='Blinking indicator')=>({kind:'unsupported',message:'Can’t draw it.',unsupported:{why:'part_type',items:[item],alternative}});
+const divider={kind:'proposal',title:'Voltage divider',message:'A 9 V supply feeds a two-resistor divider.',parts:[
+ {type:'vdc',value:9,terminals:['VIN','0']},
+ {type:'resistor',value:2000,terminals:['VIN','VOUT']},
+ {type:'resistor',value:1000,terminals:['VOUT','0']},
+]};
+async function ask(turns){
+ const request=new Request(origin+'/_preview/ask',{method:'POST',headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json'},body:JSON.stringify({turns})});
+ const response=await ohmspireApi(request,env);
+ return (await response.text()).trim().split('\n').map(JSON.parse).at(-1);
+}
+const reply=value=>Response.json({status:'completed',output_text:JSON.stringify(value)});
+
+test('one repair when the assistant invents a blocker, matches a substring, or cites stale context',async t=>{
+ let seen=[], item;
+ t.mock.method(globalThis,'fetch',async(_,opt)=>{
+  const payload=JSON.parse(JSON.parse(opt.body).input); seen.push(payload);
+  return reply(seen.length===1?unsupported(item):divider);
+ });
+ for(const [turns,blocker] of [
+  [['Pick a project I can simulate to practice reading voltages.'],'LED'],
+  [['I’d like a controlled example; choose the topology yourself.'],'LED'],
+  [['Show me a 555 timer.','Actually, forget that. Pick a simple circuit yourself.'],'555 timer'],
+  [['Elige un circuito sencillo que pueda simular para practicar.'],'Zener diode'],
+ ]){
+  seen=[];item=blocker;
+  const {answer}=await ask(turns);
+  assert.equal(answer?.kind,'proposal');
+  assert.equal(answer.parts.length,3);
+  assert.equal(seen.length,2);
+  assert.deepEqual(seen[1].userTurns,turns);
+  assert.match(seen[1].rejectedProposal.reason,/No unsupported requirement/);
+ }
+});
+
+test('an explicit unsupported part is not substituted or offered in a circular alternative',async t=>{
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(unsupported('LED'));});
+ const {answer}=await ask(['Use an LED and a series resistor, not a plain diode.']);
+ assert.equal(answer?.kind,'unsupported');
+ assert.match(answer.message,/LED/);
+ assert.doesNotMatch(answer.message,/Blinking indicator/);
+ assert.equal('graph' in answer,false);
+ assert.equal(calls,1);
+});
+
+test('a repeatedly invented blocker is not shown to the user',async t=>{
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(unsupported('555 timer'));});
+ const result=await ask(['Surprise me with a quick circuit experiment.']);
+ assert.equal(calls,2);
+ assert.match(result.error,/couldn’t finish a circuit proposal/);
+ assert.doesNotMatch(result.error,/555 timer/);
+ assert.equal(result.answer,undefined);
+});
