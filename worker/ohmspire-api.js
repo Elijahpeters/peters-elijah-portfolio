@@ -974,8 +974,13 @@ function read429(text,headers,model){
  const violations=details.flatMap(d=>Array.isArray(d?.violations)?d.violations:[]);
  const ids=violations.map(v=>String(v?.quotaId??v?.quotaMetric??'')).join(' ');
  const delay=details.map(d=>d?.retryDelay).find(x=>typeof x==='string');
- let wait=Number(headers.get('retry-after'))*1000;
- if(!(wait>=0)&&delay)wait=Number(String(delay).replace(/s$/,''))*1000;
+ const retryAfter=headers.get('retry-after')?.trim();
+ let wait=retryAfter&&/^\d+(?:\.\d+)?$/.test(retryAfter)?Number(retryAfter)*1000:NaN;
+ if(!(wait>=0)&&retryAfter){
+  const date=Date.parse(retryAfter);
+  if(Number.isFinite(date))wait=Math.max(0,date-Date.now());
+ }
+ if(!(wait>=0)&&typeof delay==='string'&&/^\d+(?:\.\d+)?s$/.test(delay))wait=parseFloat(delay)*1000;
  const perDay=/PerDay|per_day|Daily/i.test(ids), perMinute=/PerMinute|per_minute/i.test(ids);
  const exhausted=perDay||(!perMinute&&!(wait>=0));
  const modelSpecific=violations.some(v=>String(v?.quotaDimensions?.model??'')===model||String(v?.quotaId??'').toLowerCase().includes(model));
@@ -983,7 +988,8 @@ function read429(text,headers,model){
 }
 async function ask(env,input,model,{timeoutMs,cancel,progress}){
  let upstream;
- const signal=AbortSignal.any([cancel,AbortSignal.timeout(timeoutMs)]);
+ const timeout=AbortSignal.timeout(timeoutMs),signal=AbortSignal.any([cancel,timeout]);
+ const transportFailure=other=>({net:cancel.aborted?'cancelled':timeout.aborted?'timeout':other});
  try{
   const home=Array.isArray(input.conversation);
   const ts=home?[]:timeMentions(String(input.userTurns?.at(-1)??'')).map(({id,text,observation})=>({id,text,...(observation?{context:observation==='stop'?'overall transient window':observation==='focus'?'part of the run the user wants to look at; not a source setting and not the run length':'waveform observation timestamp'}:{})}));
@@ -992,13 +998,13 @@ async function ask(env,input,model,{timeoutMs,cancel,progress}){
   const payload={...context,...(ts.length?{timingMentions:ts}:{}),...(catalogCandidates?{catalogCandidates:catalogCandidates.map(({mpn,type,fittedModel})=>({mpn,type,fittedModel}))}:{})};
   upstream=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},redirect:'manual',signal,
    body:JSON.stringify({model,input:JSON.stringify(payload),system_instruction:home?homeRules:rules,store:false,generation_config:models[model].config,response_format:{type:'text',mime_type:'application/json',schema:home?homeShape:shape}})});
- }catch{return {net:cancel.aborted?'cancelled':'timeout'};}
+ }catch{return transportFailure('network');}
  if(!upstream.ok){
   let text='';try{text=await readBounded(upstream.body,16384);}catch{}
   return {http:upstream.status,...(upstream.status===429?read429(text,upstream.headers,model):{})};
  }
  let body;
- try{body=JSON.parse(await readBounded(upstream.body,65536));}catch{return {net:cancel.aborted?'cancelled':'unreadable'};}
+ try{body=JSON.parse(await readBounded(upstream.body,65536));}catch{return transportFailure('unreadable');}
  if(body.status!=='completed')return {bad:'unfinished'};
  const raw=body.output_text||body.steps?.filter(s=>s.type==='model_output').flatMap(s=>s.content??[]).filter(c=>c.type==='text').map(c=>c.text).join('')||body.outputs?.filter(o=>o.type==='text').map(o=>o.text).join('');
  let value;
@@ -1030,7 +1036,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   record(model,attempt,a,phase,t0);
   return a;
  };
- const transient=a=>a.net==='timeout'||a.net==='unreadable'||a.bad||[500,502,503,504].includes(a.http);
+ const transient=a=>['timeout','network','unreadable'].includes(a.net)||a.bad||[500,502,503,504].includes(a.http);
  outer:for(const [m,model] of modelOrder.entries()){
   if(m>0)fallback=true;
   const reserve=m<modelOrder.length-1?config.reserveMs:0;
@@ -1088,7 +1094,11 @@ function publicError(a){
  if(a?.http===401||a?.http===403)return {error:'Ohmspire isn’t set up correctly on this site. Nothing was generated.',status:502};
  if(a?.http===400)return {error:'Ohmspire couldn’t read that request. Try rewording it.',status:502};
  if(a?.http===429&&a.quota==='exhausted')return {error:'Ohmspire has reached its limit for now. Try again later.',status:429};
- return {error:'Ohmspire is busy right now and didn’t answer in time. Try again in a minute.',status:503};
+ if(a?.http===429)return {error:'Ohmspire is getting too many requests right now. Try again in a minute.',status:429};
+ if(a?.net==='timeout'||a?.limit)return {error:'Ohmspire didn’t answer in time. Try again.',status:504};
+ if([500,502,503,504].includes(a?.http)||a?.net==='network')
+  return {error:'Ohmspire’s chat service is temporarily unavailable. Try again in a minute.',status:503};
+ return {error:'Ohmspire couldn’t finish its reply. Try again.',status:502};
 }
 async function api(request,env,home=false){
  const origin=new URL(request.url).origin;
