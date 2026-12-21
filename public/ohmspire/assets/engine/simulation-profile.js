@@ -480,14 +480,88 @@ function referenceProbe(graph,deck){
   lines.splice(at+1,0,...control.before);
   return {set,names:control.names,deck:lines.join('\n')};
 }
+// A digest proves browser and Worker used the same deck, not that the
+// translation was faithful. Read the emitted deck back against the approved
+// graph before either side admits it. Internal trusted decks only.
+function checkSimulationDeck(graph,deck,generic){
+  const ordered={
+    ...supported,npn:['C','B','E'],pmos:['D','G','S','S'],nmos:['D','G','S','S'],
+    and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND']
+  };
+  const scales={m:1e-3,k:1e3,u:1e-6,n:1e-9,p:1e-12,meg:1e6};
+  const scalar=s=>{
+    const m=String(s).match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(meg|[mkunp])?$/i);
+    return m?Number(m[1])*(m[2]?scales[m[2].toLowerCase()]:1):NaN;
+  };
+  const close=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-y)<=Math.max(1e-15,Math.abs(y)*1e-10);
+  const names=[...new Set(graph.components.flatMap(r=>Object.values(r.pins)))].filter(n=>n!=='0').sort();
+  const nodes=new Map([['0','0'],...names.map((n,i)=>[n,generic?'N'+(i+1):n])]);
+  const lines=deck.split('\n');
+  const body=lines.slice(1,lines.findIndex(l=>l.startsWith('.')));
+  const entries=new Map(body.map(line=>[line.split(' ')[0].toUpperCase(),line]));
+  const rows=graph.components.filter(r=>r.type!=='ground');
+  if(body.length!==rows.length||entries.size!==rows.length)return 'The simulation deck has a different component inventory';
+  for(const r of rows){
+    const k=r.type;
+    const prefixFor={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',
+      diode:'D',schottky:'D',npn:'Q',pmos:'M',nmos:'M',and:'X',schmitt:'X',motor:'X'};
+    const line=entries.get(((generic?prefixFor[k]:'')+r.ref).toUpperCase());
+    const ports=ordered[k].map(pin=>nodes.get(r.pins[pin]));
+    if(!line?.startsWith(line.split(' ')[0]+' '+ports.join(' ')+' '))return 'The simulation deck has different pin connections for '+r.ref;
+    const arg=line.split(' ').slice(1+ports.length).join(' ');
+    const different=()=> 'The simulation deck has different values or source settings for '+r.ref;
+    if(Object.hasOwn(ranges,k)){
+      const m=numberUnits.exec(r.value);
+      const units=m&&unitScale[m[2]];
+      const first=arg.replace(/^DC /,'').split(' ')[0];
+      if(!units||!close(scalar(first),Number(m[1])*units))return different();
+    }else if(k==='vac'){
+      const m=r.value.match(/^([\d.]+) (m?V) (peak|RMS)$/);
+      const args=arg.match(/^SIN\(([^)]+)\)$/)?.[1].split(/\s+/).map(scalar);
+      if(!m||args?.length!==3||args[0]!==0)return different();
+      if(!close(args[1],Number(m[1])*(m[2]==='mV'?1e-3:1)*(m[3]==='RMS'?Math.SQRT2:1))||
+        (r.sineHz!==undefined&&args[2]!==r.sineHz))return different();
+    }else if(k==='pulse'){
+      const [lo,,hi]=r.value.split(' ').map(Number);
+      if(r.heldStep){
+        const a=arg.match(/^PWL\(([^)]+)\)$/)?.[1].split(/\s+/).map(scalar);
+        if(!a||![4,6].includes(a.length)||a[0]!==0||a[1]!==lo||a.at(-1)!==hi||
+            !close(a.at(-2),(r.pulseDelayUs??1000)/1e6+(r.pulseRiseUs??.1)/1e6)||
+            (a.length===6&&(!close(a[2],(r.pulseDelayUs??1000)/1e6)||a[3]!==lo)))return different();
+      }else{
+        const a=arg.match(/^PULSE\(([^)]+)\)$/)?.[1].split(/\s+/).map(scalar);
+        if(a?.length!==7)return different();
+        // Retain the legacy active-low drive preset only when no pulse window
+        // was specified and this source directly drives a high-side gate.
+        const legacy=r.pulseHighUs===undefined&&r.pulsePeriodUs===undefined&&
+          graph.components.some(x=>x.type==='pmos'&&x.pins.G===r.pins.P);
+        if(!close(a[0],legacy?hi:lo)||!close(a[1],legacy?0:hi))return different();
+        for(const [j,key] of [[2,'pulseDelayUs'],[3,'pulseRiseUs'],[4,'pulseFallUs'],[5,'pulseHighUs'],[6,'pulsePeriodUs']]){
+          if(r[key]!==undefined&&!close(a[j],r[key]/1e6))return different();
+        }
+      }
+    }else{
+      const model=fittedFor(r)?.[1]??settings[k]?.[1]??blocks[k]?.[1];
+      if(arg.split(' ')[0]!==model)return different();
+    }
+  }
+  if(graph.transientStopUs!==undefined){
+    const stop=lines.find(l=>l.startsWith('tran '))?.split(' ')[2];
+    if(!close(scalar(stop),graph.transientStopUs/1e6))return 'The simulation deck has a different stop time';
+  }
+  return null;
+}
+globalThis.checkStudioSimulationDeck=checkSimulationDeck;
 globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
   const analysis=admit(graph,reason=>{explain(reason);return null;});
   if(!analysis)return null;
-  const deck=()=>analysis.deck??makeDeck(graph);
-  const probe=analysis.probes?null:referenceProbe(graph,deck());
+  const deck=analysis.deck??makeDeck(graph);
+  const mismatch=checkSimulationDeck(graph,deck,analysis.id===genericId);
+  if(mismatch){explain(mismatch);return null;}
+  const probe=analysis.probes?null:referenceProbe(graph,deck);
   return Object.freeze({id:analysis.id,vector:analysis.vector,vectors:analysis.vectors??[analysis.vector],end:analysis.end,version,engineHash,hash,note:analysis.note,view:analysis.view,
     probes:analysis.probes??probe?.set??null,probeVectors:analysis.probes?analysis.vectors.slice(1):probe?.names??null,
-    makeDeck:deck,makeProbeDeck:probe?()=>probe.deck:null});
+    makeDeck:()=>deck,makeProbeDeck:probe?()=>probe.deck:null});
 };
 globalThis.studioSimulationDisplay=profileId=>profileId===bridgeId?
   {quantity:'Output voltage',unit:'V',timeUnit:'ms',timeScale:1000,valueScale:1,max:16,end:0.1,note:'50 Hz assumed; generic silicon diodes. Not a hardware prediction.'}:

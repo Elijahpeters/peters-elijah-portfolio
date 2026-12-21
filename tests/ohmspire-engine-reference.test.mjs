@@ -739,3 +739,183 @@ test('new divider and filter pass real ngspice measurements to calculation chat'
     assert.ok(Math.abs(measurement.max-expected)<tolerance,JSON.stringify(measurement));
   }
 });
+
+test('shared timing is repaired before approval and stays exact in the 22-part diode-logic run', {timeout: 15000}, async t=>{
+  const parts=[];
+  const add=(ref,type,value,a,b,timing={})=>parts.push({ref,type,value,terminals:[a,b],...timing});
+  add('VBeacon','vdc',5,'CROWN','0');
+  for(const [ref,node,delay,high,period] of [
+    ['VKite','KITE',370,1310,2830],['VDrum','DRUM',690,1630,3470],['VMoth','MOTH',1130,2070,4190]
+  ])add(ref,'pulse',5,node,'0',{pulseDelayUs:delay,pulseHighUs:high,pulsePeriodUs:period,
+    pulseFallUs:27,...(ref==='VMoth'?{pulseRiseUs:19}:{})});
+  for(const node of ['KITE','DRUM','MOTH']){
+    const name=node[0]+node.slice(1).toLowerCase();
+    add('D'+name+'Any','diode',0,node,'ANY_RAW',{mpn:'1N4148'});
+    add('D'+name+'All','diode',0,'ALL_RAW',node,{mpn:'1N4148'});
+  }
+  add('RAnyPull','resistor',6800,'ANY_RAW','0');add('RAllPull','resistor',4700,'CROWN','ALL_RAW');
+  for(const [id,a,b,c,r1,c1,r2,c2,load] of [
+    ['Any','ANY_RAW','EMBER','LANTERN',820,68e-9,1800,100e-9,47000],
+    ['All','ALL_RAW','DEW','MEADOW',1200,47e-9,2200,82e-9,68000]
+  ]){
+    add('R'+id+'One','resistor',r1,a,b);add('C'+id+'One','capacitor',c1,b,'0');
+    add('R'+id+'Two','resistor',r2,b,c);add('C'+id+'Two','capacitor',c2,c,'0');
+    add('R'+id+'Load','resistor',load,c,'0');
+  }
+  const {scope,inbox}=await bootWorker();
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output_text:JSON.stringify({
+    kind:'proposal',title:'Diode logic comparison',message:'Review this circuit.',parts,requiredMpns:['1N4148'],transientStopUs:16000
+  })}));
+  const origin='https://site.test';
+  const response=await ohmspireApi(new Request(origin+'/_preview/ask',{method:'POST',
+    headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json'},
+    body:JSON.stringify({turns:[`Draw this 22-part diode logic lab. Use six 1N4148 diodes. VBeacon is 5 V DC from CROWN to ground.
+VKite: 0–5 V pulse at KITE, delay 0.37 ms, high for 1.31 ms, period 2.83 ms.
+VDrum: 0–5 V pulse at DRUM, delay 0.69 ms, high for 1.63 ms, period 3.47 ms.
+VMoth: 0–5 V pulse at MOTH, delay 1.13 ms, high for 2.07 ms, period 4.19 ms.
+All three pulse sources are referenced to ground, with 19 µs rise and 27 µs fall times.
+Keep the diode anode at KITE, DRUM, or MOTH for DKiteAny, DDrumAny, or DMothAny respectively; all three cathodes go to ANY_RAW.
+The DKiteAll, DDrumAll, and DMothAll anodes connect to ALL_RAW, with cathodes going to KITE, DRUM, and MOTH respectively.
+RAnyPull is 6.8 kΩ from ANY_RAW to ground; RAllPull is 4.7 kΩ from CROWN to ALL_RAW.
+Put RAnyOne 820 Ω from ANY_RAW to EMBER, CAnyOne 68 nF from EMBER to ground, RAnyTwo 1.8 kΩ from EMBER to LANTERN, CAnyTwo 100 nF from LANTERN to ground, and RAnyLoad 47 kΩ from LANTERN to ground.
+Put RAllOne 1.2 kΩ from ALL_RAW to DEW, CAllOne 47 nF from DEW to ground, RAllTwo 2.2 kΩ from DEW to MEADOW, CAllTwo 82 nF from MEADOW to ground, and RAllLoad 68 kΩ from MEADOW to ground.
+Run a transient simulation through exactly 14.73 ms.`]})
+  }),{GEMINI_API_KEY:'mock',PARTS:{prepare(){return {bind(){return {async all(){return {results:[
+    {q:'1N4148',mpn:'1N4148',id:'test-only',manufacturer:'onsemi',category:'diode',description:'Silicon switching diode',package:'DO-35',pin_count:2}
+  ]};}};}};}}});
+  const result=(await response.text()).trim().split('\n').map(JSON.parse).at(-1);
+  assert.equal(result.answer?.kind,'proposal',JSON.stringify(result));
+  const graph=result.answer.graph;
+  assert.equal(graph.components.length,23);
+  assert.equal(graph.transientStopUs,14730);
+  assert.equal(graph.components.filter(p=>p.modelPart==='1N4148').length,6);
+  assert.deepEqual(graph.components.filter(p=>p.type==='pulse').map(p=>[p.pulseRiseUs,p.pulseFallUs]),[[19,27],[19,27],[19,27]]);
+  const profile=scope.resolveStudioSimulation(graph);
+  assert.ok(profile);
+  const deck=profile.makeDeck(), deckHash=createHash('sha256').update(deck).digest('hex');
+  assert.equal((deck.match(/1\.9e-5 2\.7e-5/g)||[]).length,3);
+  assert.equal(scope.checkStudioSimulationDeck(graph,deck,true),null);
+  const wrongEdge=deck.replace('1.9e-5 2.7e-5','1e-7 2.7e-5');
+  assert.match(scope.checkStudioSimulationDeck(graph,wrongEdge,true),/source settings for VKite/);
+  assert.match(scope.checkStudioSimulationDeck(graph,deck.replace(/^(DDKiteAny) (\w+) (\w+)/m,'$1 $3 $2'),true),/pin connections for DKiteAny/);
+  assert.match(scope.checkStudioSimulationDeck(graph,deck.replace(/^(RRAnyPull \w+ \w+ )[^\n]+/m,'$1'+'1e+3'),true),/different values.*RAnyPull/);
+  assert.match(scope.checkStudioSimulationDeck(graph,deck.replace(/^(tran \S+ )\S+/m,'$1'+'1.4e-2'),true),/different stop time/);
+  await scope.onmessage({data:{graph,runId:1,revision:'a'.repeat(64),profileId:profile.id,deckHash}});
+  const run=inbox.shift();
+  assert.equal(run.error,undefined);
+  assert.ok(Math.abs(run.probe.time.at(-1)-.01473)<1e-11);
+  const peak=n=>Math.max(...run.probe.columns['s'+profile.probes.nets[n]]);
+  assert.ok(peak('LANTERN')>peak('MEADOW'));
+  t.diagnostic('Verified all three 19/27 µs pulse edges in the deck. Final sample: '+run.probe.time.at(-1)+' s; '+run.probe.time.length+' samples.');
+});
+
+test('fifty fresh request cases exercise pre-approval checks with controlled model proposals', {timeout: 45000}, async t=>{
+  const origin='https://test.invalid';
+  const cases=[];
+  const pulse=(ref,net)=>({ref,type:'pulse',value:5,terminals:[net,'0'],pulseHighUs:530,pulsePeriodUs:2300});
+  const passive=(ref,type,value,a,b)=>({ref,type,value,terminals:[a,b]});
+  const dc=(ref,value,a)=>({ref,type:'vdc',value,terminals:[a,'0']});
+  const sine=(ref,value,a,sineHz)=>({ref,type:'vac',value,terminals:[a,'0'],sineHz});
+  const d=(ref,a,b)=>({ref,type:'diode',value:0,terminals:[a,b]});
+  const r=(ref,value,a,b)=>passive(ref,'resistor',value,a,b);
+  const c=(ref,value,a,b)=>passive(ref,'capacitor',value,a,b);
+  const l=(ref,value,a,b)=>passive(ref,'inductor',value,a,b);
+  const phrases=[
+    'All pulse sources have 16 µs rise and 32 µs fall.',
+    'Set the rise time to 21 µs on both VFlint and VAsh.',
+    'Use fall times of 42 µs for VFlint and VAsh.',
+    'Every pulse source should rise in 24 µs and fall in 38 µs.',
+    'Both pulse sources use 18 µs rise and 31 µs fall.',
+  ];
+  const expected=[[16,32],[21,undefined],[undefined,42],[24,38],[18,31]];
+  const layouts=[
+    ['compare two RC charging branches',[r('RWest',2300,'P','N1'),c('CWest',53e-9,'N1','0'),r('REast',3300,'Q','N2'),c('CEast',75e-9,'N2','0')]],
+    ['compare two RL loads',[r('RWest',33,'P','N1'),l('LWest',.0033,'N1','0'),r('REast',56,'Q','N2'),l('LEast',.0027,'N2','0')]],
+    ['combine two inputs through a resistive summer',[r('RWest',510,'P','N1'),r('REast',730,'Q','N1'),r('RLoad',2100,'N1','0')]],
+    ['feed an output through two diode branches',[d('DWest','P','N1'),d('DEast','Q','N1'),r('RLoad',2100,'N1','0'),c('CMemory',33e-9,'N1','0')]],
+    ['compare a capacitive feedthrough with an inductive one',[c('CWest',47e-9,'P','N1'),r('RWest',2300,'N1','0'),l('LEast',.001,'Q','N2'),r('REast',2100,'N2','0')]],
+  ];
+  for(const [k,[context,parts]] of layouts.entries()){
+    for(const [j,phrase] of phrases.entries()){
+      const us=7301+k*100+j*7;
+      cases.push({prompt:'For lab, '+context+'. '+phrase+' Simulate for '+(us/1000)+' ms.',
+        parts:[pulse('VFlint','P'),pulse('VAsh','Q'),...parts],us,edges:expected[j]});
+    }
+  }
+
+  function exact(context,lines,parts,options={}){
+    cases.push({prompt:context+'\nParts:\n'+lines.join('\n')+'\nEnd parts.\nRun for 7.517 ms.',
+      parts,us:7517,expected:structuredClone(parts),...options});
+  }
+  for(const [input,r1,r2] of [[5,1100,1700],[9,1300,2700],[7,1600,3900],[3,1800,5100],[12,2400,6800]]){
+    exact('Check a '+input+' V divider before lab.',[
+      'VStone: '+input+' V DC from IN to 0','RRoof: '+r1+' Ω from IN to OUT','RFloor: '+r2+' Ω from OUT to 0'
+    ],[dc('VStone',input,'IN'),r('RRoof',r1,'IN','OUT'),r('RFloor',r2,'OUT','0')],{peak:['OUT',input*r2/(r1+r2)]});
+  }
+  for(const [label,lines,parts] of [
+    ['RC low-pass',['VCreek: 1 V peak sine at 691 Hz from IN to 0','RBack: 2.2 kΩ from IN to OUT','CFlask: 47 nF from OUT to 0'],[sine('VCreek',1,'IN',691),r('RBack',2200,'IN','OUT'),c('CFlask',47e-9,'OUT','0')]],
+    ['RC high-pass',['VCreek: 1 V peak sine at 1139 Hz from IN to 0','CFlask: 68 nF from IN to OUT','RBack: 1.8 kΩ from OUT to 0'],[sine('VCreek',1,'IN',1139),c('CFlask',68e-9,'IN','OUT'),r('RBack',1800,'OUT','0')]],
+    ['RL series branch',['VCreek: 1 V peak sine at 875 Hz from IN to 0','RBack: 39 Ω from IN to OUT','LCore: 560 µH from OUT to 0'],[sine('VCreek',1,'IN',875),r('RBack',39,'IN','OUT'),l('LCore',.00056,'OUT','0')]],
+    ['series RLC',['VCreek: 1 V peak sine at 639 Hz from IN to 0','RBack: 120 Ω from IN to MID','LCore: 5.6 mH from MID to OUT','CFlask: 47 nF from OUT to 0'],[sine('VCreek',1,'IN',639),r('RBack',120,'IN','MID'),l('LCore',.0056,'MID','OUT'),c('CFlask',47e-9,'OUT','0')]],
+    ['half-wave rectifier',['VCreek: 4 V peak sine at 821 Hz from IN to 0','DReed: silicon diode anode at IN, cathode at OUT','RBack: 1.6 kΩ from OUT to 0'],[sine('VCreek',4,'IN',821),d('DReed','IN','OUT'),r('RBack',1600,'OUT','0')]],
+  ])exact('Draw this '+label+' with the exact ordered connections.',lines,parts);
+
+  const base=[pulse('VFlint','P'),pulse('VAsh','Q'),r('RCopper',820,'P','N1'),r('RSlate',910,'Q','N1'),r('RLoad',2700,'N1','0')];
+  const wrong=[dc('VStone',8,'IN'),r('RRoof',1300,'IN','OUT'),r('RFloor',2200,'OUT','0')];
+  const correctLines=['VStone: 8 V DC from IN to 0','RRoof: 1300 Ω from IN to OUT','RFloor: 2200 Ω from OUT to 0'];
+  const reject=(prompt,parts=base)=>cases.push({prompt,parts,reject:true});
+  reject('Give all three pulse sources a rise time of 33 µs.');
+  reject('Set VFlint to 19 µs rise. Both pulse sources should have 24 µs rise.');
+  reject('Use a 3 ms period and high for 5 ms on both pulse sources.');
+  reject('I need both pulse sources to wait 12 ms before starting. Run for 7 ms.');
+  reject('Run for 8 ms. Run for 12 ms.');
+  reject('Use a 0.25 µs rise on every pulse source.');
+  exact('Never add a part to this complete list.',correctLines,[...wrong,r('RSpare',910,'IN','0')],{reject:true});
+  exact('Keep the load resistance as written.',correctLines,wrong.map(p=>p.ref==='RFloor'?{...p,value:2700}:p),{reject:true});
+  exact('Check the exact supply and load pins.',correctLines,wrong.map(p=>p.ref==='VStone'?{...p,terminals:['0','IN']}:p),{reject:true});
+  exact('Do not substitute this explicitly ordered diode.',[
+    'VStone: 4 V peak sine at 703 Hz from IN to 0','DRing: silicon diode anode at IN, cathode at OUT','RFloor: 2200 Ω from OUT to 0'
+  ],[sine('VStone',4,'IN',703),d('DRing','OUT','IN'),r('RFloor',2200,'OUT','0')],{reject:true});
+  for(const [prompt,kind] of [
+    ['Thanks, that explained it.','chat'],['What kind of things can you help with?','chat'],
+    ['Can I get a PCB layout with copper pours?','unsupported'],
+    ['What should I clarify before you draw this?','clarify'],['Hi, are you there?','chat'],
+  ])cases.push({prompt,kind});
+  assert.equal(cases.length,50);
+  assert.equal(new Set(cases.map(x=>x.prompt)).size,50);
+  let current;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output_text:JSON.stringify(current.kind?
+    {kind:current.kind,message:'Control response for this test.',unsupported:{why:'feature',items:['PCB layout']}}:
+    {kind:'proposal',title:'Fresh circuit check',message:'Review this circuit.',parts:current.parts})}));
+  const {scope,inbox}=await bootWorker();
+  let accepted=0,stopped=0,controls=0,solved=0;
+  for(const [i,x] of cases.entries()){
+    current=x;
+    const response=await ohmspireApi(new Request(origin+'/_preview/ask',{method:'POST',
+      headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json'},
+      body:JSON.stringify({turns:[x.prompt]})
+    }),{GEMINI_API_KEY:'test',OHMSPIRE_BACKOFF_MS:'0',OHMSPIRE_JITTER_MS:'0'});
+    const out=(await response.text()).trim().split('\n').map(JSON.parse).at(-1);
+    const label='Case '+(i+1)+': '+x.prompt+' | '+JSON.stringify(out);
+    if(x.reject){assert.notEqual(out.answer?.kind,'proposal',label);stopped++;continue;}
+    if(x.kind){assert.equal(out.answer?.kind,x.kind,label);assert.equal(out.answer.graph,undefined,label);controls++;continue;}
+    assert.equal(out.answer?.kind,'proposal',label);accepted++;
+    const graph=out.answer.graph;
+    assert.equal(graph.transientStopUs,x.us,label);
+    assert.equal(graph.components.length,x.parts.length+1,label);
+    if(x.edges)assert.deepEqual(graph.components.filter(p=>p.type==='pulse').map(p=>[p.pulseRiseUs,p.pulseFallUs]),[x.edges,x.edges],label);
+    const profile=scope.resolveStudioSimulation(graph,m=>assert.fail(label+' | '+m));
+    assert.ok(profile,label);
+    const deckHash=createHash('sha256').update(profile.makeDeck()).digest('hex');
+    await scope.onmessage({data:{graph,runId:i+1,revision:'b'.repeat(64),profileId:profile.id,deckHash}});
+    const run=inbox.shift();
+    assert.equal(run.error,undefined,label+' | '+run.error);
+    assert.ok(Math.abs(run.probe.time.at(-1)-x.us/1e6)<1e-11,label);
+    if(x.peak){
+      const expected=x.peak[1], measured=run.probe.columns['s'+profile.probes.nets[x.peak[0]]].at(-1);
+      assert.ok(Math.abs(measured-expected)<1e-9,label+' | '+measured);
+    }
+    solved++;
+  }
+  t.diagnostic(accepted+' accepted and '+solved+' solved in WASM; '+stopped+' intentionally invalid rejected; '+controls+' non-design controls. Model replies mocked.');
+});

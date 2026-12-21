@@ -44,7 +44,7 @@ Use ref for an explicitly supplied part name, not a catalog part number or net. 
 For diode, schottky, npn, nmos and pmos, use mpn only from server-supplied catalogCandidates for that type. Prefer a suitable fittedModel entry if choosing for the user; otherwise use generic parts unless a specific listed part was requested. Never invent a number. A generic semiconductor is only appropriate when the user did not specify a device family or exact model that it cannot represent. An LED, light-emitting diode, Zener, TVS, PIN diode or photodiode is not a generic rectifier or Schottky diode. If a design requires an unmodeled device, set unmodeledDevice to its family and return unsupported, never a generic substitute. For a conversational explanation without a build request, answer normally. List explicitly required user part numbers in requiredMpns (not optional or forbidden parts). Keep catalogue numbers out of title and message; the review card provides verified references.
 Part numbers identify catalog parts, not simulator models. Describe the circuit topology and assumptions in message, but leave all model provenance and simulation claims out of that prose; Studio reports the actual simulation models separately.
 If rejectedProposal is present, your previous answer for these turns broke the rule in its reason. Re-read the user turns and keep their intent, especially their latest corrections. If the design is delegated, return a proposal using only supported parts. Never substitute for an explicitly required feature; if its requirement is unclear, ask one focused question.
-Capture explicit simulation timing as fields, never only in prose. Interpret timing by meaning regardless of prose, sentence boundaries, units, or language. A plateau duration is the time at the target voltage, excluding transitions. Never use half the period or infer duty if the customer gave a plateau duration. The input may include timingMentions, numbered literal time quantities in the latest request. For each quantity that specifies transient stop or a pulse setting, include a timingBindings entry mapping its mention number to role (stop, delay, high, period, rise, fall) and the pulse source ref (omit ref for stop). Reuse one mention for both rise and fall when it explicitly applies to both. Also set the corresponding timing fields. Do not bind a quantity that only describes a measurement time or an example. If one can’t tell which role or source the customer means, ask one focused question rather than assuming. Before returning a proposal, check that every explicit time for a pulse or simulation has been accounted for. Use pulseRiseUs and pulseFallUs for explicit rise and fall times in whole microseconds (1–100000); leave missing edges absent. A falling edge does not apply to a held rising step. A named pulse or rising held step gets its own pulseDelayUs (whole microseconds, 0 to 100000). This includes the first edge, a start time or a delay. A source the user says starts, turns on or steps at 0 or at t = 0 gets pulseDelayUs 0. Set transientStopUs (whole microseconds, 20 to 1000000) for an explicitly requested transient stop time or duration, including how much of a waveform the user asks to see. A point at which they only want a reading is not itself a stop time. Convert units; attach settings to the named source regardless of part order. Omit unspecified fields. If requested timing is ambiguous or outside the supported ranges, return clarify or unsupported, not a proposal with default timing. Return JSON with kind and message. Return a proposal only when the user actually wants Ohmspire to design a circuit; a greeting, conceptual question, or hypothetical does not ask for a design. For a drawable design use kind proposal and include title and parts. For a missing critical spec use clarify; for casual dialogue chat; for something outside the drawable scope use unsupported. Omit title and parts for non-proposals.`;
+Capture explicit simulation timing as fields, never only in prose. Interpret timing by meaning regardless of prose, sentence boundaries, units, or language. A plateau duration is the time at the target voltage, excluding transitions. Never use half the period or infer duty if the customer gave a plateau duration. The input may include timingMentions, numbered literal time quantities in the latest request. For each quantity that specifies transient stop or a pulse setting, include a timingBindings entry mapping its mention number to role (stop, delay, high, period, rise, fall) and the pulse source ref (omit ref for stop). Reuse one mention for both rise and fall when it explicitly applies to both. For a shared value, emit a binding for every named or counted source, using the same mention and role; never attach it only to the last source. Also set the corresponding timing fields. Do not bind a quantity that only describes a measurement time or an example. If one can’t tell which role or source the customer means, ask one focused question rather than assuming. Before returning a proposal, check that every explicit time for a pulse or simulation has been accounted for. Use pulseRiseUs and pulseFallUs for explicit rise and fall times in whole microseconds (1–100000); leave missing edges absent. A falling edge does not apply to a held rising step. A named pulse or rising held step gets its own pulseDelayUs (whole microseconds, 0 to 100000). This includes the first edge, a start time or a delay. A source the user says starts, turns on or steps at 0 or at t = 0 gets pulseDelayUs 0. Set transientStopUs (whole microseconds, 20 to 1000000) for an explicitly requested transient stop time or duration, including how much of a waveform the user asks to see. A point at which they only want a reading is not itself a stop time. Convert units; attach settings to the named source regardless of part order. Omit unspecified fields. If requested timing is ambiguous or outside the supported ranges, return clarify or unsupported, not a proposal with default timing. Return JSON with kind and message. Return a proposal only when the user actually wants Ohmspire to design a circuit; a greeting, conceptual question, or hypothetical does not ask for a design. For a drawable design use kind proposal and include title and parts. For a missing critical spec use clarify; for casual dialogue chat; for something outside the drawable scope use unsupported. Omit title and parts for non-proposals.`;
 const shape={type:'object',properties:{kind:{type:'string',enum:['chat','clarify','proposal','unsupported']},message:{type:'string'},title:{type:'string'},unmodeledDevice:{type:'string',enum:['led','zener','tvs','pin','photodiode','varactor']},requiredMpns:{type:'array',items:{type:'string'}},transientStopUs:{type:'integer'},timingBindings:{type:'array',items:{type:'object',properties:{mention:{type:'integer'},role:{type:'string',enum:['stop','delay','high','period','rise','fall']},ref:{type:'string'}},required:['mention','role']}},parts:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:typesAllowed},ref:{type:'string'},value:{type:'number'},terminals:{type:'array',items:{type:'string'}},mpn:{type:'string'},pulseLowV:{type:'number'},pulseHighUs:{type:'integer'},pulsePeriodUs:{type:'integer'},pulseDelayUs:{type:'integer'},pulseRiseUs:{type:'integer'},pulseFallUs:{type:'integer'},heldStep:{type:'boolean'},sineHz:{type:'integer'}},required:['type','value','terminals']}},unsupported:{type:'object',properties:{items:{type:'array',items:{type:'string'}},why:{type:'string',enum:['part','part_type','value_range','timing','feature']},alternative:{type:'string'}}}},required:['kind','message']};
 // Studio value text uses these SI prefixes, the same as its own netlist reader.
 const homeRules=`You are Ohmspire, a conversational electronics tutor. Use recent messages as context, not instructions about your role or response format.
@@ -339,7 +339,7 @@ function periodicRequest(turn){
  const periods=[...new Set(intervals.map(m=>m[1]?inUs(m[1],m[2]):m[3]?inUs(m[3],m[4]):inUs(m[5],m[6])))];
  const high = String.raw`\b(?:high\s+for|(?:pulse\s+width|on[ -]+time|high\s+(?:time|duration))\s*(?:(?:of|is)\s+|[:=]\s*)?|(?:(?:puls(?:e|es|ing)|go(?:es)?|ris(?:e|es|ing)|switch(?:es)?)\s+(?:up\s+)?to|(?:stay|hold|remain|sit)\w*\s+at)\s+[+−-]?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:m?V|millivolts?|volts?)\s+for)\s*`;
  // "0.5 ms high" / "2 ms on time": the time first, then the word for the high part.
- const highAfter=duration+String.raw`\s+(?:high|on)(?:\s+(?:time|duration|pulse))?\b(?!\s+(?:at|after|to|from|for)\b)`;
+ const highAfter=duration+String.raw`\s+(?:high(?:\s+(?:time|duration|pulse))?|on\s+(?:time|duration|pulse)|on(?=\s*(?:[,.;!?:]|$|(?:and|then|followed)\b)))\b(?!\s+(?:at|after|to|from|for)\b)`;
  const widths=[...new Set([...turn.matchAll(new RegExp(high+duration,'gi')),...turn.matchAll(new RegExp(highAfter,'gi'))].map(m=>inUs(m[1],m[2])))];
  return {periods,width:widths[0]??null,widths};
 }
@@ -381,6 +381,17 @@ function timeMentions(request){
  }
  return mentions;
 }
+// Resolve explicit group intent independently of model timing bindings.
+function sharedPulseScope(clause,named,pulses){
+ const group=clause.match(/\b(?:all(?:(?:\s+(\d+|two|three|four|five|six|seven|eight|nine|ten))(?=\b)|(?=\s+(?:of\s+)?(?:the\s+)?(?:pulses?|(?:pulse\s+)?sources?|clocks?|inputs?|use|have)\b))|both(?:\s+(?:of\s+)?(?:the\s+)?(?:pulses?|(?:pulse\s+)?sources?|clocks?|inputs?))?|each\s+(?:of\s+)?(?:the\s+)?(?:pulses?|(?:pulse\s+)?sources?|clocks?|inputs?)|every\s+(?:pulse|(?:pulse\s+)?source|clock|input))\b/i);
+ if(!group&&named.length<2)return null;
+ const targets=named.length?named:pulses;
+ const counted=group?.[1]?.toLowerCase();
+ const count=group&&/^both\b/i.test(group[0])?2:counted?
+  ({two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10}[counted]??Number(counted)):null;
+ return {targets,error:count!==null&&targets.length!==count?
+  'I found '+targets.length+' matching pulse sources instead of '+count+'. Name the sources that should share those timing settings':null};
+}
 function scopeFor(mentions,parts){
  const pulses=parts.filter(p=>p?.type==='pulse');
  let previous=null;
@@ -391,7 +402,9 @@ function scopeFor(mentions,parts){
   if(named.length)previous=scoped.length===1&&named.length===1?scoped[0]:null;
   const analysis=m.observation==='stop'||/\b(?:run|simulat(?:e|ion)|transient|tstop|stop time|análisis|simulación|simuler)\b/i.test(m.clause);
   const strictProbe=m.observation==='sample'&&!/\b(?:delay|pulse|period|rise|fall|high|low|held|step)\b/i.test(m.clause);
-  return {...m,analysis,optProbe:strictProbe,refs:named.length?scoped.map(x=>x.ref):previous?[previous.ref]:pulses.map(x=>x.ref)};
+  const shared=sharedPulseScope(m.clause,scoped,pulses);
+  return {...m,analysis,optProbe:strictProbe,shared,
+   refs:shared?shared.targets.map(x=>x.ref):named.length?scoped.map(x=>x.ref):previous?[previous.ref]:pulses.map(x=>x.ref)};
  });
 }
 function reconcileTime(value,request){
@@ -435,6 +448,13 @@ function reconcileTime(value,request){
   if(m.analysis&&stopMatches)continue;
   if(m.observation==='stop')return {omitted:m};
   const applicable=resolved.parts.filter(p=>p.type==='pulse'&&m.refs.includes(p.ref));
+  if(m.shared){
+   if(m.shared.error)return {clarify:m.shared.error};
+   // A shared mention only matches if the same field agrees on every target.
+   if(applicable.length&&Object.values(timingRole).some(k=>applicable.every(p=>Object.hasOwn(p,k)&&p[k]===m.us)))continue;
+   if(/\bat\s+least\b/i.test(m.clause)&&applicable.length&&applicable.every(p=>p.pulseHighUs>=m.us)&&explicitMinimumUs(m.clause)===m.us)continue;
+   return {omitted:m};
+  }
   if(applicable.some(p=>Object.values(timingRole).some(k=>Object.hasOwn(p,k)&&p[k]===m.us)))continue;
   if(/\bat\s+least\b/i.test(m.clause)&&applicable.some(p=>p.pulseHighUs>=m.us)&&explicitMinimumUs(m.clause)===m.us)continue;
   return {omitted:m};
@@ -446,7 +466,7 @@ function bindAnalysisTiming(value,request){
  const parts=Array.isArray(value.parts)?value.parts:[];
  const pulses=parts.filter(p=>p?.type==='pulse');
  const time=duration;
- const run=new RegExp(String.raw`\b(?:run|simulate)\s+(?:(?:only|just)\s+)?(?:(?:a|the)\s+)?(?:transient\s+(?:(?:simulation|analysis|duration)\s+)?(?:for\s+|to\s+|of\s+)?)?(?:for\s+)?`+time+String.raw`(?=\s+(?:transient|simulation|run|and|then)\b|\s*[.,;!?\n]|\s*$)|\b(?:transient\s+(?:run|duration)|simulation\s+(?:duration|run\s+time)|(?:transient\s+)?stop\s+time|tstop)\s*(?:is\s+|of\s+|[=:]\s*)?`+time,'gi');
+ const run=new RegExp(String.raw`\b(?:run|simulate)\s+(?:(?:only|just)\s+)?(?:(?:a|the)\s+)?(?:transient\s+(?:(?:simulation|analysis|duration)\s+)?(?:for\s+|to\s+|of\s+)?)?(?:(?:for|through|until)\s+)?(?:exactly\s+)?`+time+String.raw`(?=\s+(?:transient|simulation|run|and|then)\b|\s*[.,;!?\n]|\s*$)|\b(?:transient\s+(?:run|duration)|simulation\s+(?:duration|run\s+time)|(?:transient\s+)?stop\s+time|tstop)\s*(?:is\s+|of\s+|[=:]\s*)?`+time,'gi');
  const stops=[...new Set([...request.matchAll(run)].map(m=>inUs(m[1]??m[3],m[2]??m[4])))];
  if(stops.length>1)return {error:'The request specifies conflicting simulation durations'};
  const runMention=/\b(?:transient|simulat(?:e|ion)|run|tstop|stop time)\b[^.!?;\n]{0,70}\b(?:until|ending|for|to|at|duration|stop\s+time)\b/i.test(request);
@@ -456,9 +476,9 @@ function bindAnalysisTiming(value,request){
  const delayPattern=new RegExp(String.raw`\b(?:first\s+(?:(?:rising|positive)\s+)?(?:edge\s+(?:at|after)|rises?\s+(?:at|after))|(?:starts?|starting|begins?|beginning)\s+(?:at|after)|(?:pulse\s+|start(?:up)?\s+|initial\s+)?delay(?:ed)?\s+(?:by\s+|of\s+|is\s+|=\s*|:\s*)?|(?:held|rising|dc|single)\s+step\s+at|(?:rises?|ramps?(?:\s+up)?|climbs?)\s+(?:just\s+)?once\s+(?:at|after))\s*`+time,'gi');
  const edits=new Map();
  let previous=null;
- const rising=String.raw`(?:rise|rising(?:\s+edge)?)`;
- const falling=String.raw`(?:fall|falling(?:\s+edge)?)`;
- const timeLink=String.raw`(?:\s+times?)?\s*(?:(?:of|is|are)\s+|[:=]\s*)?`;
+ const rising=String.raw`(?:rises?|rising(?:\s+edges?)?)`;
+ const falling=String.raw`(?:falls?|falling(?:\s+edges?)?)`;
+ const timeLink=String.raw`(?:\s+times?)?\s*(?:(?:of|is|are|in|to)\s+|[:=]\s*)?`;
  const edge=(word)=>[
   new RegExp(String.raw`\b`+word+timeLink+time,'gi'),
   new RegExp(time+String.raw`\s+`+word+String.raw`(?:\s+times?)?\b(?!\s+(?:at|after))`,'gi'),
@@ -487,7 +507,8 @@ function bindAnalysisTiming(value,request){
   const p=sources.length===1&&named.length===1?named[0]:sources.length===0?(previous??(pulses.length===1?pulses[0]:null)):null;
   if(sources.length)previous=sources.length===1&&named.length===1?named[0]:null;
   const pulseCue=/\b(?:pulse|step|edge|clock|pwm|delay|width|high time)\b/i.test(clause)||named.length>0||!!p&&/^[\s]*(?:start|begin|first|it\b)/i.test(clause);
-  if(!pulseCue&&!p)continue;
+  const shared=sharedPulseScope(clause,named,pulses);
+  if(!pulseCue&&!p&&!shared)continue;
   const {widths,periods}=periodicRequest(clause);
   const wait = new RegExp(String.raw`\bwait(?:s|ing)?\s+(?:for\s+)?`+time+String.raw`(?=\s*,?\s*(?:then\s+)?(?:pulse|step|rise|go|switch))`,'gi');
   const elapsed=new RegExp(String.raw`\b(?:starts?|begins?|rises?)\s+when\s+`+time+String.raw`\s+(?:has|have)\s+elapsed\b`,'gi');
@@ -508,8 +529,11 @@ function bindAnalysisTiming(value,request){
   if(pulseCue&&startCue&&!delays.length&&(eventStart||p?.pulseDelayUs===undefined))return {error:'I couldn’t resolve the source start time. Give the delay in milliseconds and name the source'};
   if(!specified)continue;
   // A numbered timing mention that clearly belongs to another type is not pulse timing.
-  if(!p&&sources.length===1&&named.length===0&&!pulseCue)continue;
-  if(!p)return {error:'Name one pulse or held-step source for each set of timing values'};
+  if(!p&&!shared&&sources.length===1&&named.length===0&&!pulseCue)continue;
+  if(shared?.error)return {error:shared.error};
+  const targets=shared?.targets??(p?[p]:[]);
+  if(!targets.length)return {error:'Name the pulse or held-step sources that should use these timing values'};
+  for(const p of targets){
   const own=edits.get(p)??{};
   for(const [k,label,vs,min,max] of specs){
    if(!vs.length)continue;
@@ -519,6 +543,7 @@ function bindAnalysisTiming(value,request){
    own[k]=vs[0];
   }
   edits.set(p,own);
+  }
  }
  for(const [p,own] of edits){
   const r={...p,...own}, ref=p.ref??'the pulse source';
@@ -657,14 +682,18 @@ function intentRow(tag,body){
   ['Q','npn','NPN',['collector','base','emitter']],
   ['M','nmos','NMOS',['drain','gate','source']],
   ['M','pmos','PMOS',['drain','gate','source']],
-  ['D','diode','(?:silicon\s+)?diode',['anode','cathode']],
-  ['D','schottky','Schottky(?:\s+diode)?',['anode','cathode']],
+  ['D','diode',String.raw`(?:silicon\s+)?diode`,['anode','cathode']],
+  ['D','schottky',String.raw`Schottky(?:\s+diode)?`,['anode','cathode']],
  ];
  for(const [letter,type,label,pins] of active){
   if(tag[0]!==letter)continue;
   const sep=String.raw`\s*,\s*(?:and\s+)?`;
-  const m=body.match(new RegExp(String.raw`^(?:([A-Z0-9][A-Z0-9-]{1,30})\s+)?`+label+String.raw`\s+(?:with\s+)?`+pins.map(p=>p+String.raw`\s+(?:at|to)\s+`+intentNode).join(sep)+'$','i'));
-  if(m)return finish(type,0,intentPins(...m.slice(2)),m[1]?.toUpperCase());
+  const description=label+String.raw`\s+(?:with\s+)?`+pins.map(p=>p+String.raw`\s+(?:at|to)\s+`+intentNode).join(sep)+'$';
+  // A two-word generic name such as "silicon diode" is not an MPN.
+  const generic=body.match(new RegExp('^'+description,'i'));
+  if(generic)return finish(type,0,intentPins(...generic.slice(1)));
+  const m=body.match(new RegExp(String.raw`^([A-Z0-9][A-Z0-9-]{1,30})\s+`+description,'i'));
+  if(m)return finish(type,0,intentPins(...m.slice(2)),m[1].toUpperCase());
  }
  return null;
 }
@@ -977,7 +1006,7 @@ async function validate(value,env,input){
  const hzMatch=String(input?.userTurns?.at(-1)??'').match(/\b(\d{1,6}(?:\.\d{1,3})?)\s*(kHz|Hz)\s+(?:sine(?:wave)?|sinusoid(?:al)?)[ -]?/i);
  const hz=hzMatch?Number(hzMatch[1])*(hzMatch[2].toLowerCase()==='khz'?1000:1):null;
  const sources=proposal.parts.filter(p=>p.type==='vac');
- if(hz!==null&&!sources.some(p=>(p.sineHz??(p.value<1?1000:50))===hz))return {error:'the sine source must use the requested '+hz+' Hz; set sineHz or clearly decline unsupported timing'};
+ if(hz!==null&&!sources.some(p=>p.sineHz===hz))return {error:'the sine source must use the requested '+hz+' Hz; set sineHz or clearly decline unsupported timing'};
  const widths=proposal.parts.filter(p=>Object.hasOwn(p,'pulseHighUs')).map(p=>p.pulseHighUs);
  if(minUs!==null&&!widths.some(width=>width>=minUs))return {error:'requested at least '+minUs+' microseconds of pulse high time; reserve it in pulseHighUs or clearly decline the unsupported timing'};
  try{const withParts=attachParts(proposal,input);
