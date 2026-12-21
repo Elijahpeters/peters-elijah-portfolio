@@ -81,7 +81,8 @@ if(box&&go&&out&&app){
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground',
-  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter'};
+  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter',
+  led:'LED',zener:'Zener diode',pnp:'PNP transistor'};
  // Loaded after this file, so look it up when a message is sent.
  const reader=()=>globalThis.ohmspireCircuitInput;
  // A pasted netlist, or a circuit graph with no layout, is drawn by automatic placement.
@@ -89,7 +90,7 @@ if(box&&go&&out&&app){
   return {example:'circuit-project',name:graph.title,structured:JSON.stringify(graph),autoLayout:true,notes,source:{graph},
    parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({ref,type,kind:partName[type],value}))};
  }
- const refPrefix={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M'};
+ const refPrefix={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q'};
  const validRef=(part,name)=>/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(name)&&name[0].toUpperCase()===(refPrefix[part.type]??part.ref[0].toUpperCase())&&!['SCHEMATIC_RETURN','CONSTRUCTOR'].includes(name.toUpperCase());
  const units={vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H'};
  const sampleValue={vdc:'31 V',resistor:'39 Ω',capacitor:'10 µF',inductor:'470 µH',vac:'9 V RMS',pulse:'0 to 5 V'};
@@ -291,7 +292,7 @@ if(box&&go&&out&&app){
    withdraw();
    const list=document.createElement('ul');list.className='studio-ask-out';
    const fields=[];
-   const semiconductorTypes=new Set(['diode','schottky','npn','nmos','pmos']);
+   const semiconductorTypes=new Set(['diode','schottky','npn','nmos','pmos','led','zener','pnp']);
    for(const part of proposal.parts){
     const item=document.createElement('li');
     const caption=part.ref+(part.kind?' ('+part.kind+')':'')+': ';
@@ -677,7 +678,8 @@ if(app&&card&&runBtn){
   return {f:1e-6,u:'µ'+unit};
  };
  const describe={resistor:'pin 1 to pin 2',capacitor:'pin 1 to pin 2',inductor:'pin 1 to pin 2',vdc:'+ to −',vac:'+ to −',pulse:'+ to −',
-  diode:'anode to cathode',schottky:'anode to cathode',npn:'collector to emitter',nmos:'drain to source',pmos:'drain to source',motor:'+ to −',and:'output',schmitt:'output'};
+  diode:'anode to cathode',schottky:'anode to cathode',npn:'collector to emitter',nmos:'drain to source',pmos:'drain to source',motor:'+ to −',and:'output',schmitt:'output',
+  led:'anode to cathode',zener:'anode to cathode',pnp:'emitter to collector'};
  function traces(hit){
   const {probe,probes}=lastRun, col=i=>probe.columns[probes.list[i].name], zero=probe.time.map(()=>0);
   const node=n=>n==='0'?zero:Object.hasOwn(probes.nets,n)?col(probes.nets[n]):null;

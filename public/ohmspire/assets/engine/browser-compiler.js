@@ -19,9 +19,9 @@ const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
-const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET'};
+const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT'};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
-const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`};
+const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`};
 const aliases={IN:'VIN',OUT:'VOUT'};
 const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
 class FloatToken {constructor(value){this.value=value;}}

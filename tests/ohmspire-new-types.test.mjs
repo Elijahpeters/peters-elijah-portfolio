@@ -1,0 +1,104 @@
+// Part types added after the first eleven: each one goes through the real
+// Studio path (graph reader, automatic layout and compiler, admission check,
+// simulation profile) and runs in the shipped ngspice 47 WASM.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { createHash } from 'node:crypto';
+
+const assets = new URL('../public/ohmspire/assets/engine/', import.meta.url);
+const file = name => readFileSync(new URL(name, assets));
+const ground = { ref: 'GND', type: 'ground', value: '0 V', pins: { REF: '0' } };
+
+async function boot() {
+  const inbox = [];
+  const allowed = new Set(['./ngspice.js', './series-rl.js', './simulation-profile.js']);
+  const scope = vm.createContext({
+    console, crypto, TextEncoder, TextDecoder, URL, performance, structuredClone,
+    WorkerGlobalScope: class {}, location: { href: 'http://localhost/series-worker.js' },
+    postMessage: m => inbox.push(m),
+    fetch: async name => { assert.equal(name, './ngspice.wasm'); return { ok: true, arrayBuffer: async () => Uint8Array.from(file(name)).buffer }; },
+    importScripts: (...names) => names.forEach(n => { assert.ok(allowed.has(n)); vm.runInContext(file(n).toString(), scope, { filename: n }); }),
+  });
+  scope.self = scope;
+  vm.runInContext(file('series-worker.js').toString(), scope);
+  for (let n = 0; n < 100 && !inbox.length; n++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(inbox.shift()?.ready, true);
+  for (const f of ['netlist-input.js', 'compiler-symbols.js', 'browser-compiler.js', 'auto-layout.js', 'fixture-policy.js', 'graph-admission.js'])
+    vm.runInContext(file(f).toString(), scope, { filename: f });
+  const admit = scope.createSchematicGraphAdmission(scope.reviewPolicy.symbols).admit;
+  return async function check(raw) {
+    const graph = scope.ohmspireCircuitInput.parseGraph(raw);
+    const candidate = scope.ohmspireAutoLayout(graph, scope.ohmspireCompilerSymbols, scope.ohmspireCompile, performance.now() + 8000, 1500, 1)[0];
+    assert.ok(candidate, raw.title + ': a layout fits');
+    admit(candidate.project);
+    const profile = scope.resolveStudioSimulation(graph);
+    assert.ok(profile, raw.title + ': a qualified analysis');
+    const deckHash = createHash('sha256').update(profile.makeDeck()).digest('hex');
+    await scope.onmessage({ data: { graph, revision: 'e'.repeat(64), runId: 1, profileId: profile.id, deckHash } });
+    const out = inbox.shift();
+    assert.equal(out.error, undefined, raw.title);
+    assert.equal(out.version, 'ngspice-47');
+    return {
+      profile,
+      net: n => out.probe.columns['s' + profile.probes.nets[n]],
+      cur: (ref, i = 0) => out.probe.columns['s' + profile.probes.parts[ref].currents[i]],
+    };
+  };
+}
+
+test('batch 1: LED, Zener and PNP draw, pass admission and simulate in ngspice 47', { timeout: 60000 }, async t => {
+  const check = await boot();
+  let r = await check({ title: 'LED check', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '300 Ω', pins: { one: 'VIN', two: 'A' } },
+    { ref: 'D1', type: 'led', value: 'LED', pins: { A: 'A', K: '0' } }, ground] });
+  const vf = r.net('A').at(-1), led = r.cur('D1').at(-1);
+  assert.ok(vf > 1.8 && vf < 2.1 && led > 0.009 && led < 0.011, 'LED Vf=' + vf + ' I=' + led);
+  assert.match(r.profile.note, /generic red LED/);
+  t.diagnostic(`LED: ${vf.toFixed(3)} V at ${(led * 1e3).toFixed(2)} mA`);
+
+  r = await check({ title: 'Zener regulator', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VIN', two: 'VOUT' } },
+    { ref: 'DZ1', type: 'zener', value: '5.1 V Zener', pins: { A: '0', K: 'VOUT' } }, ground] });
+  const vz = r.net('VOUT').at(-1);
+  assert.ok(vz > 5.0 && vz < 5.3, 'Zener VOUT=' + vz);
+  t.diagnostic(`Zener 5.1 V: VOUT ${vz.toFixed(3)} V from 12 V through 1 kΩ`);
+
+  r = await check({ title: 'Zener below breakdown', components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VIN', two: 'VOUT' } },
+    { ref: 'R2', type: 'resistor', value: '10 kΩ', pins: { one: 'VOUT', two: '0' } },
+    { ref: 'DZ1', type: 'zener', value: '12 V Zener', pins: { A: '0', K: 'VOUT' } }, ground] });
+  assert.ok(Math.abs(r.net('VOUT').at(-1) - 90 / 11) < 0.05);
+
+  r = await check({ title: 'PNP gain', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'Q1', type: 'pnp', value: 'PNP BJT', pins: { C: 'COL', B: 'BASE', E: 'VCC' } },
+    { ref: 'RB', type: 'resistor', value: '470 kΩ', pins: { one: 'BASE', two: '0' } },
+    { ref: 'RC', type: 'resistor', value: '1 kΩ', pins: { one: 'COL', two: '0' } }, ground] });
+  const ic = r.cur('Q1', 0).at(-1), ib = r.cur('Q1', 1).at(-1);
+  assert.ok(ic < 0 && ib < 0 && ic / ib > 100 && ic / ib < 200, 'PNP Ic=' + ic + ' Ib=' + ib);
+  t.diagnostic(`PNP: Ic ${(ic * 1e3).toFixed(3)} mA, beta ${(ic / ib).toFixed(1)}`);
+
+  r = await check({ title: 'PNP switch', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'V2', type: 'pulse', value: '0 to 5 V', pins: { P: 'DRV', N: '0' }, pulseHighUs: 1000, pulsePeriodUs: 2000 },
+    { ref: 'RB', type: 'resistor', value: '4.7 kΩ', pins: { one: 'DRV', two: 'BASE' } },
+    { ref: 'Q1', type: 'pnp', value: 'PNP BJT', pins: { C: 'OUT', B: 'BASE', E: 'VCC' } },
+    { ref: 'RL', type: 'resistor', value: '1 kΩ', pins: { one: 'OUT', two: '0' } }, ground] });
+  const out = r.net('OUT');
+  assert.ok(Math.max(...out) > 4.7 && Math.min(...out) < 0.05);
+});
+
+test('batch 1: netlist import reads LED, generic Zener and PNP lines', () => {
+  const scope = vm.createContext({});
+  vm.runInContext(file('netlist-input.js').toString(), scope);
+  const { graph } = scope.ohmspireCircuitInput.parseNetlist('* t\nV1 in 0 12\nR1 in out 1k\nD1 0 out DZ5V1\nD2 out x DLED\nR2 x 0 1k\nQ1 c b in QPNP\nR3 b 0 100k\nR4 c 0 1k\n.end');
+  const by = ref => graph.components.find(p => p.ref === ref);
+  assert.equal(by('D1').type, 'zener'); assert.equal(by('D1').value, '5.1 V Zener');
+  assert.equal(by('D2').type, 'led'); assert.equal(by('Q1').type, 'pnp');
+  assert.throws(() => scope.ohmspireCircuitInput.parseNetlist('V1 in 0 5\nR1 in a 1k\nD1 a 0 DZ45\n.end'), /1.8 to 30 V/);
+});

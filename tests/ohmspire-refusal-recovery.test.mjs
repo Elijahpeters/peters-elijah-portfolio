@@ -41,13 +41,41 @@ test('one repair when the assistant invents a blocker, matches a substring, or c
 
 test('an explicit unsupported part is not substituted or offered in a circular alternative',async t=>{
  let calls=0;
- t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(unsupported('LED'));});
- const {answer}=await ask(['Use an LED and a series resistor, not a plain diode.']);
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(unsupported('TVS diode'));});
+ const {answer}=await ask(['Protect the input with a TVS diode, not a plain diode.']);
  assert.equal(answer?.kind,'unsupported');
- assert.match(answer.message,/LED/);
+ assert.match(answer.message,/TVS/);
  assert.doesNotMatch(answer.message,/Blinking indicator/);
  assert.equal('graph' in answer,false);
  assert.equal(calls,1);
+});
+
+test('LED and Zener are drawable: a refusal or a generic diode gets one repair, never a generic graph',async t=>{
+ let calls=0,response;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(response);});
+ const generic={...divider,parts:[...divider.parts.slice(0,2),{type:'diode',value:0,terminals:['VOUT','0']}]};
+ for(const [prompt,model] of [
+  ['Use an LED and a series resistor, not a plain diode.',unsupported('LED')],
+  ['Can you sketch a green light-emitting diode indicator off a coin cell?',generic],
+  ['Make a shunt regulator using a 4.7 V Zener.',generic],
+  ['Diseña un indicador con un diodo emisor de luz.',generic],
+ ]){
+  calls=0;response=model;
+  const result=await ask([prompt]);
+  assert.equal(calls,2,prompt);
+  assert.equal(result.answer,undefined,prompt);
+ }
+ const led={...divider,title:'LED indicator',parts:[...divider.parts.slice(0,2),{type:'led',value:0,terminals:['VOUT','0']}]};
+ response=led;calls=0;
+ const {answer}=await ask(['Use an LED and a series resistor, not a plain diode.']);
+ assert.equal(answer?.kind,'proposal');
+ assert.equal(answer.graph.components.find(c=>c.type==='led').value,'LED');
+ assert.equal(answer.title,'LED indicator');
+ assert.equal(calls,1);
+ const zener={...divider,title:'Zener regulator',parts:[...divider.parts.slice(0,2),{type:'zener',value:4.7,terminals:['0','VOUT']}]};
+ response=zener;
+ const z=await ask(['Make a shunt regulator using a 4.7 V Zener.']);
+ assert.equal(z.answer.graph.components.find(c=>c.type==='zener').value,'4.7 V Zener');
 });
 
 test('a repeatedly invented blocker is not shown to the user',async t=>{
@@ -65,9 +93,7 @@ test('misclassified specialty devices never reach a generic proposal',async t=>{
  t.mock.method(globalThis,'fetch',async()=>reply(response));
  const generic={...divider,parts:[...divider.parts.slice(0,2),{type:'diode',value:0,terminals:['VOUT','0']}]};
  for(const [prompt, model, name] of [
-  ['Can you sketch a green light-emitting diode indicator off a coin cell?',generic,/LED/],
-  ['Make a shunt regulator using a 4.7 V Zener.',generic,/Zener/],
-  ['Diseña un indicador con un diodo emisor de luz.',generic,/LED/],
+  ['Clamp the line with a TVS diode.',generic,/TVS/],
   ['Show a diode circuit that senses light.',{...generic,unmodeledDevice:'photodiode'},/photodiode/],
  ]){
   response=model;

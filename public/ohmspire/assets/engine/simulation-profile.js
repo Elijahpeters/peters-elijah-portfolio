@@ -84,7 +84,8 @@ function resolve(graph){
 // Each entry declares the electrical pin order expected from the checked graph.
 const supported={
   ...pins,pulse:['P','N'],npn:['B','C','E'],pmos:['G','D','S'],nmos:['G','D','S'],
-  schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N']
+  schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N'],
+  led:['A','K'],zener:['A','K'],pnp:['B','C','E']
 };
 const numberUnits=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ|pF|nF|µF|mF|H|mH|µH|V|mV)(?![\s\S])/;
 const unitScale={'Ω':1,'kΩ':1e3,'MΩ':1e6,pF:1e-12,nF:1e-9,'µF':1e-6,mF:1e-3,H:1,mH:1e-3,'µH':1e-6,V:1,mV:1e-3};
@@ -98,8 +99,14 @@ const settings={
   schottky:['Schottky','DSCH','.model DSCH D(IS=2u N=1.1 RS=0.08 CJO=80p BV=40 IBV=100u)'],
   npn:['NPN BJT','QNPN','.model QNPN NPN(IS=1e-14 BF=150 VAF=75 CJE=10p CJC=4p TF=0.4n)'],
   pmos:['P-channel MOSFET','MPGEN','.model MPGEN PMOS(LEVEL=1 VTO=-2.5 KP=0.04 LAMBDA=0.02 RD=0.08 RS=0.08 IS=1e-10)'],
-  nmos:['N-channel MOSFET','MNGEN','.model MNGEN NMOS(LEVEL=1 VTO=2.5 KP=0.05 LAMBDA=0.02 RD=0.06 RS=0.06 IS=1e-10)']
+  nmos:['N-channel MOSFET','MNGEN','.model MNGEN NMOS(LEVEL=1 VTO=2.5 KP=0.05 LAMBDA=0.02 RD=0.06 RS=0.06 IS=1e-10)'],
+  // Generic red LED: about 1.9 V at 10 mA. Generic small-signal PNP, the NPN's mirror.
+  led:['LED','DLED','.model DLED D(IS=1e-22 N=1.6 RS=2 BV=5 IBV=10u CJO=30p)'],
+  pnp:['PNP BJT','QPNP','.model QPNP PNP(IS=1e-14 BF=150 VAF=75 CJE=10p CJC=4p TF=0.4n)']
 };
+// A generic Zener breaks down at its labelled voltage at 5 mA; 1.8 to 30 V.
+const zenerValue=/^(\d{1,2}(?:\.\d{1,2})?) V Zener$/;
+const zenerModel=v=>['DZ'+String(v).replace('.','V'),'.model DZ'+String(v).replace('.','V')+' D(IS=1e-12 N=1.3 RS=2 BV='+v+' IBV=5m CJO=60p)'];
 /*
  * Part-number models from openjellybean 0.7.0, exact source:
  * https://github.com/xdylanm/openjellybean/blob/ebffcc24a0743779d649e7aaf9208c1d55c8d753/jellybean.lib
@@ -171,7 +178,8 @@ function probeSet(graph,nodeOf,elemOf){
     if(['resistor','capacitor'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
-    else if(['diode','schottky'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
+    else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
+    else if(p.type==='pnp'){row.across=[pins.E,pins.C];current('@'+e.toLowerCase()+'[ic]','Current out of collector',-1);current('@'+e.toLowerCase()+'[ib]','Current out of base',-1);}
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
     else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');}
@@ -244,6 +252,10 @@ function compileGeneric(graph,reject){
       const peak=m&&+m[1]*(m[2].endsWith('RMS')?Math.SQRT2:1)*(m[2].startsWith('mV')?0.001:1);
       if(!m||!(peak>0)||peak>34)return reject('unsupported AC source settings for '+r.ref+' (up to 24 V RMS)');
       amount=[peak,r.sineHz??(m[2].startsWith('mV')?1000:50)];
+    }else if(t==='zener'){
+      const m=zenerValue.exec(r.value);
+      amount=m?+m[1]:null;
+      if(amount===null||amount<1.8||amount>30)return reject(r.ref+' needs a Zener voltage from 1.8 to 30 V');
     }else if(r.value!==(settings[t]??blocks[t])?.[0])return reject('no supported simulation model for '+r.ref+' at its specified value');
     parts.push({r,t,ports,amount});
   }
@@ -367,7 +379,7 @@ function compileGeneric(graph,reject){
     observation='v('+node(candidates[0])+')';quantity='Voltage at '+candidates[0];
   }
   const lines=['Checked graph: bounded transient (illustrative models, not hardware validation)'];
-  const probes=probeSet(graph,node,r=>(Object.hasOwn(settings,r.type)?{npn:'Q',pmos:'M',nmos:'M'}[r.type]??'D':r.type==='pulse'?'V':prefix[r.type]??'X')+r.ref);
+  const probes=probeSet(graph,node,r=>(Object.hasOwn(settings,r.type)||r.type==='zener'?{npn:'Q',pnp:'Q',pmos:'M',nmos:'M'}[r.type]??'D':r.type==='pulse'?'V':prefix[r.type]??'X')+r.ref);
   if(!probes)return reject('the circuit has too many parts to probe in the browser');
   for(const {r,t,ports,amount} of parts){
     const p=r.pins;
@@ -377,10 +389,15 @@ function compileGeneric(graph,reject){
       const [,genericName,genericDefinition]=settings[t];
       const model=fitted?.[1]??genericName;
       models.set(model,fitted?.[2]??[genericDefinition]);
-      if(t==='npn')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
+      if(t==='npn'||t==='pnp')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
-      notes.add(fitted?describeFit(r):t==='npn'?'generic BJT':t.endsWith('mos')?'generic MOSFET':'generic diode');
+      notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
+    }else if(t==='zener'){
+      const [model,definition]=zenerModel(amount);
+      models.set(model,[definition]);
+      lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
+      notes.add('generic Zener, breakdown at its labelled voltage at 5 mA');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
       const ordered=t==='motor'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];

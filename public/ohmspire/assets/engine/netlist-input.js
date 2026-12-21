@@ -84,7 +84,7 @@ function parseNetlist(text, title = 'Pasted netlist') {
     if(!model)throw Error(ref+' needs a model name');
     if(models.has(model))throw Error(ref+' uses a custom .model ('+model+'). Studio can’t simulate that model and won’t replace it with a generic one');
     if(Object.hasOwn(fitted,model)&&genericTypes.includes(fitted[model][0]))return fitted[model];
-    const generic={dgen:'diode',dsch:'schottky',qnpn:'npn',mngen:'nmos',mpgen:'pmos'};
+    const generic={dgen:'diode',dsch:'schottky',dled:'led',qnpn:'npn',qpnp:'pnp',mngen:'nmos',mpgen:'pmos'};
     if(Object.hasOwn(generic,model)&&genericTypes.includes(generic[model]))return [generic[model]];
     throw Error(ref+' requests model “'+model+'”, which Studio can’t simulate. No generic model was substituted');
   }
@@ -176,14 +176,21 @@ function parseNetlist(text, title = 'Pasted netlist') {
       }
     } else if (kind === 'd') {
       if(words.length!==4)throw Error(head+' has diode settings Studio can’t preserve');
-      const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky']);
-      components.push({ref,type,value:type==='schottky'?'Schottky':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
+      // Studio's generic Zener is named by its voltage: DZ5V1 is 5.1 V, DZ12 is 12 V.
+      const zener=/^dz(\d{1,2})(?:v(\d{1,2}))?$/.exec(words[3].toLowerCase());
+      if(zener&&!models.has(words[3].toLowerCase())){
+        const volts=Number(zener[1]+(zener[2]?'.'+zener[2]:''));
+        if(volts<1.8||volts>30)throw Error(head+' needs a Zener voltage from 1.8 to 30 V');
+        components.push({ref,type:'zener',value:volts+' V Zener',pins:{A:n(1),K:n(2)}});
+      }else{
+      const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky','led']);
+      components.push({ref,type,value:type==='schottky'?'Schottky':type==='led'?'LED':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
+      }
     } else if (kind === 'q') {
       if(words.length!==5)throw Error(head+' has BJT settings Studio can’t preserve');
       const model=words[4].toLowerCase();
-      if(models.get(model)==='pnp'||/pnp/.test(model))throw Error('Studio can’t draw PNP transistors yet ('+head+')');
-      const [type,modelPart]=modelFor(head,model,['npn']);
-      components.push({ref,type,value:'NPN BJT',pins:{C:n(1),B:n(2),E:n(3)},...(modelPart&&{modelPart})});
+      const [type,modelPart]=modelFor(head,model,['npn','pnp']);
+      components.push({ref,type,value:type==='pnp'?'PNP BJT':'NPN BJT',pins:{C:n(1),B:n(2),E:n(3)},...(modelPart&&{modelPart})});
     } else if (kind === 'm') {
       if(![5,6].includes(words.length))throw Error(head+' has MOSFET settings Studio can’t preserve');
       const model=words.at(-1).toLowerCase();
@@ -215,7 +222,8 @@ function parseGraph(value) {
   if(graph.schema!==undefined&&graph.schema!==1)throw Error('Use circuit graph schema 1');
   if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
   const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
-   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND']};
+   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND'],
+   led:['A','K'],zener:['A','K'],pnp:['C','B','E']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);
