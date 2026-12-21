@@ -297,3 +297,88 @@ test('checked graph translator runs diverse active and passive circuits', {timeo
     t.diagnostic('10 out-of-contract graphs rejected before the solver; no waveform returned.');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('five allowlisted datasheet fits run in Studio ngspice WASM and differ from generic devices', {timeout:20000}, async t=>{
+  const {scope,inbox}=await bootWorker();
+  vm.runInContext(file('netlist-input.js').toString(),scope);
+  vm.runInContext(file('compiler-symbols.js').toString(),scope);
+  vm.runInContext(file('browser-compiler.js').toString(),scope);
+  vm.runInContext(file('auto-layout.js').toString(),scope);
+  vm.runInContext(file('fixture-policy.js').toString(),scope);
+  vm.runInContext(file('graph-admission.js').toString(),scope);
+  const admit=scope.createSchematicGraphAdmission(scope.reviewPolicy.symbols).admit;
+  const select=graph=>scope.resolveStudioSimulation(graph);
+  const run=async (graph,profile)=>{
+    const deckHash=createHash('sha256').update(profile.makeDeck()).digest('hex');
+    await scope.onmessage({data:{graph,revision:'d'.repeat(64),runId:1,profileId:profile.id,deckHash}});
+    const out=inbox.shift();
+    assert.equal(out.error,undefined);
+    assert.equal(out.version,'ngspice-47');
+    assert.ok(out.probe);
+    return out;
+  };
+  const ground={ref:'GND',type:'ground',value:'0 V',pins:{REF:'0'}};
+  for(const [name,type,label,resistance,lo,hi] of [
+    ['1N4148','diode','Silicon diode','4.3 kΩ',.58,.65],
+    ['1N5819','schottky','Schottky','47 Ω',.27,.33],
+    ['BAT54','schottky','Schottky','470 Ω',.32,.39],
+  ]){
+    const raw={title:name+' forward check',components:[
+      {ref:'VFeed',type:'vdc',value:'5 V',pins:{P:'VIN',N:'0'}},
+      {ref:'RSet',type:'resistor',value:resistance,pins:{one:'VIN',two:'VOUT'}},
+      {ref:'DCheck',type,value:label,pins:{A:'VOUT',K:'0'},modelPart:name},
+      ground,
+    ]};
+    const graph=scope.ohmspireCircuitInput.parseGraph(raw);
+    graph.components[2]={...graph.components[2],ref:'DReviewed'}; // Same spread used by review edits.
+    const profile=select(graph);
+    assert.match(profile.note,new RegExp(name+' datasheet-fitted model'));
+    assert.match(profile.makeDeck(),new RegExp('DDReviewed [^ ]+ 0 '+name+'_OJ'));
+    const candidate=scope.ohmspireAutoLayout(graph,scope.ohmspireCompilerSymbols,scope.ohmspireCompile,performance.now()+4500,1500,1)[0];
+    assert.equal(candidate.project.design_inputs.components[2].modelPart,name);
+    assert.equal(admit(candidate.project).design.components[2].modelPart,name);
+    const fitted=await run(graph,profile);
+    const volt=fitted.probe.columns['s'+profile.probes.nets.VOUT].at(-1);
+    assert.ok(volt>lo&&volt<hi,name+' forward voltage='+volt);
+    const generic=structuredClone(graph);
+    delete generic.components[2].modelPart;
+    const gp=select(generic);
+    const plain=await run(generic,gp);
+    assert.match(gp.note,/generic diode/);
+    assert.doesNotMatch(gp.makeDeck(),/_OJ/);
+    assert.ok(Math.abs(volt-plain.probe.columns['s'+gp.probes.nets.VOUT].at(-1))>.01);
+    t.diagnostic(name+' Vf='+volt.toFixed(5)+' V');
+  }
+  for(const [name,supply,baseR,betaMin,betaMax,currentMin,currentMax] of [
+    ['2N3904','1 V','5.6 kΩ',100,300,.005,.02],
+    ['BC547B','0.8 V','20 kΩ',200,450,.001,.004],
+  ]){
+    const graph=scope.ohmspireCircuitInput.parseGraph({title:name+' collector check',components:[
+      {ref:'VCollector',type:'vdc',value:'1 V',pins:{P:'COL',N:'0'}},
+      {ref:'VBias',type:'vdc',value:supply,pins:{P:'IN',N:'0'}},
+      {ref:'RBase',type:'resistor',value:baseR,pins:{one:'IN',two:'BASE'}},
+      {ref:'QCheck',type:'npn',value:'NPN BJT',pins:{C:'COL',B:'BASE',E:'0'},modelPart:name},
+      ground,
+    ]});
+    const profile=select(graph);
+    assert.match(profile.note,new RegExp(name+' datasheet-fitted model'));
+    assert.match(profile.makeDeck(),new RegExp('QQCheck [^ ]+ [^ ]+ 0 '+name+'_OJ'));
+    const out=await run(graph,profile);
+    const [ic,ib]=profile.probes.parts.QCheck.currents.map(idx=>out.probe.columns['s'+idx].at(-1));
+    assert.ok(ic>currentMin&&ic<currentMax,name+' Ic='+ic);
+    assert.ok(ic/ib>betaMin&&ic/ib<betaMax,name+' beta='+ic/ib);
+    t.diagnostic(name+' Ic='+(ic*1e3).toFixed(3)+' mA, beta='+(ic/ib).toFixed(1));
+  }
+  const b=bridgeFixture(scope);
+  b.components.filter(p=>p.type==='diode')[0].modelPart='1N4148';
+  const bp=select(b);
+  assert.match(bp.note,/1N4148 datasheet-fitted model/);
+  assert.match(bp.note,/remaining diodes use a generic model/);
+  await run(b,bp);
+  // Unknown models, wrong type and SPICE-like text cannot enter a simulator deck.
+  for(const fake of ['__proto__','BAT54','1N4148\n.end','UNLISTED']) {
+    b.components.find(p=>p.type==='diode').modelPart=fake;
+    assert.throws(()=>scope.ohmspireCircuitInput.parseGraph(b),/Unsupported part-specific simulation model/);
+    assert.equal(select(b),null);
+  }
+});

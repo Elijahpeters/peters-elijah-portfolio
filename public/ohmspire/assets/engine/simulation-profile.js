@@ -100,6 +100,41 @@ const settings={
   pmos:['P-channel MOSFET','MPGEN','.model MPGEN PMOS(LEVEL=1 VTO=-2.5 KP=0.04 LAMBDA=0.02 RD=0.08 RS=0.08 IS=1e-10)'],
   nmos:['N-channel MOSFET','MNGEN','.model MNGEN NMOS(LEVEL=1 VTO=2.5 KP=0.05 LAMBDA=0.02 RD=0.06 RS=0.06 IS=1e-10)']
 };
+/*
+ * Part-number models from openjellybean 0.7.0, exact source:
+ * https://github.com/xdylanm/openjellybean/blob/ebffcc24a0743779d649e7aaf9208c1d55c8d753/jellybean.lib
+ * Independently fitted to public datasheets; not manufacturer models.
+ * MIT License
+ *
+ * Copyright (c) 2026 openjellybean contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+const fittedModels=Object.freeze({
+  '1N4148':['diode', '1N4148_OJ', [".model 1N4148_OJ D(IS=2.9n N=1.85 RS=0.9 BV=100 IBV=100u","+ CJO=2p VJ=0.5 M=0.33 TT=2.5n EG=1.11 XTI=3)"]],
+  '1N5819':['schottky', '1N5819_OJ', [".model 1N5819_OJ D(IS=1.6u N=1.05 RS=0.057 BV=40 IBV=1m","+ CJO=300p VJ=0.5 M=0.45 TT=0 EG=0.69 XTI=2)"]],
+  'BAT54':['schottky', 'BAT54_OJ', [".model BAT54_OJ D(IS=14n N=1 RS=1.1 BV=30 IBV=10u","+ CJO=13.5p VJ=0.3 M=0.39 TT=0 EG=0.69 XTI=2)"]],
+  '2N3904':['npn', '2N3904_OJ', [".model 2N3904_OJ NPN(IS=1e-14 NF=1 BF=200 VAF=90 IKF=0.07 ISE=4e-14 NE=1.5","+ BR=4 NR=1 VAR=20 IKR=0.1 ISC=1e-13 NC=2","+ RB=10 RE=0.3 RC=1","+ CJE=6p VJE=0.7 MJE=0.33 CJC=5p VJC=0.6 MJC=0.33 FC=0.5","+ TF=0.4n XTF=2 VTF=10 ITF=0.1 TR=30n","+ EG=1.11 XTI=3 XTB=1.5)"]],
+  'BC547B':['npn', 'BC547B_OJ', [".model BC547B_OJ NPN(IS=1.8e-14 NF=1 BF=330 VAF=65 IKF=0.12 ISE=5e-14 NE=1.5","+ BR=4 NR=1 VAR=20 IKR=0.1 ISC=1e-13 NC=2","+ RB=40 RE=0.4 RC=1.2","+ CJE=10p VJE=0.7 MJE=0.33 CJC=4p VJC=0.6 MJC=0.33 FC=0.5","+ TF=0.45n XTF=2 VTF=10 ITF=0.1 TR=50n","+ EG=1.11 XTI=3 XTB=1.5)"]]
+});
+const fittedFor=p=>typeof p?.modelPart==='string'&&Object.hasOwn(fittedModels,p.modelPart)&&fittedModels[p.modelPart][0]===p.type?fittedModels[p.modelPart]:null;
+const describeFit=p=>p.ref+': '+p.modelPart+' datasheet-fitted model (not a manufacturer SPICE model)';
 const blocks={
   and:['SN74LVC1G08','FUNCAND',[
     '.subckt FUNCAND A B Y VP VN',
@@ -339,12 +374,14 @@ function compileGeneric(graph,reject,customBridge=false){
     const p=r.pins;
     const name=r.ref;
     if(Object.hasOwn(settings,t)){
-      const [,model,description]=settings[t];
-      models.set(model,[description]);
+      const fitted=fittedFor(r);
+      const [,genericName,genericDefinition]=settings[t];
+      const model=fitted?.[1]??genericName;
+      models.set(model,fitted?.[2]??[genericDefinition]);
       if(t==='npn')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
-      notes.add(t==='npn'?'generic BJT':t.endsWith('mos')?'generic MOSFET':'generic diode');
+      notes.add(fitted?describeFit(r):t==='npn'?'generic BJT':t.endsWith('mos')?'generic MOSFET':'generic diode');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
       const ordered=t==='motor'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
@@ -406,9 +443,25 @@ function compileGeneric(graph,reject,customBridge=false){
     ]).join('\n')};
 }
 function admit(graph,reject){
+  const tagged=Array.isArray(graph?.components)?graph.components.filter(p=>p&&Object.hasOwn(p,'modelPart')):[];
+  if(tagged.some(p=>!fittedFor(p)))return reject('unsupported part-specific simulation model');
   const customized=graph?.components?.some?.(p=>p&&['sineHz','heldStep','pulseHighUs','pulsePeriodUs','pulseRiseUs','pulseFallUs'].some(k=>Object.hasOwn(p,k)));
   const reference=customized||graph?.transientStopUs!==undefined?null:resolve(graph);
-  if(reference)return reference;
+  if(reference){
+    if(!tagged.length)return reference;
+    // For the qualified 50 Hz bridge keep topology, run settings and generic
+    // reference decks unchanged. Only replace approved allowlisted diodes.
+    const byRef=new Map(tagged.map(p=>[p.ref,fittedFor(p)]));
+    const defs=new Map(tagged.map(p=>{const fit=fittedFor(p);return [fit[1],fit[2]];}));
+    const lines=reference.deck.split('\n').map(line=>{
+      const fitted=byRef.get(line.split(' ')[0]);
+      return fitted&&line.endsWith(' DGEN')?line.slice(0,-4)+fitted[1]:line;
+    });
+    const control=lines.indexOf('.control');
+    lines.splice(control,0,...[...defs.values()].flat());
+    const note='Assumes a 50 Hz sine. '+tagged.map(describeFit).join('; ')+(tagged.length<4?'; remaining diodes use a generic model.':'.')+' Not a hardware prediction.';
+    return {...reference,deck:lines.join('\n'),note,view:{quantity:'Output voltage',unit:'V',timeUnit:'ms',timeScale:1000,valueScale:1,end:reference.end}};
+  }
   // Keep the previously qualified bridge envelope fail-closed. Do not fall back
   // to another diode model or analysis for a rejected bridge variant.
   if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac')){

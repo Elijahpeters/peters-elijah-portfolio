@@ -121,7 +121,8 @@ function validateElectricalGraph(graph,bank){
   const parts=graph.components, refs=new Set(), foldedRefs=new Set(), counts=new Map();
   require(Array.isArray(parts)&&parts.length>=2&&parts.length<=24,'Component budget exceeded');
   for(const item of parts){
-    fields(item,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs']);
+    fields(item,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart']);
+    require(!Object.hasOwn(item,'modelPart')||(item.type==='diode'&&item.modelPart==='1N4148'||item.type==='schottky'&&(item.modelPart==='1N5819'||item.modelPart==='BAT54')||item.type==='npn'&&(item.modelPart==='2N3904'||item.modelPart==='BC547B')),'Unsupported part-specific simulation model');
     for(const k of ['pulseRiseUs','pulseFallUs'])require(!Object.hasOwn(item,k)||(item.type==='pulse'&&(!item.heldStep||k!=='pulseFallUs')&&Number.isInteger(item[k])&&item[k]>=1&&item[k]<=100000),'Invalid pulse edge time');
     require(!(item.pulsePeriodUs!==undefined&&(item.pulseRiseUs!==undefined||item.pulseFallUs!==undefined)&&( item.pulseHighUs??Math.floor(item.pulsePeriodUs/2))+(item.pulseRiseUs??.1)+(item.pulseFallUs??.1)>=item.pulsePeriodUs),'Pulse high time plus both edges must fit the period');
     require(!Object.hasOwn(item,'pulseDelayUs')||!(item.type!=='pulse'||!Number.isInteger(item.pulseDelayUs)||item.pulseDelayUs<0||item.pulseDelayUs>100000||(!item.heldStep&&!Object.hasOwn(item,'pulseHighUs')&&!Object.hasOwn(item,'pulsePeriodUs'))),'Invalid pulse delay');

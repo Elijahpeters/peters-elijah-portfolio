@@ -203,6 +203,10 @@ function parseGraph(value) {
   if (!graph || !Array.isArray(graph.components)) throw Error('Expected a circuit graph with components');
   const components = graph.components.map(p => {
     const out={ref:p?.ref,type:p?.type,value:p?.value,pins:p?.pins};
+    if(p&&Object.hasOwn(p,'modelPart')){
+      if(!(p.type==='diode'&&p.modelPart==='1N4148'||p.type==='schottky'&&(p.modelPart==='1N5819'||p.modelPart==='BAT54')||p.type==='npn'&&(p.modelPart==='2N3904'||p.modelPart==='BC547B')))throw Error('Unsupported part-specific simulation model');
+      out.modelPart=p.modelPart;
+    }
     if(p&&Object.hasOwn(p,'pulseHighUs')){
       if(p.type!=='pulse'||!Number.isInteger(p.pulseHighUs)||p.pulseHighUs<100||p.pulseHighUs>50000)throw Error('Invalid custom pulse high time');
       out.pulseHighUs=p.pulseHighUs;

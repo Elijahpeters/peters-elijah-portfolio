@@ -294,7 +294,11 @@ if(box&&go&&out&&app){
     const caption=part.ref+(part.kind?' ('+part.kind+')':'')+': ';
     const preview=document.createElement('span');
     const lib=proposal.library?.[part.ref];
-    preview.textContent=caption+part.value+(lib&&typeof lib.mpn==='string'?', '+lib.mpn.slice(0,40)+(typeof lib.maker==='string'?' ('+lib.maker.slice(0,40)+')':''):'');item.append(preview);
+    const fitted=proposal.source?.graph?.components.find(p=>p.ref===part.ref)?.modelPart;
+    const catalog=lib&&typeof lib.mpn==='string';
+    preview.textContent=caption+part.value+(catalog?', '+lib.mpn.slice(0,40)+(typeof lib.maker==='string'?' ('+lib.maker.slice(0,40)+')':''):'')+
+      (fitted?' · '+(catalog?'':fitted+' ')+'datasheet-fitted model':catalog?' · generic simulation model':'');
+    item.append(preview);
     if(proposal.source){
      const row=document.createElement('div'),refLabel=document.createElement('label'),refInput=document.createElement('input');
      row.hidden=true;
