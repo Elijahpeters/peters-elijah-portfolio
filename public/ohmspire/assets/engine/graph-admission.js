@@ -5,13 +5,15 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const reference='SCHEMATIC_RETURN';
   const ident=/^[A-Z][A-Z0-9_]{0,23}$/;
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
-  const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
+  const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere']};
   const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
   const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/,
-    zener:/^\d{1,9}(?:\.\d{1,8})? V Zener$/};
+    zener:/^\d{1,9}(?:\.\d{1,8})? V Zener$/,
+    switch:/^(?:Closed|Open|(?:Closes|Opens) at \d{1,9}(?:\.\d{1,8})? ms)$/,
+    pot:/^\d{1,9}(?:\.\d{1,8})? [kM]?Ω at \d{1,3}%$/};
   const insist=(ok,reason)=>{if(!ok)throw new Error(reason)};
   const keys=(o,required,allowed=[])=>o&&typeof o==='object'&&!Array.isArray(o)&&
     required.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>required.includes(k)||allowed.includes(k));
@@ -37,7 +39,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     for(const p of graph.components){
       insist(keys(p,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart'])&&refIdentity(p.ref)&&!foldedRefs.has(p.ref.toUpperCase())&&
         typeof p.type==='string'&&Object.hasOwn(bank,p.type)&&typeof p.value==='string'&&
-        /^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_-]{0,23}$/.test(p.value)&&p.value===p.value.trim(),'Invalid designator, symbol or component value');
+        /^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%-]{0,23}$/.test(p.value)&&p.value===p.value.trim(),'Invalid designator, symbol or component value');
       insist(!Object.hasOwn(p,'modelPart')||(p.type==='diode'&&p.modelPart==='1N4148'||p.type==='schottky'&&(p.modelPart==='1N5819'||p.modelPart==='BAT54')||p.type==='npn'&&(p.modelPart==='2N3904'||p.modelPart==='BC547B')),'Unsupported part-specific simulation model');
       insist(!Object.hasOwn(descriptions,p.type)||p.value===descriptions[p.type],'Unverified part or mismatched symbol descriptor');
       insist(!Object.hasOwn(stimulus,p.type)||stimulus[p.type].test(p.value),'Unsupported stimulus or motor label');

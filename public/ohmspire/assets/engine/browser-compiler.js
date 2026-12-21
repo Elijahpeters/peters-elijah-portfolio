@@ -17,11 +17,12 @@ const fields = (o,keys,maybe=[]) => {
 const refName = s => typeof s==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,23}(?![\s\S])/.test(s)&&s.toUpperCase()!=='SCHEMATIC_RETURN'&&s.toLowerCase()!=='constructor';
 const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)&&s!=='SCHEMATIC_RETURN';
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
-const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
+const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
 const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT'};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
-const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`};
+const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
+  switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`};
 const aliases={IN:'VIN',OUT:'VOUT'};
 const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
 class FloatToken {constructor(value){this.value=value;}}
@@ -133,7 +134,7 @@ function validateElectricalGraph(graph,bank){
     const {ref,type,value,pins}=item;
     require(refName(ref)&&!foldedRefs.has(ref.toUpperCase()),'Invalid or repeated designator');refs.add(ref);foldedRefs.add(ref.toUpperCase());
     require(typeof type==='string'&&hasOwn(bank,type),'Unsupported component type');
-    require(typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_-]{0,23}(?![\s\S])/.test(value)&&value===value.trim(),'Invalid component value text');
+    require(typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%-]{0,23}(?![\s\S])/.test(value)&&value===value.trim(),'Invalid component value text');
     require(!hasOwn(fixed,type)||fixed[type]===value,'Unverified part or mismatched symbol descriptor');
     require(!hasOwn(stimuli,type)||new RegExp('^'+stimuli[type]+'(?![\\s\\S])','u').test(value),'Unsupported stimulus or motor label');
     fields(pins,Object.keys(bank[type].pins));

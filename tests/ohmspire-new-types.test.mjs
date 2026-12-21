@@ -42,6 +42,7 @@ async function boot() {
     assert.equal(out.version, 'ngspice-47');
     return {
       profile,
+      time: out.probe.time,
       net: n => out.probe.columns['s' + profile.probes.nets[n]],
       cur: (ref, i = 0) => out.probe.columns['s' + profile.probes.parts[ref].currents[i]],
     };
@@ -101,4 +102,50 @@ test('batch 1: netlist import reads LED, generic Zener and PNP lines', () => {
   assert.equal(by('D1').type, 'zener'); assert.equal(by('D1').value, '5.1 V Zener');
   assert.equal(by('D2').type, 'led'); assert.equal(by('Q1').type, 'pnp');
   assert.throws(() => scope.ohmspireCircuitInput.parseNetlist('V1 in 0 5\nR1 in a 1k\nD1 a 0 DZ45\n.end'), /1.8 to 30 V/);
+});
+
+test('batch 2: switch, potentiometer and current source draw, pass admission and simulate in ngspice 47', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const at = (r, net, s, time) => { const i = time.findIndex(x => x >= s); return r.net(net)[i]; };
+  let r = await check({ title: 'Switched RC', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'S1', type: 'switch', value: 'Closes at 2 ms', pins: { one: 'VIN', two: 'A' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'A', two: 'VOUT' } },
+    { ref: 'C1', type: 'capacitor', value: '1 µF', pins: { one: 'VOUT', two: '0' } }, ground] });
+  const time = r.time;
+  assert.ok(Math.abs(at(r, 'VOUT', 0.0019, time)) < 0.01, 'no charge before the switch closes');
+  const tau = at(r, 'VOUT', 0.003, time);
+  assert.ok(Math.abs(tau - 5 * (1 - Math.exp(-1))) < 0.1, 'one time constant after closing: ' + tau);
+  assert.match(r.profile.note, /S1: closes at 2 ms/);
+  t.diagnostic(`Switch: VOUT ${tau.toFixed(3)} V one time constant after it closes at 2 ms`);
+
+  r = await check({ title: 'Opening switch', components: [
+    { ref: 'V1', type: 'vdc', value: '10 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'S1', type: 'switch', value: 'Opens at 1 ms', pins: { one: 'VIN', two: 'VOUT' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } }, ground] });
+  assert.ok(r.net('VOUT')[0] > 9.99 && r.net('VOUT').at(-1) < 0.01);
+  assert.ok(Math.abs(r.cur('S1')[0] - 0.01) < 1e-5);
+
+  r = await check({ title: 'Pot divider', components: [
+    { ref: 'V1', type: 'vdc', value: '10 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'RV1', type: 'pot', value: '10 kΩ at 25%', pins: { one: 'VIN', W: 'WIPER', two: '0' } },
+    { ref: 'R1', type: 'resistor', value: '100 kΩ', pins: { one: 'WIPER', two: '0' } }, ground] });
+  const lower = 7500 * 1e5 / (7500 + 1e5), wiper = r.net('WIPER').at(-1);
+  assert.ok(Math.abs(wiper - 10 * lower / (2500 + lower)) < 1e-3, 'wiper ' + wiper);
+  t.diagnostic(`Pot: wiper ${wiper.toFixed(4)} V at 25% of 10 kΩ with a 100 kΩ load`);
+
+  r = await check({ title: 'Current source', components: [
+    { ref: 'I1', type: 'isrc', value: '1 mA', pins: { P: 'VOUT', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '2.2 kΩ', pins: { one: 'VOUT', two: '0' } }, ground] });
+  assert.ok(Math.abs(r.net('VOUT').at(-1) - 2.2) < 1e-3 && Math.abs(r.cur('I1').at(-1) - 1e-3) < 1e-6);
+  t.diagnostic(`Current source: 1 mA into 2.2 kΩ gives ${r.net('VOUT').at(-1).toFixed(4)} V`);
+});
+
+test('batch 2: netlist import reads a DC current source with SPICE polarity', () => {
+  const scope = vm.createContext({});
+  vm.runInContext(file('netlist-input.js').toString(), scope);
+  const { graph } = scope.ohmspireCircuitInput.parseNetlist('* t\nI1 0 out DC 2m\nR1 out 0 1k\n.end');
+  const i1 = graph.components.find(p => p.ref === 'I1');
+  assert.equal(i1.type, 'isrc'); assert.equal(i1.value, '2 mA'); assert.equal(i1.pins.P, 'OUT'); assert.equal(i1.pins.N, '0');
+  assert.throws(() => scope.ohmspireCircuitInput.parseNetlist('I1 0 out PULSE(0 1m 0 1n 1n 1m 2m)\nR1 out 0 1k\n.end'), /DC current sources only/);
 });

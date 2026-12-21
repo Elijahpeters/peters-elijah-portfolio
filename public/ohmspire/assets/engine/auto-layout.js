@@ -4,9 +4,9 @@
 // never changed: every candidate goes through the normal compiler, and the page
 // still runs the independent integrity gate on whatever the compiler returns.
 (function () {
-const sources = new Set(['vdc', 'vac', 'pulse']);
+const sources = new Set(['vdc', 'vac', 'pulse', 'isrc']);
 const twoPin = {resistor: ['one', 'two'], capacitor: ['one', 'two'], inductor: ['one', 'two'],
-  diode: ['A', 'K'], schottky: ['A', 'K'], led: ['A', 'K'], zener: ['A', 'K']};
+  diode: ['A', 'K'], schottky: ['A', 'K'], led: ['A', 'K'], zener: ['A', 'K'], switch: ['one', 'two']};
 const diodeLike = new Set(['diode', 'schottky', 'led', 'zener']);
 const snap = n => Math.round(n / 50) * 50;
 const GROUND = '0';

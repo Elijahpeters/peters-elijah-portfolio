@@ -85,7 +85,8 @@ function resolve(graph){
 const supported={
   ...pins,pulse:['P','N'],npn:['B','C','E'],pmos:['G','D','S'],nmos:['G','D','S'],
   schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N'],
-  led:['A','K'],zener:['A','K'],pnp:['B','C','E']
+  led:['A','K'],zener:['A','K'],pnp:['B','C','E'],
+  switch:['one','two'],pot:['one','W','two'],isrc:['P','N']
 };
 const numberUnits=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ|pF|nF|µF|mF|H|mH|µH|V|mV)(?![\s\S])/;
 const unitScale={'Ω':1,'kΩ':1e3,'MΩ':1e6,pF:1e-12,nF:1e-9,'µF':1e-6,mF:1e-3,H:1,mH:1e-3,'µH':1e-6,V:1,mV:1e-3};
@@ -179,6 +180,9 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
+    else if(p.type==='switch'){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
+    else if(p.type==='pot'){row.across=[pins.one,pins.two];current('@r'+p.ref.toLowerCase()+'a[i]','Current, pin 1 to wiper');current('@r'+p.ref.toLowerCase()+'b[i]','Current, wiper to pin 3');}
+    else if(p.type==='isrc'){row.across=[pins.P,pins.N];current('i(VI'+p.ref+')','Current out of +');}
     else if(p.type==='pnp'){row.across=[pins.E,pins.C];current('@'+e.toLowerCase()+'[ic]','Current out of collector',-1);current('@'+e.toLowerCase()+'[ib]','Current out of base',-1);}
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
@@ -252,6 +256,21 @@ function compileGeneric(graph,reject){
       const peak=m&&+m[1]*(m[2].endsWith('RMS')?Math.SQRT2:1)*(m[2].startsWith('mV')?0.001:1);
       if(!m||!(peak>0)||peak>34)return reject('unsupported AC source settings for '+r.ref+' (up to 24 V RMS)');
       amount=[peak,r.sineHz??(m[2].startsWith('mV')?1000:50)];
+    }else if(t==='switch'){
+      // Closed or Open all run long, or a single change at a set time.
+      const m=/^(?:(Closed|Open)|(Closes|Opens) at (\d{1,4}(?:\.\d{1,3})?) ms)$/.exec(r.value);
+      const at=m?.[3]===undefined?null:+m[3]/1000;
+      if(!m||at!==null&&(at<1e-6||at>1))return reject(r.ref+' needs Closed, Open, or Closes or Opens at a time from 0.001 to 1000 ms');
+      amount={closed:(m[1]??m[2])==='Closed'||m[2]==='Closes',at};
+    }else if(t==='pot'){
+      const m=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ) at ([0-9]{1,3})%$/.exec(r.value);
+      const total=m?+m[1]*unitScale[m[2]]:null;
+      if(!m||total<100||total>1e6||+m[3]>100)return reject(r.ref+' needs 100 Ω to 1 MΩ and a wiper setting from 0% to 100%');
+      amount={total,top:Math.max(total*+m[3]/100,1e-3),bottom:Math.max(total*(100-+m[3])/100,1e-3)};
+    }else if(t==='isrc'){
+      const m=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (µA|mA|A)$/.exec(r.value);
+      amount=m?+m[1]*{'µA':1e-6,mA:1e-3,A:1}[m[2]]:null;
+      if(amount===null||amount<1e-6||amount>1)return reject(r.ref+' needs a current from 1 µA to 1 A');
     }else if(t==='zener'){
       const m=zenerValue.exec(r.value);
       amount=m?+m[1]:null;
@@ -265,7 +284,7 @@ function compileGeneric(graph,reject){
     if(!reached.has(k)){reached.add(k);todo.push(k);}
   }
   if(reached.size!==edges.size)return reject('some nets have no connection path to ground');
-  if(!parts.some(({t})=>['vdc','pulse','vac'].includes(t)))return reject('the run needs a supported excitation source');
+  if(!parts.some(({t})=>['vdc','pulse','vac','isrc'].includes(t)))return reject('the run needs a supported excitation source');
   const byType=name=>parts.filter(x=>x.t===name);
   const allSources=parts.filter(({t})=>['vdc','pulse','vac'].includes(t));
   // Two paths of ideal voltage sources to the same potential would overconstrain the solve.
@@ -312,6 +331,9 @@ function compileGeneric(graph,reject){
   }
 
   if(held.length)end=Math.max(end,0.01,...held.map(({r})=>r.pulseDelayUs===undefined?0:r.pulseDelayUs/1e6+0.002));
+  const switchTimes=byType('switch').map(x=>x.amount.at).filter(at=>at!==null);
+  const switchAt=Math.max(0,...switchTimes);
+  if(switchTimes.length)end=Math.max(end,switchAt+0.002);
   if(custom.length){
     end=Math.max(end,Math.max(...custom.map(({r})=>(r.pulseDelayUs??1000)+r.pulseHighUs+2000))/1e6);
     maxstep=Math.min(maxstep,...custom.map(({r})=>r.pulseHighUs/30e6));
@@ -323,6 +345,7 @@ function compileGeneric(graph,reject){
   if(stop!==undefined){
     end=stop/1e6;
     if(pulses.some(({r})=>(r.pulseDelayUs??(r.heldStep||r.pulseHighUs!==undefined||r.pulsePeriodUs!==undefined?1000:-1))>=stop))return reject('the transient duration ends before a requested source transition');
+    if(switchTimes.some(at=>at*1e6>=stop))return reject('the transient duration ends before a requested switch change');
     maxstep=Math.min(maxstep,end/1000);
     notes.add('Requested transient duration: '+stop/1000+' ms');
   }
@@ -344,7 +367,7 @@ function compileGeneric(graph,reject){
     if(taus.length){
       const slow=Math.max(...taus),fast=Math.min(...taus);
       if(stop===undefined){
-        end=Math.min(1,Math.max(20e-6,5*slow));
+        end=Math.min(1,Math.max(20e-6,5*slow+switchAt));
         const nice=10**Math.floor(Math.log10(end)),m=end/nice;
         end=(m<=1?1:m<=2?2:m<=5?5:10)*nice;
       }
@@ -393,6 +416,21 @@ function compileGeneric(graph,reject){
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
       notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
+    }else if(t==='switch'){
+      // A sense source gives the switch current; a hidden control source sets its state.
+      const {closed,at}=amount,on=closed?1:0;
+      models.set('SWOHM',['.model SWOHM SW(RON=0.01 ROFF=1e9 VT=0.5 VH=0)']);
+      lines.push('VS'+name+' '+node(p.one)+' XS'+name+' 0',
+        'VC'+name+' XC'+name+' 0 '+(at===null?'DC '+on:'PWL(0 '+(1-on)+' '+sf(at)+' '+(1-on)+' '+sf(at+1e-7)+' '+on+')'),
+        'S'+name+' XS'+name+' '+node(p.two)+' XC'+name+' 0 SWOHM');
+      notes.add(name+': '+(at===null?(closed?'closed':'open'):(closed?'closes':'opens')+' at '+Number((at*1000).toPrecision(6))+' ms')+', 0.01 Ω closed and 1 GΩ open');
+    }else if(t==='pot'){
+      lines.push('R'+name+'A '+node(p.one)+' '+node(p.W)+' '+sf(amount.top),'R'+name+'B '+node(p.W)+' '+node(p.two)+' '+sf(amount.bottom));
+      notes.add(name+': potentiometer as two resistors split at the wiper');
+    }else if(t==='isrc'){
+      // Current leaves P into the circuit; the 0 V source reads it back.
+      lines.push('I'+name+' '+node(p.N)+' XI'+name+' DC '+sf(amount),'VI'+name+' XI'+name+' '+node(p.P)+' 0');
+      notes.add('ideal DC current source');
     }else if(t==='zener'){
       const [model,definition]=zenerModel(amount);
       models.set(model,[definition]);

@@ -13,7 +13,7 @@ function number(text) {
 }
 // Studio value text uses one of a few SI prefixes per part type.
 const prefixes = {resistor: [['k', 1e3], ['', 1]], capacitor: [['mF', 1e-3], ['µF', 1e-6], ['nF', 1e-9]],
-  inductor: [['H', 1], ['mH', 1e-3], ['µH', 1e-6]], vdc: [['V', 1], ['mV', 1e-3]]};
+  inductor: [['H', 1], ['mH', 1e-3], ['µH', 1e-6]], vdc: [['V', 1], ['mV', 1e-3]], isrc: [['A', 1], ['mA', 1e-3], ['µA', 1e-6]]};
 const tidy = n => String(Number(n.toPrecision(6)));
 function format(type, n) {
   if (!(n > 0) && !(type === 'vdc' && n === 0)) return null;
@@ -65,6 +65,7 @@ function hasSpiceShape(line) {
   if (words.length <= pins || !words.slice(0,pins).every(w=>nodeToken.test(w))) return false;
   const t=words.slice(pins).join(' ');
   if ('rcl'.includes(kind)) return words.length===3 && number(t)!==null;
+  if (kind==='i') return /^(?:dc\s+)?\S+$/i.test(t)&&number(t.replace(/^dc\s+/i,''))!==null;
   if (kind==='v') return /^(?:pulse|sin)\s*\(/i.test(t) || /^(?:dc\s+)?\S+$/i.test(t)&&number(t.replace(/^dc\s+/i,''))!==null;
   if (kind==='q'||kind==='d'||kind==='m') return words.length<=pins+2 && /^[a-z_][\w.-]*$/i.test(words.at(-1));
   return false;
@@ -115,19 +116,27 @@ function parseNetlist(text, title = 'Pasted netlist') {
     // real first part shares a node with some other line; a title does not.
     const pinCount = {q: 3, m: 3}[kind] ?? 2;
     const others = new Set(rows.filter(r => r !== l).flatMap(r => r.split(/\s+/).slice(1)).map(w => w.toLowerCase()));
-    const isPart = /^[rclvdqm]/i.test(head) && words.length >= 3 && (/\d/.test(head) || head.length <= 5) &&
+    const isPart = /^[rclvdqmi]/i.test(head) && words.length >= 3 && (/\d/.test(head) || head.length <= 5) &&
       words.slice(1, 1 + pinCount).some(w => !/^(0|gnd)$/i.test(w) && others.has(w.toLowerCase()));
-    const deviceRef=/^[rclvdqm][a-z_]*\d[a-z0-9_]*$/i.test(head);
+    const deviceRef=/^[rclvdqmi][a-z_]*\d[a-z0-9_]*$/i.test(head);
     const nodesPresent=words.length>pinCount && words.slice(1,1+pinCount).every(w=>nodeToken.test(w));
     if (first && !hasSpiceShape(l) && !(isPart&&nodesPresent) && !deviceRef) {
       if (rows.length>1 && numbered[row+1].text.startsWith('+')) throw Error('A continuation needs a preceding component');
       title = l; first = false; continue;
     }
     first = false;
-    if (!/^[rclvdqm]/i.test(head)) throw Error('Studio can’t draw the part “' + head + '” yet. It supports R, C, L, V, D, Q (NPN) and M (MOSFET)');
+    if (!/^[rclvdqmi]/i.test(head)) throw Error('Studio can’t draw the part “' + head + '” yet. It supports R, C, L, V, I (DC), D, Q and M (MOSFET)');
     if (!nodesPresent) throw Error('Check the node connections on '+head);
     const ref = refName(head, used), n = i => netName(words[i] ?? '', names);
-    if (kind === 'r' || kind === 'c' || kind === 'l') {
+    if (kind === 'i') {
+      // SPICE current flows from n+ through the source to n-, so it leaves at n-.
+      const rest = words.slice(3).join(' ');
+      if (/[()]/.test(rest)) throw Error('Studio runs DC current sources only (' + head + ')');
+      const amps = number(rest.replace(/^dc\s+/i, '').split(/\s+/)[0] ?? '');
+      const value = amps !== null && amps >= 1e-6 && amps <= 1 ? format('isrc', amps) : null;
+      if (!value) throw Error(head + ' needs a DC current from 1 µA to 1 A');
+      components.push({ref, type: 'isrc', value, pins: {P: n(2), N: n(1)}});
+    } else if (kind === 'r' || kind === 'c' || kind === 'l') {
       const type = {r: 'resistor', c: 'capacitor', l: 'inductor'}[kind];
       const value = format(type, number(words[3] ?? ''));
       if (!value) throw Error('Studio couldn’t read the value of ' + head);
@@ -223,7 +232,7 @@ function parseGraph(value) {
   if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
   const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
    ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND'],
-   led:['A','K'],zener:['A','K'],pnp:['C','B','E']};
+   led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);

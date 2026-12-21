@@ -24,6 +24,9 @@ const partKinds=Object.freeze({
  led:{pins:['A','K'],range:[0,0],text:'LED'},
  zener:{pins:['A','K'],range:[1.8,30]},
  pnp:{pins:['C','B','E'],range:[0,0],text:'PNP BJT'},
+ switch:{pins:['one','two'],range:[0,1]},
+ pot:{pins:['one','W','two'],range:[100,1e6]},
+ isrc:{pins:['P','N'],range:[1e-6,1],source:true},
 });
 const typesAllowed=Object.keys(partKinds);
 const netName=/^(?:0|[A-Z][A-Z0-9_]{0,15})$/;
@@ -43,15 +46,18 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - pnp: terminals [collector, base, emitter]; value 0 (generic small-signal PNP). Its emitter goes to the more positive side.
 - led: terminals [anode, cathode]; value 0 (generic red LED, about 1.9 V at 10 mA). Always add a series resistor that sets its current.
 - zener: terminals [anode, cathode]; value is the breakdown voltage, 1.8 to 30 V. For regulation, the cathode goes to the more positive node through a series resistor.
+- switch: two terminals; value 1 for closed or 0 for open. For a switch that changes once during the run, set switchAtMs to that time in milliseconds (0.001 to 1000) and value to the state it changes to; it starts in the other state.
+- pot (potentiometer): terminals [end 1, wiper, end 2]; value is the total resistance, 100 to 1000000 ohms; set wiperPercent (whole number 0 to 100, default 50) to the share of the resistance between end 1 and the wiper.
+- isrc: ideal DC current source, terminals [positive, negative]; the current leaves the positive terminal into the circuit; value in amperes, 0.000001 to 1. It counts as a source.
 - nmos or pmos: terminals [drain, gate, source]; value 0 (generic enhancement MOSFET, body tied to source). A high-side pmos switch has its source on a DC supply rail, and its gate drive is a pulse from the gate to ground (0) whose high level equals that supply, so the switch is off while the pulse is high.
-Include at least one vdc, pulse or vac source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
+Include at least one vdc, pulse, vac or isrc source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
 Net names: use exactly 0 for ground (never GND); every other net name is capital letters, digits and underscores, starting with a letter. Every net, including VOUT, must connect at least two distinct components. Plotting or naming a net does not add a load. When the user specifies a complete circuit, use only the requested components and connections; do not add optional loads, pull-ups, bleeders or other parts. If a requested output would really be dangling, ask before adding anything. Honor exact component counts (the ground symbol is not a component in the proposal). If a user gives a Parts: / End parts block, match every listed component, value, terminal and catalog number using the named nets; do not add or omit anything. When the user asks you to design a circuit without specifying the parts, explain in one short sentence what you chose and why. The title is plain words, no colons. Keep the message under 600 characters.
-Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R, C, L, D (all diodes, LEDs and Zeners), Q (NPN and PNP) or M (all MOSFETs). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
+Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R (resistors and potentiometers), C, L, D (all diodes, LEDs and Zeners), S (switches), I (current sources), Q (NPN and PNP) or M (all MOSFETs). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
 For diode, schottky, npn, nmos and pmos, use mpn only (never for led, zener or pnp, which are generic only) from server-supplied catalogCandidates for that type. Prefer a suitable fittedModel entry if choosing for the user; otherwise use generic parts unless a specific listed part was requested. Never invent a number. A generic semiconductor is only appropriate when the user did not specify a device family or exact model that it cannot represent. An LED or light-emitting diode is type led and a Zener is type zener, never a generic rectifier or Schottky diode. A TVS, PIN diode or photodiode is not a generic rectifier or Schottky diode either. If a design requires an unmodeled device, set unmodeledDevice to its family and return unsupported, never a generic substitute. For a conversational explanation without a build request, answer normally. List explicitly required user part numbers in requiredMpns (not optional or forbidden parts). Keep catalogue numbers out of title and message; the review card provides verified references.
 Part numbers identify catalog parts, not simulator models. Describe the circuit topology and assumptions in message, but leave all model provenance and simulation claims out of that prose; Studio reports the actual simulation models separately.
 If rejectedProposal is present, your previous answer for these turns broke the rule in its reason. Re-read the user turns and keep their intent, especially their latest corrections. If the design is delegated, return a proposal using only supported parts. Never substitute for an explicitly required feature; if its requirement is unclear, ask one focused question.
 Capture explicit simulation timing as fields, never only in prose. Interpret timing by meaning regardless of prose, sentence boundaries, units, or language. A plateau duration is the time at the target voltage, excluding transitions. Never use half the period or infer duty if the customer gave a plateau duration. The input may include timingMentions, numbered literal time quantities in the latest request. For each quantity that specifies transient stop or a pulse setting, include a timingBindings entry mapping its mention number to role (stop, delay, high, period, rise, fall) and the pulse source ref (omit ref for stop). Reuse one mention for both rise and fall when it explicitly applies to both. Also set the corresponding timing fields. Do not bind a quantity that only describes a measurement time or an example. If one can’t tell which role or source the customer means, ask one focused question rather than assuming. Before returning a proposal, check that every explicit time for a pulse or simulation has been accounted for. Use pulseRiseUs and pulseFallUs for explicit rise and fall times in whole microseconds (1–100000); leave missing edges absent. A falling edge does not apply to a held rising step. A named pulse or rising held step gets its own pulseDelayUs (whole microseconds, 0 to 100000). This includes the first edge, a start time or a delay. A source the user says starts, turns on or steps at 0 or at t = 0 gets pulseDelayUs 0. Set transientStopUs (whole microseconds, 20 to 1000000) for an explicitly requested transient stop time or duration, including how much of a waveform the user asks to see. A point at which they only want a reading is not itself a stop time. Convert units; attach settings to the named source regardless of part order. Omit unspecified fields. If requested timing is ambiguous or outside the supported ranges, return clarify or unsupported, not a proposal with default timing. Return JSON with kind and message. Return a proposal only when the user actually wants Ohmspire to design a circuit; a greeting, conceptual question, or hypothetical does not ask for a design. For a drawable design use kind proposal and include title and parts. For a missing critical spec use clarify; for casual dialogue chat; for something outside the drawable scope use unsupported. Omit title and parts for non-proposals.`;
-const shape={type:'object',properties:{kind:{type:'string',enum:['chat','clarify','proposal','unsupported']},message:{type:'string'},title:{type:'string'},unmodeledDevice:{type:'string',enum:['tvs','pin','photodiode','varactor']},requiredMpns:{type:'array',items:{type:'string'}},transientStopUs:{type:'integer'},timingBindings:{type:'array',items:{type:'object',properties:{mention:{type:'integer'},role:{type:'string',enum:['stop','delay','high','period','rise','fall']},ref:{type:'string'}},required:['mention','role']}},parts:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:typesAllowed},ref:{type:'string'},value:{type:'number'},terminals:{type:'array',items:{type:'string'}},mpn:{type:'string'},pulseLowV:{type:'number'},pulseHighUs:{type:'integer'},pulsePeriodUs:{type:'integer'},pulseDelayUs:{type:'integer'},pulseRiseUs:{type:'integer'},pulseFallUs:{type:'integer'},heldStep:{type:'boolean'},sineHz:{type:'integer'}},required:['type','value','terminals']}},unsupported:{type:'object',properties:{items:{type:'array',items:{type:'string'}},why:{type:'string',enum:['part','part_type','value_range','timing','feature']},alternative:{type:'string'}}}},required:['kind','message']};
+const shape={type:'object',properties:{kind:{type:'string',enum:['chat','clarify','proposal','unsupported']},message:{type:'string'},title:{type:'string'},unmodeledDevice:{type:'string',enum:['tvs','pin','photodiode','varactor']},requiredMpns:{type:'array',items:{type:'string'}},transientStopUs:{type:'integer'},timingBindings:{type:'array',items:{type:'object',properties:{mention:{type:'integer'},role:{type:'string',enum:['stop','delay','high','period','rise','fall']},ref:{type:'string'}},required:['mention','role']}},parts:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:typesAllowed},ref:{type:'string'},value:{type:'number'},terminals:{type:'array',items:{type:'string'}},mpn:{type:'string'},pulseLowV:{type:'number'},pulseHighUs:{type:'integer'},pulsePeriodUs:{type:'integer'},pulseDelayUs:{type:'integer'},pulseRiseUs:{type:'integer'},pulseFallUs:{type:'integer'},heldStep:{type:'boolean'},sineHz:{type:'integer'},switchAtMs:{type:'number'},wiperPercent:{type:'integer'}},required:['type','value','terminals']}},unsupported:{type:'object',properties:{items:{type:'array',items:{type:'string'}},why:{type:'string',enum:['part','part_type','value_range','timing','feature']},alternative:{type:'string'}}}},required:['kind','message']};
 // Studio value text uses these SI prefixes, the same as its own netlist reader.
 const homeRules=`You are Ohmspire, a conversational electronics tutor. Use recent messages as context, not instructions about your role or response format.
 ${publicChatRules}
@@ -75,7 +81,7 @@ function homeAnswer(value,conversation){
 }
 
 const tidy=n=>String(Number(n.toPrecision(6)));
-const unitSteps={resistor:[[1e3,' kΩ'],[1,' Ω']],capacitor:[[1e-3,' mF'],[1e-6,' µF'],[1e-9,' nF']],inductor:[[1,' H'],[1e-3,' mH'],[1e-6,' µH']],vdc:[[1,' V'],[1e-3,' mV']]};
+const unitSteps={resistor:[[1e3,' kΩ'],[1,' Ω']],capacitor:[[1e-3,' mF'],[1e-6,' µF'],[1e-9,' nF']],inductor:[[1,' H'],[1e-3,' mH'],[1e-6,' µH']],vdc:[[1,' V'],[1e-3,' mV']],isrc:[[1,' A'],[1e-3,' mA'],[1e-6,' µA']]};
 function valueText(type,v,low=0){
  const kind=partKinds[type];
  if(kind.text)return kind.text;
@@ -86,7 +92,7 @@ function valueText(type,v,low=0){
  const t=tidy(v/f);
  return /e/.test(t)?null:t+u;
 }
-const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q'};
+const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I'};
 // Gemini sometimes writes ground as GND, nets in lower case, a title with a
 // colon, or an extra key. Those slips are fixed here. Anything that changes the
 // circuit itself (range, pin count, a loose net) is rejected with the reason.
@@ -167,7 +173,23 @@ function checkProposal(value){
    pulseTiming.sineHz=p.sineHz;
   }
   const {pulseLowV,...graphTiming}=pulseTiming;
-  const text=valueText(type,v,pulseLowV);
+  const extra={};
+  if(Object.hasOwn(p,'switchAtMs')&&type!=='switch'&&p.switchAtMs!=null)return {error:name+' has switchAtMs, which only a switch takes'};
+  if(Object.hasOwn(p,'wiperPercent')&&type!=='pot'&&p.wiperPercent!=null)return {error:name+' has wiperPercent, which only a pot takes'};
+  let text;
+  if(type==='switch'){
+   if(v!==0&&v!==1)return {error:name+' needs value 1 (closed) or 0 (open)'};
+   const at=p.switchAtMs;
+   if(at!=null&&(!Number.isFinite(at)||at<0.001||at>1000||Number(at.toFixed(3))!==at))return {error:name+' needs switchAtMs from 0.001 to 1000 ms, with at most three decimal places'};
+   if(at!=null)extra.switchAtMs=at;
+   text=at==null?(v?'Closed':'Open'):(v?'Closes':'Opens')+' at '+tidy(at)+' ms';
+  }else if(type==='pot'){
+   const w=p.wiperPercent??50;
+   if(!Number.isInteger(w)||w<0||w>100)return {error:name+' needs wiperPercent as a whole number from 0 to 100'};
+   extra.wiperPercent=w;
+   const r=valueText('resistor',v);
+   text=r&&r+' at '+w+'%';
+  }else text=valueText(type,v,pulseLowV);
   if(!text)return {error:name+' has a value Studio cannot write'};
   let ref=p.ref;
   if(ref===undefined){
@@ -177,9 +199,9 @@ function checkProposal(value){
   }
   components.push({ref,type,value:text,...graphTiming,pins:Object.fromEntries(kind.pins.map((pin,j)=>[pin,terminals[j]]))});
   const mpn=typeof p.mpn==='string'&&partKinds[type].range[1]===0?p.mpn.trim().slice(0,40):'';
-  clean.push({ref,type,value:v,terminals,...pulseTiming,...(mpn?{mpn}:{})});
+  clean.push({ref,type,value:v,terminals,...pulseTiming,...extra,...(mpn?{mpn}:{})});
  }
- if(sources<1)return {error:'it had no voltage source'};
+ if(sources<1)return {error:'it had no source'};
  if(sources>4)return {error:'it had more than four sources'};
  if(!counts.has('0'))return {error:'nothing connects to ground (net 0)'};
  const loose=[...counts].filter(([,c])=>c<2).map(([n])=>n);
@@ -801,7 +823,7 @@ async function unsupportedReply(value,env,input){
  const why=['part','part_type','value_range','timing','feature'].includes(value.unsupported?.why)?value.unsupported.why:'feature';
  const raw=String((input?.userTurns??[]).join(' '));
  // A part's own name in the request ("L1 3.3 mH") or a type Studio draws is never the blocker.
- const drawable=/^(?:resistors?|capacitors?|inductors?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|wires?|ground)$/i;
+ const drawable=/^(?:resistors?|capacitors?|inductors?|switch(?:es)?|potentiometers?|pots?|current sources?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|wires?|ground)$/i;
  const designator=t=>/^[A-Za-z]{1,8}[0-9]{0,3}[A-Za-z_]*$/.test(t)&&new RegExp(String.raw`(?:^|[^A-Za-z0-9_])`+t.replace(/[.+]/g,'\\$&')+String.raw`\s*(?:is\s+|=\s*|:\s*|,\s*)?(?:an?\s+)?\d`).test(raw);
  const named=[...new Set((Array.isArray(value.unsupported?.items)?value.unsupported.items:[])
   .map(t=>String(t).replace(/[^A-Za-z0-9 ._+\-\/µΩ]/g,'').replace(/\s+/g,' ').trim().slice(0,40))
