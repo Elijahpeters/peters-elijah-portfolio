@@ -50,9 +50,12 @@ Use pcb only for a request to produce a physical board layout, route traces, or 
 Ask one question when intent is ambiguous. Keep greetings and questions in chat. Do not generate a schematic, netlist or simulation on the homepage. Do not provide dangerous construction instructions.
 For circuit, return a self-contained brief written as a user request for Circuit Studio. Preserve user-specified values, timing, names, connections, limits and the user's corrections, including prior turns. Do not invent requirements or change specifications. If the user leaves the circuit choice to Ohmspire, preserve that delegation in the brief without choosing or adding a circuit, part, or constraint yourself. Never output URLs or navigation instructions; Ohmspire handles navigation.`;
 const homeShape={type:'object',properties:{kind:{type:'string',enum:['chat','circuit','pcb']},message:{type:'string'},brief:{type:'string'}},required:['kind','message']};
-function homeAnswer(value){
+function homeAnswer(value,conversation){
  if(!value||!homeShape.properties.kind.enum.includes(value.kind)||typeof value.message!=='string'||!value.message.trim())return {bad:'unreadable'};
  if(value.kind==='circuit'){
+  // A first-turn request has no context to reconstruct. Do not replace the
+  // customer's words with a model-written design, even if one was supplied.
+  if(conversation.length===1)return {result:{kind:'circuit',message:'Taking you to Circuit Studio…',brief:conversation[0].text}};
   if(typeof value.brief!=='string'||!value.brief.trim()||value.brief.length>2000)return {bad:'unreadable'};
   return {result:{kind:'circuit',message:'Taking you to Circuit Studio…',brief:value.brief.trim()}};
  }
@@ -944,7 +947,7 @@ async function ask(env,input,model,{timeoutMs,cancel,progress}){
  let value;
  try{value=JSON.parse(raw);}catch{return {bad:'unreadable'};}
  progress('checking');
- if(Array.isArray(input.conversation))return homeAnswer(value);
+ if(Array.isArray(input.conversation))return homeAnswer(value,input.conversation);
  const checked=await validate(value,env,input);
  return {...checked,value};
 }

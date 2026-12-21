@@ -58,3 +58,13 @@ test('tab-local handoff is bounded, single-use, and expires', () => {
   time+=120001;
   assert.equal(handoff.consume(),null);
 });
+
+test('a first-turn design handoff passes the original request, not a model-invented circuit', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status:'completed', output_text:JSON.stringify({kind:'circuit',message:'Sure',brief:'Build a 555 timer with an LED.'}),
+  }));
+  for (const prompt of ['Pick something for me to build.', 'Build a 2.2 kΩ/47 nF high-pass filter.', 'Elige un circuito para mí.']) {
+    const events=await lines(await ohmspireApi(request(one(prompt)),env));
+    assert.deepEqual(events.at(-1).answer,{kind:'circuit',message:'Taking you to Circuit Studio…',brief:prompt});
+  }
+});
