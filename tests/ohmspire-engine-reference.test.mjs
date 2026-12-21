@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
+import { ohmspireApi } from '../worker/ohmspire-api.js';
 
 const assets = new URL('../public/ohmspire/assets/engine/', import.meta.url);
 const file = name => readFileSync(new URL(name, assets));
@@ -108,12 +109,20 @@ test('simulation admission uses topology, pins and values, not the fixture name'
   const valid=await submit(graph);
   assert.equal(valid.error,undefined);
   assert.ok(valid.points.length>1000);
-  const edits=[
+  // A different, structurally valid circuit must not be mistaken for the
+  // reference circuit, but it can use the generic bounded transient path.
+  for(const change of [
     g=>{const p=g.components.find(p=>p.ref==='D1');[p.pins.A,p.pins.K]=[p.pins.K,p.pins.A];},
-    g=>{g.components.find(p=>p.ref==='D2').pins.A='AC1';},
-    g=>{g.components.find(p=>p.ref==='VAC').pins.N='0';},
     g=>{g.components.find(p=>p.ref==='C1').pins.two='AC1';},
     g=>{g.components.find(p=>p.ref==='RL').value='0.79 kΩ';},
+  ]){
+    const variant=structuredClone(original);change(variant);
+    const fallback=scope.resolveStudioSimulation(variant);
+    assert.ok(fallback);
+    assert.notEqual(fallback.id,profile.id);
+    assert.equal((await submit(variant)).error,'Unexpected simulation profile');
+  }
+  const edits=[
     g=>{g.components.find(p=>p.ref==='D1').value='1N4007';},
     g=>{g.components.find(p=>p.ref==='VAC').value='9 V RMS\n.end';},
     g=>{g.components.find(p=>p.ref==='D4').ref='D3';},
@@ -395,6 +404,56 @@ test('dense circuits compile through the automatic-layout worker and run the adm
     vm.runInContext(file(script).toString(),layoutScope,{filename:script});
   const gate=layoutScope.createSchematicGraphAdmission(layoutScope.reviewPolicy.symbols);
   const cases=[
+    [22, 'VOUT', 30, `* Two independently driven bridge inputs and two-stage filter
+VA IN_A 0 SIN(0 6 1k)
+VB IN_B 0 SIN(0 4 1.7k)
+RA IN_A A_MID 68
+LA A_MID A 3.3m
+CA A_MID 0 220n
+RDA A 0 2.2k
+RB IN_B B_MID 100
+LB B_MID B 2.2m
+CB B_MID 0 330n
+RDB B 0 3.3k
+D1 A RECT_P DGEN
+D2 B RECT_P DGEN
+D3 RECT_N A DGEN
+D4 RECT_N B DGEN
+CRES RECT_P RECT_N 1u
+RBLEED RECT_P RECT_N 22k
+RREF RECT_N 0 1Meg
+RF1 RECT_P FILTER_MID 330
+CF1 FILTER_MID RECT_N 2.2u
+RF2 FILTER_MID VOUT 680
+CF2 VOUT RECT_N 4.7u
+RLOAD VOUT RECT_N 4.7k
+.tran 10u 30m
+.end`],
+    [10, 'B', 16, `* Two independent diode limiters, not a rectifier
+VS IN 0 SIN(0 5 850)
+RA IN A 560
+RB IN B 1.3k
+DA1 A 0 DGEN
+DA2 0 A DGEN
+DB1 B MID DSCH
+DB2 MID B DSCH
+RM MID 0 390
+CB B 0 18n
+LA A MID 330u
+.tran 10u 16m
+.end`],
+    [8, 'O', 11, `* AC coupled diode steering against a DC bias
+VI IN 0 SIN(0 2 1400)
+VB BIAS 0 DC 1.2
+CI IN AC 100n
+RM O 0 3.3k
+D1 AC O DGEN
+D2 O AC DGEN
+D3 O BIAS DGEN
+D4 0 O DGEN
+.tran 10u 11m
+.end`],
+
     [19, 'OUTA', 12, `* Coupled RLC filter, 19 parts
 VA INA 0 PULSE(0 3 0.4m 20u 30u 0.7m 2.4m)
 VB INB 0 PULSE(0 2 1.2m 20u 30u 0.45m 3.1m)
@@ -460,8 +519,47 @@ RLOAD OUT 0 1.5k
 .tran 10u 9m
 .end`],
   ];
-  for(const [count,node,stopMs,netlist] of cases){
-    const graph=structuredClone(layoutScope.ohmspireCircuitInput.parseNetlist(netlist).graph);
+  const origin='https://site.test';
+  let model;
+  const modelFetch=t.mock.method(globalThis,'fetch',async(_url,{body})=>{
+    assert.doesNotMatch(JSON.parse(body).system_instruction??'',/bridge simulation uses a separate qualification/);
+    return Response.json({status:'completed',output_text:JSON.stringify(model)});
+  });
+  const ask=async(turn)=>{
+    const response=await ohmspireApi(new Request(origin+'/_preview/ask',{
+      method:'POST',headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json'},
+      body:JSON.stringify({turns:[turn]})
+    }),{GEMINI_API_KEY:'test',OHMSPIRE_BACKOFF_MS:'0',OHMSPIRE_JITTER_MS:'0'});
+    return (await response.text()).trim().split('\n').map(JSON.parse).at(-1);
+  };
+  const scale={V:1,mV:1e-3,'Ω':1,'kΩ':1e3,'MΩ':1e6,H:1,mH:1e-3,'µH':1e-6,mF:1e-3,'µF':1e-6,nF:1e-9,pF:1e-12};
+  for(const [index,[count,node,stopMs,netlist]] of cases.entries()){
+    const expected=structuredClone(layoutScope.ohmspireCircuitInput.parseNetlist(netlist).graph);
+    let graph=expected;
+    if(index<3){
+      const parts=expected.components.filter(p=>p.type!=='ground').map(({ref,type,value,pins,sineHz})=>{
+        const [n,u]=value.split(' ');
+        return {ref,type,value:scale[u]===undefined?0:Number(n)*scale[u],terminals:Object.values(pins),
+          ...(sineHz===undefined?{}:{sineHz})};
+      });
+      model={kind:'proposal',title:expected.title,message:'Here is the circuit for review.',parts,
+        transientStopUs:stopMs*1000};
+      const previousCalls=modelFetch.mock.callCount();
+      const {answer,error}=await ask([
+        'Build a bridge with two independent sine inputs and two output filter sections.',
+        'Build two diode limiter branches with the same AC input, not a rectifier.',
+        'Draw an AC-coupled diode steering network with a separate DC bias.',
+      ][index]);
+      assert.equal(error,undefined);
+      assert.equal(answer?.kind,'proposal');
+      assert.equal(modelFetch.mock.callCount()-previousCalls,1);
+      graph=answer.graph;
+      for(const p of graph.components){
+        const original=expected.components.find(x=>x.ref===p.ref);
+        assert.deepEqual(p.pins,original.pins,p.ref+' preserves its terminals');
+        assert.equal(p.sineHz,original.sineHz);
+      }
+    }
     assert.equal(graph.components.length,count+1); // includes the ground symbol
     layoutScope.onmessage({data:{graph:JSON.stringify(graph),autoLayout:true}});
     const {error,candidates}=compiled.shift();
@@ -481,7 +579,18 @@ RLOAD OUT 0 1.5k
     const samples=output.probe.columns['s'+profile.probes.nets[node]];
     assert.ok(samples.length>100&&samples.every(Number.isFinite));
     const peak=Math.max(...samples);
-    assert.ok(peak>.1&&peak<3.2,node+' peak='+peak);
+    if(count===22){
+      const trace=n=>output.probe.columns['s'+profile.probes.nets[n]];
+      const rectLow=trace('RECT_N');
+      const differential=n=>trace(n).map((v,i)=>v-rectLow[i]).slice(-650);
+      const ripple=arr=>Math.max(...arr)-Math.min(...arr);
+      const rect=differential('RECT_P'),filtered=differential('VOUT');
+      assert.ok(Math.min(...filtered)>3&&Math.max(...filtered)<10,'filtered DC should be positive');
+      assert.ok(ripple(filtered)<ripple(rect)*.6,'two RC stages should reduce differential ripple');
+      assert.match(profile.makeDeck(),/SIN\(0 6e\+0 1000\)/);
+      assert.match(profile.makeDeck(),/SIN\(0 4e\+0 1700\)/);
+      t.diagnostic('Differential ripple: '+ripple(rect).toFixed(3)+' V at bridge, '+ripple(filtered).toFixed(3)+' V at output.');
+    }else assert.ok(peak>.1&&peak<3.2,node+' peak='+peak);
     assert.ok(Math.abs(output.probe.time.at(-1)-stopMs/1000)<1e-9);
     t.diagnostic(count+' components, '+node+' peak '+peak.toFixed(4)+' V, '+stopMs+' ms');
   }

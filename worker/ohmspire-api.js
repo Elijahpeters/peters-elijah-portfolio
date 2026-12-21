@@ -31,7 +31,7 @@ When the user leaves the choice of circuit to you, choose and propose a working 
 A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (the app adds the ground symbol). Allowed part types and their terminals, in this exact order:
 - vdc: DC voltage source, terminals [positive, negative]; value in volts, 0.001 to 30.
 - pulse: square pulse source from 0 V to the value, terminals [positive, negative], negative must be 0; value 1 to 15 V; If the user requests a high duration for any supported pulse source, set pulseHighUs to the requested duration in whole microseconds (100 to 50000); round up for a minimum. Leave it absent if no duration is requested. When a pulse repeats every specified interval, set pulsePeriodUs to that interval in whole microseconds (101 to 100000), strictly greater than pulseHighUs. If only a period is specified, a roughly 50% duty cycle is the default. Do not use a one-shot for a specified repetition interval. For a step response driven by a DC step source or for a single held step, use type pulse rather than vdc. For the step source, set heldStep:true on the pulse source, omit pulseHighUs and pulsePeriodUs, and describe the input as held high for the simulation, not periodic.
-- vac: sine source, terminals [positive, negative]; value is the peak voltage, up to 34 V. Set sineHz to the explicitly requested frequency per source, in whole hertz from 10 to 10000, for any otherwise supported circuit. If no frequency is specified, defaults are 1 kHz below 1 V peak and 50 Hz otherwise. Full-wave bridge simulation uses a separate qualification: the explicit frequency case uses a floating 8–16 V peak sine at 500–2000 Hz, four silicon diodes, a grounded negative output, and a 22–100 µF capacitor in parallel with a 680–2200 Ω load.
+- vac: sine source, terminals [positive, negative]; value is the peak voltage, up to 34 V. Set sineHz to the explicitly requested frequency per source, in whole hertz from 10 to 10000, for any otherwise supported circuit. If no frequency is specified, defaults are 1 kHz below 1 V peak and 50 Hz otherwise. Preserve each source and its ordered terminals; do not reshape a circuit to match a built-in example.
 - resistor (1 to 1000000 ohms), capacitor (1e-12 to 1e-3 F), inductor (1e-6 to 1 H): two terminals.
 - diode or schottky: terminals [anode, cathode]; value 0 (generic model).
 - npn: terminals [collector, base, emitter]; value 0 (generic small-signal NPN).
@@ -176,15 +176,6 @@ function checkProposal(value){
  const root=new Map(),find=n=>root.has(n)&&root.get(n)!==n?find(root.get(n)):n;
  for(const p of clean)if(partKinds[p.type].source){const [a,b]=p.terminals.map(find);if(a===b)return {error:'two voltage sources sit directly across each other'};root.set(a,b);}
 
- const sine=clean.filter(p=>Object.hasOwn(p,'sineHz'));
- if(sine.length){
-  const [src]=sine;
-  const diodes=clean.filter(p=>p.type==='diode'), c=clean.find(p=>p.type==='capacitor'), r=clean.find(p=>p.type==='resistor');
-  const [a,b]=src.terminals,o=c?.terminals.find(n=>n!=='0');
-  const full=sine.length===1&&clean.length===7&&diodes.length===4&&o&&new Set([a,b,o,'0']).size===4&&c.terminals.includes('0')&&r?.terminals.includes(o)&&r?.terminals.includes('0')&&[[a,o],[b,o],['0',a],['0',b]].every(([x,y])=>diodes.some(p=>p.terminals[0]===x&&p.terminals[1]===y));
-  if(diodes.length>=4&&!full)return {error:'the four diodes must form a full bridge with a floating sine source and parallel RC load'};
-  if(full&&(src.sineHz<500||src.sineHz>2000||src.value<8||src.value>16||r.value<680||r.value>2200||c.value<22e-6||c.value>100e-6))return {error:'the qualified full bridge uses 500–2000 Hz, 8–16 V peak, 22–100 µF, and 680–2200 Ω'};
- }
  components.push({ref:'GND',type:'ground',value:'0 V',pins:{REF:'0'}});
  // Sanitized parts for the conversation, plus the circuit graph Circuit Studio draws.
  return {title,parts:clean,graph:{schema:1,title,mode:'schematic-only',components,...(value.transientStopUs===undefined?{}:{transientStopUs:value.transientStopUs})}};

@@ -191,26 +191,17 @@ function probeControl(set,file,primary){
   return {before:lines,after,names};
 }
 const genericId='checked-graph-transient-v1';
-function bridgeExclusion(graph,custom){
+// Preserve the existing default of 20 input cycles for the conventional
+// explicitly timed bridge. This selects an observation window, not admission.
+function conventionalBridge(graph){
   const k=referenceMembers(graph);
-  if(!k||k.vac?.length!==1||k.diode?.length!==4||k.resistor?.length!==1||k.capacitor?.length!==1)return 'a full bridge requires one floating sine source, four silicon diodes, and one parallel RC load';
+  if(!k||k.vac?.length!==1||k.diode?.length!==4||k.resistor?.length!==1||k.capacitor?.length!==1)return false;
   const [v]=k.vac,[r]=k.resistor,[c]=k.capacitor;
-  const x=v.pins.P,y=v.pins.N,out=custom?[c.pins.one,c.pins.two].find(n=>n!=='0'):c.pins.one;
-  if(!out||![c.pins.one,c.pins.two].includes('0')||new Set([x,y,out,'0']).size!==4||!terminals(r,out,'0'))return 'the sine source must float, and the bridge output resistor and capacitor must both connect from the positive output to ground';
-  if(![[x,out],[y,out],['0',x],['0',y]].every(([a,z])=>k.diode.filter(d=>d.pins.A===a&&d.pins.K===z&&d.value==='Silicon diode').length===1))return 'the four diode directions must form a bridge between the two AC terminals and the DC output rails';
-  if(custom){
-    if(!Number.isInteger(v.sineHz)||v.sineHz<500||v.sineHz>2000)return 'the full-bridge source frequency must be 500–2000 Hz';
-    if(value(v,/^(\d+(?:\.\d+)?) V peak$/,8,16)===null)return 'the full-bridge source must be 8–16 V peak';
-    if(value(c,/^(\d+(?:\.\d+)?) µF$/,22,100)===null)return 'the full-bridge capacitor must be 22–100 µF';
-    if(value(r,/^(\d+(?:\.\d+)?) kΩ$/,0.68,2.2)===null&&value(r,/^(\d+(?:\.\d+)?) Ω$/,680,2200)===null)return 'the full-bridge load must be 680–2200 Ω';
-    return null;
-  }
-  if(value(v,/^(\d+(?:\.\d+)?) V RMS$/,8,10)===null)return 'the default 50 Hz full bridge requires 8–10 V RMS; the 12 V peak bridge needs an explicit 1 kHz sine source';
-  if(value(c,/^(\d+(?:\.\d+)?) µF$/,80,120)===null)return 'the default 50 Hz full bridge requires 80–120 µF';
-  if(value(r,/^(\d+(?:\.\d+)?) kΩ$/,0.8,1.2)===null)return 'the default 50 Hz full bridge requires a 0.8–1.2 kΩ load';
-  return 'the default 50 Hz full bridge requires the capacitor positive terminal on the output and the negative terminal at ground';
+  const [a,b]=[v.pins.P,v.pins.N],out=c.pins.one==='0'?c.pins.two:c.pins.one;
+  return new Set([a,b,out,'0']).size===4&&terminals(c,out,'0')&&terminals(r,out,'0')&&
+    [[a,out],[b,out],['0',a],['0',b]].every(([x,y])=>k.diode.some(d=>d.pins.A===x&&d.pins.K===y));
 }
-function compileGeneric(graph,reject,customBridge=false){
+function compileGeneric(graph,reject){
   const rows=graph?.components;
   const stop=graph?.transientStopUs;
   if(graph&&Object.hasOwn(graph,'transientStopUs')&&(!Number.isInteger(stop)||stop<20||stop>1000000))return reject('invalid transient duration');
@@ -301,7 +292,7 @@ function compileGeneric(graph,reject,customBridge=false){
   if(tuned){
     const frequencies=sine.map(p=>p.amount[1]);
     fastestHz=Math.max(...frequencies);
-    const sineWindow=(customBridge?20:10)/Math.min(...frequencies);
+    const sineWindow=(conventionalBridge(graph)?20:10)/Math.min(...frequencies);
     const hasOtherTiming=pulses.length||half.length||['schmitt','motor','and'].some(t=>byType(t).length);
     end=hasOtherTiming?Math.max(end,sineWindow):sineWindow;
     maxstep=Math.min(hasOtherTiming?maxstep:Infinity,1/(100*fastestHz));
@@ -462,13 +453,8 @@ function admit(graph,reject){
     const note='Assumes a 50 Hz sine. '+tagged.map(describeFit).join('; ')+(tagged.length<4?'; remaining diodes use a generic model.':'.')+' Not a hardware prediction.';
     return {...reference,deck:lines.join('\n'),note,view:{quantity:'Output voltage',unit:'V',timeUnit:'ms',timeScale:1000,valueScale:1,end:reference.end}};
   }
-  // Keep the previously qualified bridge envelope fail-closed. Do not fall back
-  // to another diode model or analysis for a rejected bridge variant.
-  if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac')){
-    const reason=bridgeExclusion(graph,customized);
-    if(reason)return reject(reason);
-    return compileGeneric(graph,reject,true);
-  }
+  // Every non-reference design uses the same pin, model, topology and
+  // resource checks, regardless of how many diodes or sources it contains.
   return compileGeneric(graph,reject);
 }
 // The qualified reference decks stay exactly as recorded. Part waveforms come

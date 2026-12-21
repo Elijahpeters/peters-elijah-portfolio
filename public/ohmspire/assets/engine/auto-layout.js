@@ -130,30 +130,30 @@ function candidate(graph, variant, bank) {
     extent.set(p.ref, {left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), label, horizontal});
     tallest = Math.max(tallest, Math.max(...ys) - Math.min(...ys));
   }
-  const rowH = snap(Math.max(variant.rowH, tallest + 200));
+  const rowH = snap(Math.max(variant.rowH, tallest + (variant.rowClearance ?? 200)));
   const widths = filled.map(col => snap(Math.max(variant.colW,
     ...col.map(p => { const e = extent.get(p.ref);
       return variant.labelsAbove && e.horizontal ? Math.max(e.right - e.left + 160, e.label + 100) : e.right - e.left + e.label + 160; }))));
   const left = widths.map((_, c) => widths.slice(0, c).reduce((a, b) => a + b, 0));
-  const {margin} = variant;
+  const {margin, rowStart = 150} = variant;
   const tall = Math.max(...filled.map(col => col.length));
   const placements = Object.create(null), label_at = Object.create(null);
   for (const p of rest) {
     const c = colIndex.get(p.ref), r = row.get(p.ref), e = extent.get(p.ref);
     const x = snap(margin + left[c] - e.left);
-    const y = snap(margin + 150 + r * rowH);
+    const y = snap(margin + rowStart + r * rowH);
     const [angle, flip] = facing.get(p.ref);
     placements[p.ref] = flip ? [x, y, angle, true] : [x, y, angle];
     const lift = sources.has(p.type) ? variant.sourceLabelDy ?? -20 : -20;
     label_at[p.ref] = variant.labelsAbove && e.horizontal ? [x + e.left + 20, y + e.top - 120] : [x + e.right + 40, y + lift];
   }
   const sheetW = snap(Math.max(600, margin * 2 + left.at(-1) + widths.at(-1)));
-  let sheetH = snap(Math.max(600, margin * 2 + 150 + (tall - 1) * rowH + 450));
+  let sheetH = snap(Math.max(600, margin * 2 + rowStart + (tall - 1) * rowH + 450));
   if (ground) {
     // One reference symbol along the bottom, under the column that uses it most.
     const uses = filled.map(col => col.filter(p => nets(p).includes(GROUND)).length);
     const best = uses.indexOf(Math.max(...uses));
-    const gy = snap(margin + 150 + (tall - 1) * rowH + variant.groundDrop);
+    const gy = snap(margin + rowStart + (tall - 1) * rowH + variant.groundDrop);
     const gx = snap(margin + left[Math.max(0, best)] + variant.groundShift);
     placements[ground.ref] = [gx, gy, 0];
     sheetH = Math.max(sheetH, snap(gy + 250));
@@ -373,6 +373,16 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
           groundDrop: 400, groundShift: 100, skipRails: true, labelsAbove: true}, bank);
         if (layout) attempt(layout, 4);
       }
+    }
+  }
+  if (more || !found.length) {
+    // For a full sheet, spend less space on margins and row gutters before
+    // declaring the graph undrawable. The normal routing checks still apply.
+    for (const packRows of [4, 5]) for (const order of ['bary', 'reverse']) {
+      if (performance.now() > deadline || found.filter(f => f.tier === 5).length >= 2) break;
+      const layout = candidate(graph, {packRows, rowH: 450, colW: 450, margin: 100, rowStart: 200, rowClearance: 150,
+        order, groundDrop: 400, groundShift: 150, skipRails: true, labelsAbove: true}, bank);
+      if (layout) attempt(layout, 5);
     }
   }
   if (!found.length) throw new Error('Could not lay out this circuit automatically (' + lastError.slice(0, 100) + ')');
