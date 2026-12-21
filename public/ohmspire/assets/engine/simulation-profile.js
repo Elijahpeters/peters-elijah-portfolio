@@ -29,8 +29,8 @@ const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SH
 const partKey=/^[A-Za-z][A-Za-z0-9_]{0,31}(?![\s\S])/;
 const keyword=/^[A-Z][A-Z0-9_]{0,31}(?![\s\S])/;
 const pins={vdc:['P','N'],vac:['P','N'],resistor:['one','two'],inductor:['one','two'],
-  capacitor:['one','two'],diode:['A','K'],ground:['REF']};
-const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D'};
+  capacitor:['one','two'],diode:['A','K'],led:['A','K'],ground:['REF']};
+const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',led:'D'};
 const bridgeId='bridge-rectifier-transient-v1';
 function referenceMembers(graph){
   if(graph?.schema!==1||!Array.isArray(graph.components)||![4,8].includes(graph.components.length))return null;
@@ -84,7 +84,7 @@ function resolve(graph){
 // Each entry declares the electrical pin order expected from the checked graph.
 const supported={
   ...pins,pulse:['P','N'],npn:['B','C','E'],pmos:['G','D','S'],nmos:['G','D','S'],
-  schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N']
+  schottky:['A','K'],led:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N']
 };
 const numberUnits=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ|pF|nF|µF|mF|H|mH|µH|V|mV)(?![\s\S])/;
 const unitScale={'Ω':1,'kΩ':1e3,'MΩ':1e6,pF:1e-12,nF:1e-9,'µF':1e-6,mF:1e-3,H:1,mH:1e-3,'µH':1e-6,V:1,mV:1e-3};
@@ -95,6 +95,7 @@ const ranges={
 const sf=n=>Number(n.toPrecision(12)).toExponential();
 const settings={
   diode:['Silicon diode','DGEN','.model DGEN D(IS=1e-9 N=1.8 RS=0.1 CJO=20p)'],
+  led:['LED','DLED','.model DLED D(IS=1e-20 N=2 RS=8 CJO=15p BV=5 IBV=10u)'],
   schottky:['Schottky','DSCH','.model DSCH D(IS=2u N=1.1 RS=0.08 CJO=80p BV=40 IBV=100u)'],
   npn:['NPN BJT','QNPN','.model QNPN NPN(IS=1e-14 BF=150 VAF=75 CJE=10p CJC=4p TF=0.4n)'],
   pmos:['P-channel MOSFET','MPGEN','.model MPGEN PMOS(LEVEL=1 VTO=-2.5 KP=0.04 LAMBDA=0.02 RD=0.08 RS=0.08 IS=1e-10)'],
@@ -171,7 +172,7 @@ function probeSet(graph,nodeOf,elemOf){
     if(['resistor','capacitor'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
-    else if(['diode','schottky'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
+    else if(['diode','schottky','led'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
     else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');}
@@ -380,7 +381,7 @@ function compileGeneric(graph,reject){
       if(t==='npn')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
-      notes.add(fitted?describeFit(r):t==='npn'?'generic BJT':t.endsWith('mos')?'generic MOSFET':'generic diode');
+      notes.add(fitted?describeFit(r):t==='npn'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t==='led'?'generic LED electrical model; light output is not simulated':'generic diode');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
       const ordered=t==='motor'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
