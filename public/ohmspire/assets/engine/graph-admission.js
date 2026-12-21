@@ -6,8 +6,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const ident=/^[A-Z][A-Z0-9_]{0,23}$/;
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
   const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
-  const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
-  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET'};
+  const special={diode:'unmodelled_rectifier',led:'led',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
+  const descriptions={diode:'Silicon diode',led:'LED',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/};

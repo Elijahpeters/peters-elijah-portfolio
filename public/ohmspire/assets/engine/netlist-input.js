@@ -84,7 +84,7 @@ function parseNetlist(text, title = 'Pasted netlist') {
     if(!model)throw Error(ref+' needs a model name');
     if(models.has(model))throw Error(ref+' uses a custom .model ('+model+'). Studio can’t simulate that model and won’t replace it with a generic one');
     if(Object.hasOwn(fitted,model)&&genericTypes.includes(fitted[model][0]))return fitted[model];
-    const generic={dgen:'diode',dsch:'schottky',qnpn:'npn',mngen:'nmos',mpgen:'pmos'};
+    const generic={dgen:'diode',dsch:'schottky',dled:'led',qnpn:'npn',mngen:'nmos',mpgen:'pmos'};
     if(Object.hasOwn(generic,model)&&genericTypes.includes(generic[model]))return [generic[model]];
     throw Error(ref+' requests model “'+model+'”, which Studio can’t simulate. No generic model was substituted');
   }
@@ -176,8 +176,8 @@ function parseNetlist(text, title = 'Pasted netlist') {
       }
     } else if (kind === 'd') {
       if(words.length!==4)throw Error(head+' has diode settings Studio can’t preserve');
-      const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky']);
-      components.push({ref,type,value:type==='schottky'?'Schottky':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
+      const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky','led']);
+      components.push({ref,type,value:type==='led'?'LED':type==='schottky'?'Schottky':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
     } else if (kind === 'q') {
       if(words.length!==5)throw Error(head+' has BJT settings Studio can’t preserve');
       const model=words[4].toLowerCase();
@@ -215,7 +215,7 @@ function parseGraph(value) {
   if(graph.schema!==undefined&&graph.schema!==1)throw Error('Use circuit graph schema 1');
   if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
   const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
-   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND']};
+   ground:['REF'],diode:['A','K'],led:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);

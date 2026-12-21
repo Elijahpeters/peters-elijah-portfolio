@@ -6,7 +6,7 @@
 (function () {
 const sources = new Set(['vdc', 'vac', 'pulse']);
 const twoPin = {resistor: ['one', 'two'], capacitor: ['one', 'two'], inductor: ['one', 'two'],
-  diode: ['A', 'K'], schottky: ['A', 'K']};
+  diode: ['A', 'K'], led: ['A', 'K'], schottky: ['A', 'K']};
 const snap = n => Math.round(n / 50) * 50;
 const GROUND = '0';
 
@@ -54,10 +54,10 @@ function orient(part, level, netColumn, variant) {
   if (type === 'npn' || type === 'nmos') return [0, false];
   if (type === 'pmos') return [0, variant.flipHighSide !== false];
   if (twoPin[type]) {
-    const [first, second] = type === 'diode' || type === 'schottky' ? ['K', 'A'] : ['one', 'two'];
+    const [first, second] = type === 'diode' || type === 'led' || type === 'schottky' ? ['K', 'A'] : ['one', 'two'];
     const a = pins[first], b = pins[second];
     const vertical = a === GROUND || b === GROUND || variant.allVertical;
-    if (type === 'diode' || type === 'schottky') {
+    if (type === 'diode' || type === 'led' || type === 'schottky') {
       // Diode artwork: K at the left, A at the right when angle is 0.
       if (vertical) return [b === GROUND ? 90 : a === GROUND ? 270 : (netColumn(b) <= netColumn(a) ? 90 : 270), false];
       return [netColumn(a) <= netColumn(b) ? 0 : 180, false];
