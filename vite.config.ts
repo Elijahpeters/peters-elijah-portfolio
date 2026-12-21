@@ -14,6 +14,14 @@ const workerConfig = {
       database_name: "peters-elijah-portfolio",
       database_id: "ca4f81aa-1994-4fff-b137-11fe2b705ecb",
     },
+    {
+      binding: "PARTS",
+      database_name: "ohmspire-parts",
+      database_id: "5effb711-d077-493f-bd60-3caa18f926d9",
+    },
+  ],
+  r2_buckets: [
+    { binding: "LIB", bucket_name: "ohmspire-parts" },
   ],
 };
 
