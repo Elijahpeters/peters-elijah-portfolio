@@ -60,6 +60,8 @@ const bot=document.getElementById('bot'),box=document.getElementById('ask'),go=d
 if(bot&&box&&go&&out){
  const still=matchMedia('(prefers-reduced-motion: reduce)');
  const status=document.getElementById('ask-status'), assistant=globalThis.ohmspireAssistant;
+ const latest=document.getElementById('home-chat-latest');
+ const followChat=latest&&globalThis.followOhmspireChat?.(out,latest);
  let held=0,idle=null,step=0,busy=false;
  const conversation=[];
  const mood=(m,ms)=>{bot.dataset.mood=m;clearTimeout(held);if(ms)held=setTimeout(()=>{bot.dataset.mood='smile';cycle()},ms)};
@@ -83,6 +85,7 @@ if(bot&&box&&go&&out){
  }
  async function send(){
   const text=box.value.trim();if(!text||busy)return;
+  followChat?.();
   busy=true;sync();mood('think');
   status.textContent='Reading your message…';
   const request=[...conversation.slice(-8),{role:'user',text}];

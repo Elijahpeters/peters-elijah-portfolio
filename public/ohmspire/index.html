@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><script src="./assets/engine/assistant-client.js" defer></script><script src="./assets/engine/studio-handoff.js" defer></script><script src="./assets/landing.js" defer></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><script src="./assets/engine/assistant-client.js" defer></script><script src="./assets/engine/studio-handoff.js" defer></script><script src="./assets/engine/chat-scroll.js" defer></script><script src="./assets/landing.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
  <div class="wrap bar">
@@ -158,18 +158,18 @@
     </g>
    </svg>
   </div>
-  <div class="askbox">
-   <label class="sr" for="ask">Ask Ohmspire</label>
-   <textarea id="ask" rows="1" maxlength="2000" placeholder="Ask Ohmspire about electronics…" autocomplete="off" spellcheck="true"></textarea>
-   <button type="button" id="ask-go" class="ask-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
-  </div>
   <div class="askchips" aria-label="Examples">
    <button type="button" data-ask="Simulate a series RL circuit">Simulate a series RL circuit</button>
    <a href="#featured-startup-waveform">View the buck converter example</a>
    <button type="button" data-ask="Full-wave bridge rectifier">Full-wave bridge rectifier</button>
    <span>PCB Studio · Coming Later</span>
   </div>
-  <div class="ask-out" id="ask-out" role="log" aria-live="polite" aria-label="Conversation"></div>
+  <div class="home-chat-history"><div class="ask-out" id="ask-out" role="log" aria-live="polite" aria-label="Conversation" tabindex="0"></div><button type="button" class="home-chat-latest" id="home-chat-latest" aria-controls="ask-out" hidden>Latest messages ↓</button></div>
+  <div class="askbox">
+   <label class="sr" for="ask">Ask Ohmspire</label>
+   <textarea id="ask" rows="1" maxlength="2000" placeholder="Ask Ohmspire about electronics…" autocomplete="off" spellcheck="true"></textarea>
+   <button type="button" id="ask-go" class="ask-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  </div>
   <p class="ask-note" id="ask-status" role="status"></p>
   <p class="ask-note">Ask a question here, or tell Ohmspire what you’d like to build.</p>
  </div>

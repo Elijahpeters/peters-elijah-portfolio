@@ -47,6 +47,8 @@ const $=id=>document.getElementById(id);
 const box=$('studio-ask'),go=$('studio-ask-go'),out=$('studio-ask-out'),app=document.querySelector('.studio-app');
 if(box&&go&&out&&app){
  const simReason=$('series-unavailable');
+ const latest=$('studio-chat-latest');
+ const followChat=latest&&globalThis.followOhmspireChat?.(out,latest);
  // Natural language still uses the 300-character keyword matcher. The same
  // approval flow also accepts a bounded structured graph + layout.
  box.maxLength=32768;
@@ -208,6 +210,7 @@ if(box&&go&&out&&app){
  function send({keepInput=false,mode=modeOf(),request=box.value}={}){
   const original=request,text=mode==='description'?original:original.trim();
   if(!text.trim())return;
+  followChat?.();
   cancelAsk();
   const netlist=mode==='netlist';
   const assistant=globalThis.ohmspireAssistant;

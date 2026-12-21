@@ -249,3 +249,9 @@ section.graph-generator[aria-label]>.button{margin:0}
 .studio-input-choice select{font:inherit;color:inherit;background:transparent;padding:.4rem .55rem;border:1px solid currentColor;border-radius:.55rem;max-width:100%;color-scheme:light dark}
 .studio-input-choice option{color:CanvasText;background:Canvas}
 .studio-input-hint{font-size:.875rem;margin:.35rem 0;overflow-wrap:anywhere}
+
+.studio-chat-history{position:relative;margin-block:8px}
+#studio-ask-out{max-block-size:min(48dvh,30rem);overflow-y:auto;padding-inline:2px 4px}
+#studio-ask-out:empty{display:none}
+.studio-chat-latest[hidden]{display:none}
+.studio-chat-latest:not([hidden]){position:absolute;inset:4px 10px auto auto;z-index:1;background:var(--surface)}
