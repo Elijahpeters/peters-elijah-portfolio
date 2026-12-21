@@ -594,10 +594,13 @@ function bindPulseLevels(value,request){
  for(const {ref,text} of segments){
   const p=ref?pulses.find(x=>x.ref?.toUpperCase()===ref):pulses.length===1&&/\bpuls(?:e|es|ing)\b/i.test(text)?pulses[0]:null;
   if(!p)continue;
-  const levels=text.match(/\b(\d+(?:\.\d+)?)\s*(?:V|volts?)\s*(?:at\s+)?low\b[^\d.;]{0,28}(\d+(?:\.\d+)?)\s*(?:V|volts?)\s*(?:at\s+)?high\b/i)
-   ??text.match(/\b(?:start(?:s|ing)?\s+at\s+|from\s+)(\d+(?:\.\d+)?)\s*(?:V|volts?)\b[^.;\n]{0,35}?\b(?:to|and\s+go(?:es)?\s+to)\s+(\d+(?:\.\d+)?)\s*(?:V|volts?)\b/i);
+  const level=String.raw`([+−-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:V|volts?)`;
+  const levels=text.match(new RegExp(String.raw`(?<![\d.+−-])`+level+String.raw`\s*(?:at\s+)?low\b[^\d.;+−-]{0,28}`+level+String.raw`\s*(?:at\s+)?high\b`,'i'))
+   ??text.match(new RegExp(String.raw`\blow\s+(?:level\s+)?(?:(?:is|of|at)\s+)?`+level+String.raw`\b[^.;\n]{0,26}?\bhigh\s+(?:level\s+)?(?:(?:is|of|at)\s+)?`+level+String.raw`\b`,'i'))
+   ??text.match(new RegExp(String.raw`\b(?:start(?:s|ing)?\s+at\s+|from\s+)`+level+String.raw`\b[^.;\n]{0,35}?\b(?:to|and\s+go(?:es)?\s+to)\s+`+level+String.raw`\b`,'i'));
   if(!levels)continue;
-  const [low,high]=levels.slice(1).map(Number);
+  const [low,high]=levels.slice(1).map(v=>Number(v.replace('−','-')));
+  if(low<0||high<1||high>15||low>=high)return {error:p.ref+' needs a nonnegative low level below the high level, and a high level of 1–15 V'};
   if(p.value!==high)return {error:p.ref+' must use the specified high level of '+high+' V'};
   if(p.pulseLowV!==undefined&&p.pulseLowV!==low)return {error:p.ref+' must use the specified low level of '+low+' V'};
   if(low!==0)edits.set(p,low);

@@ -634,6 +634,11 @@ CSpindrift IBIS MANTA 100n
     assert.ok(Math.abs(output.probe.time.at(-1)-stopMs/1000)<1e-9);
     t.diagnostic(count+' components, '+node+' peak '+peak.toFixed(4)+' V, '+stopMs+' ms');
   }
+  const alternate=await ask(densePrompt.replace('pulses from 1 V to 5 V','pulses with a low level of 1 V and a high level of 5 V'));
+  assert.equal(alternate.answer?.graph?.components.find(p=>p.ref==='VMonsoon')?.value,'1 to 5 V');
+  const negative=await ask(densePrompt.replace('pulses from 1 V to 5 V','pulses with -1 V low and 5 V high'));
+  assert.notEqual(negative.answer?.kind,'proposal','a negative low level must never be reinterpreted as a positive one');
+
 });
 
 test('new divider and filter pass real ngspice measurements to calculation chat', async t=>{
