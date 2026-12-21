@@ -77,7 +77,7 @@ if(box&&go&&out&&app){
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground',
-  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter'};
+  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter',icm7555:'CMOS timer (schematic only)'};
  // Loaded after this file, so look it up when a message is sent.
  const reader=()=>globalThis.ohmspireCircuitInput;
  // A pasted netlist, or a circuit graph with no layout, is drawn by automatic placement.
@@ -160,13 +160,14 @@ if(box&&go&&out&&app){
   more.addEventListener('click',()=>{list.hidden=!list.hidden;more.textContent=list.hidden?'Show steps':'Hide steps';more.setAttribute('aria-expanded',String(!list.hidden));});
   const slow=()=>{if(el.dataset.state==='busy')label.textContent='Taking a little longer…';};
   return {el,
-   stage(key){
+   stage(key,caption){
     const i=rows.findIndex(r=>r.key===key);
     if(i<current||i<0)return;
     current=i;clearTimeout(slowTimer);
     const ready=key==='ready';
     rows.forEach((r,j)=>{r.li.dataset.state=j<i||ready?'done':j===i?'now':'todo';});
-    label.textContent=rows[i].text+(ready?'':'…');
+    if(caption)rows[i].li.textContent=caption;
+    label.textContent=(caption??rows[i].text)+(ready?'':'…');
     el.dataset.state=ready?'done':'busy';
     if(ready)cancel?.remove();else slowTimer=setTimeout(slow,15000);
    },
@@ -507,7 +508,7 @@ if(box&&go&&out&&app){
       if(approvedStatus!==status){follow.disconnect();drawing.stop('Stopped.');return;}
       if(state==='drawing')drawing.stage('drawing');
       else if(state==='checking'){drawing.stage('drawing');drawing.stage('checking');}
-      else if(state==='valid'){drawing.stage('ready');follow.disconnect();if(phone.matches)setView('schematic');}
+      else if(state==='valid'){drawing.stage('ready',proposal.source?.graph.components.some(p=>p.type==='icm7555')?'Schematic checked':undefined);follow.disconnect();if(phone.matches)setView('schematic');}
       else if(state==='invalid'){drawing.stop('The drawing didn’t pass the check. Simulate stays off.');follow.disconnect();}
      });
      follow.observe(app,{attributes:true,attributeFilter:['data-integrity']});

@@ -25,3 +25,12 @@ KiCad-derived source symbols
   the KiCad library exception reproduced in LICENSE-KiCad.txt.
 - Normalized SVG geometry and annotations differ from original KiCad artwork.
 - No Xschem switch geometry is distributed in this browser preview.
+
+Catalogue symbol ICM7555IPAZ: Digi-Key Electronics, Digi-Key KiCad Library
+at commit d4bd68f42e6ccc474526811a853a03692e170b58.
+https://github.com/Digi-Key/digikey-kicad-library/tree/d4bd68f42e6ccc474526811a853a03692e170b58
+CC BY-SA 4.0 with the KiCad design exception (see LICENSE-KiCad.txt).
+The single-symbol library record is re-expressed as grid coordinates and
+SVG primitives, with pin labels made explicit. These derived symbol assets
+retain the same license and exception. Package pin identity checked against
+https://www.renesas.com/en/document/dst/icm7555-icm7556-datasheet

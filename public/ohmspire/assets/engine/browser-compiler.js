@@ -139,8 +139,11 @@ function validateElectricalGraph(graph,bank){
     fields(pins,Object.keys(bank[type].pins));
     const nets=Object.values(pins);
     require(nets.every(n=>n==='0'||name(n)),'Invalid or reserved net name');
+    const isTimer=type==='icm7555';
+    const permittedTimerTie=(a,b)=>a==='TRIG'&&b==='THRES'||a==='THRES'&&b==='TRIG'||a==='RESET'&&b==='VDD'||a==='VDD'&&b==='RESET'||a==='THRES'&&b==='DISCH'||a==='DISCH'&&b==='THRES';
+    if(isTimer)require(value==='ICM7555IPAZ'&&pins.GND==='0'&&pins.VDD!=='0'&&Object.entries(pins).every(([a,n],i,all)=>all.every(([b,m],j)=>i>=j||n!==m||permittedTimerTie(a,b))), 'Unsupported timer value, supply or pin tie');
     const diodeConnected=type==='npn'&&pins.B===pins.C&&pins.E!==pins.B;
-    if(!diodeConnected&&new Set(nets).size!==nets.length){
+    if(!isTimer&&!diodeConnected&&new Set(nets).size!==nets.length){
       const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
       const roles=Object.keys(pins).filter(role=>pins[role]===shared);
       const joined=roles.length===2?roles.join(' and '):roles.join(', ');
@@ -180,6 +183,7 @@ function validateElectricalGraph(graph,bank){
       require(display===(type==='and'?'SN74LVC1G08':'SN74LVC1G14'),'Unqualified symbol to part mapping');
       part_number=display;
     }
+    if(type==='icm7555')part_number=display;
     if(type==='schmitt')canonicalPins.push({pin_id:'1',name:'NC',role:null,no_connect:true});
     return {reference:ref,kind:hasOwn(special,type)?special[type]:type,value,model_parameters:null,part_number,pins:canonicalPins};
   });

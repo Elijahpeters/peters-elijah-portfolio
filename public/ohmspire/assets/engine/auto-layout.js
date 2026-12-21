@@ -287,6 +287,42 @@ function ladderLayouts(graph) {
   return layouts;
 }
 
+// Compact grid for imported high-pin symbols. Fits large and small bodies
+// in different cells; selection/routing still goes through the same compiler.
+function* denseSymbolLayouts(graph, bank) {
+  const parts=graph.components.filter(p=>p.type!=='ground'), ground=graph.components.find(p=>p.type==='ground');
+  if(!parts.some(p=>Object.keys(bank[p.type].pins).length>=7)||!ground)return;
+  const bounds=p=>{
+    const sy=bank[p.type], points=Object.values(sy.pins).map(([q,n])=>[q[0]+n[0],q[1]+n[1]]);
+    const [l,t,r,b]=sy.body;points.push([l,t],[r,b]);
+    return [Math.min(...points.map(q=>q[0])),Math.min(...points.map(q=>q[1])),
+      Math.max(...points.map(q=>q[0])),Math.max(...points.map(q=>q[1]))];
+  };
+  const ranked=[...parts].sort((a,b)=>Object.keys(bank[b.type].pins).length-Object.keys(bank[a.type].pins).length);
+  for(const cols of [3,2,4])for(const order of [ranked,parts,[...ranked].reverse()])for(const gap of [250,350,450]){
+    const rows=[];
+    for(let i=0;i<order.length;i+=cols)rows.push(order.slice(i,i+cols));
+    const placements=Object.create(null), label_at=Object.create(null);
+    let top=150, width=0;
+    for(const row of rows){
+      const extents=row.map(bounds);
+      const y=snap(top-Math.min(...extents.map(b=>b[1])));
+      let left=150;
+      row.forEach((p,i)=>{
+        const [l,t,r]=extents[i], x=snap(left-l);
+        placements[p.ref]=[x,y,0];
+        label_at[p.ref]=[x+l+20,y+t-110];
+        left=x+r+gap;
+      });
+      top=y+Math.max(...extents.map(b=>b[3]))+gap;
+      width=Math.max(width,left);
+    }
+    placements[ground.ref]=[250,snap(top),0];
+    const sheet=[snap(width),snap(top+250)];
+    if(sheet.every(n=>n<=3200))yield {sheet,placements,label_at};
+  }
+}
+
 const variants = [];
 for (const [colW, rowH] of [[550, 500], [650, 550], [500, 450], [750, 650], [450, 450], [850, 700], [400, 400]])
   for (const skipRails of [true, false])
@@ -346,6 +382,12 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
     if (now > deadline || (found.length >= 4 && now - started > budget)) break;
     const layout = candidate(graph, variant, bank);
     if (layout) attempt(layout, 1);
+  }
+  // Legacy candidates keep priority. Dense symbols try a compact grid if
+  // their column layout overflows, or when the independent gate requests more.
+  if(!found.length||more)for(const layout of denseSymbolLayouts(graph,bank)){
+    if(performance.now()>deadline||found.filter(f=>f.tier===3).length>=8)break;
+    attempt(layout,3);
   }
   const first = found.slice().sort(byScore).slice(0, 4);
   if (more || !found.length) {

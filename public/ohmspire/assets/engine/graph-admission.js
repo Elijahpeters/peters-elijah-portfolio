@@ -51,8 +51,11 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       const sy=bank[p.type];
       insist(keys(p.pins,Object.keys(sy.pins)),'Graph pin roles do not match the verified symbol');
       const nets=Object.values(p.pins);
-      const diodeConnected=p.type==='npn'&&p.pins.B===p.pins.C&&p.pins.E!==p.pins.B;
-      insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||new Set(nets).size===nets.length),'Invalid net name or local pin short');
+      const isTimer=p.type==='icm7555';
+      const permittedTimerTie=(a,b)=>a==='TRIG'&&b==='THRES'||a==='THRES'&&b==='TRIG'||a==='RESET'&&b==='VDD'||a==='VDD'&&b==='RESET'||a==='THRES'&&b==='DISCH'||a==='DISCH'&&b==='THRES';
+    if(isTimer)insist(p.value==='ICM7555IPAZ'&&p.pins.GND==='0'&&p.pins.VDD!=='0'&&Object.entries(p.pins).every(([a,n],i,all)=>all.every(([b,m],j)=>i>=j||n!==m||permittedTimerTie(a,b))), 'Unsupported timer value, supply or pin tie');
+    const diodeConnected=p.type==='npn'&&p.pins.B===p.pins.C&&p.pins.E!==p.pins.B;
+      insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||isTimer||new Set(nets).size===nets.length),'Invalid net name or local pin short');
       if(p.type==='ground'){
         grounds++;insist(p.pins.REF==='0'&&p.value==='0 V','Invalid reference symbol');
       }
@@ -69,6 +72,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       if(p.type==='and'||p.type==='schmitt'){
         insist(p.pins.GND==='0'&&p.value===(p.type==='and'?'SN74LVC1G08':'SN74LVC1G14'),'Unqualified logic part or return mapping');part=p.value;
       }
+      if(isTimer)part=p.value;
       const pins=[];
       for(const [role,{num}] of Object.entries(sy.pins)){
         pins.push({pin_id:num,name:role,role:null,no_connect:false});
@@ -99,7 +103,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
           typeof p.kind==='string'&&p.kind.length<=32&&p.model_parameters===null&&
           (p.part_number===null||typeof p.part_number==='string'&&p.part_number.length<=24)&&
           (p.value===null||keys(p.value,['magnitude','unit'])&&Number.isFinite(p.value.magnitude)&&
-            typeof p.value.unit==='string'&&p.value.unit.length<=10)&&Array.isArray(p.pins)&&p.pins.length<=6,
+            typeof p.value.unit==='string'&&p.value.unit.length<=10)&&Array.isArray(p.pins)&&p.pins.length<=(p.kind==='icm7555'?8:6),
             'Graph differs from the canonical structural mapping');
         insist(p.pins.every(k=>keys(k,['pin_id','name','role','no_connect'])&&typeof k.pin_id==='string'&&k.pin_id.length<=4&&
           typeof k.name==='string'&&k.name.length<=8&&k.role===null&&typeof k.no_connect==='boolean'),'Invalid canonical pin');
