@@ -1,0 +1,248 @@
+{
+  "sampleSize": 47,
+  "totals": {
+    "candidate": 8,
+    "Unsupported artwork or pin count": 27,
+    "Expected a single unit matching the requested symbol": 2,
+    "Invalid pin label or number": 6,
+    "Duplicate pin role": 3,
+    "Unsupported pin variant": 1
+  },
+  "entries": [
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/ICM7555IPAZ.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/LM555CN_NOPB.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/NE555DR.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/NE555P.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/TLC555CDR.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/TLC555CP.lib",
+      "geometry": "candidate",
+      "pins": 8
+    },
+    {
+      "key": "symbols/digikey/dk_Clock-Timing-Programmable-Timers-and-Oscillators/TPL5110DDCT.lib",
+      "geometry": "candidate",
+      "pins": 6
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Bridge-Rectifiers/CD2320-B11000_Obsolete.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Bridge-Rectifiers/KBP04G.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Bridge-Rectifiers/MDB8S.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Rectifiers-Single/1N4001-G.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Rectifiers-Single/1N5817.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Rectifiers-Single/SS14.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Zener-Single/1N5231BTR.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Diodes-Zener-Single/MMSZ5231B-7-F.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Embedded-Microcontrollers/ATMEGA2560-16AU.lib",
+      "geometry": "rejected",
+      "reason": "Expected a single unit matching the requested symbol"
+    },
+    {
+      "key": "symbols/digikey/dk_Embedded-Microcontrollers/MSP430G2553IN20.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Embedded-Microcontrollers/X000048.lib",
+      "geometry": "rejected",
+      "reason": "Duplicate pin role"
+    },
+    {
+      "key": "symbols/digikey/dk_Linear-Amplifiers-Instrumentation-OP-Amps-Buffer-Amps/AD620ANZ.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Linear-Amplifiers-Instrumentation-OP-Amps-Buffer-Amps/LM358P.lib",
+      "geometry": "rejected",
+      "reason": "Expected a single unit matching the requested symbol"
+    },
+    {
+      "key": "symbols/digikey/dk_Linear-Amplifiers-Instrumentation-OP-Amps-Buffer-Amps/UA741CP_NonStock.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Buffers-Drivers-Receivers-Transceivers/CD4050BE.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported pin variant"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Buffers-Drivers-Receivers-Transceivers/SN74LVC1G07DBVR.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Buffers-Drivers-Receivers-Transceivers/SN74LVC2G17DBVR_Discontinued.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Flip-Flops/CD4013BE.lib",
+      "geometry": "rejected",
+      "reason": "Duplicate pin role"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Flip-Flops/SN74HC74N.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Flip-Flops/SN74LS74AN.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Gates-and-Inverters/CD40106BE.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Gates-and-Inverters/SN74HC32N.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Logic-Gates-and-Inverters/SN74LVC1G14DBVR.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Modular-Connectors-Jacks-With-Magnetics/ARJC02-111008B.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Modular-Connectors-Jacks-With-Magnetics/RB1-125BAG1A.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Optoisolators-Logic-Output/6N137.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Optoisolators-Logic-Output/H11L1M.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_Optoisolators-Logic-Output/TLP2361_TPL_E.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_PMIC-Voltage-Regulators-Linear/AP2114H-3_3TRG1.lib",
+      "geometry": "rejected",
+      "reason": "Duplicate pin role"
+    },
+    {
+      "key": "symbols/digikey/dk_PMIC-Voltage-Regulators-Linear/LM337T_NRND.lib",
+      "geometry": "candidate",
+      "pins": 3
+    },
+    {
+      "key": "symbols/digikey/dk_PMIC-Voltage-Regulators-Linear/NCP1117ST50T3G.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Rectangular-Connectors-Headers-Male-Pins/0015912120.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Rectangular-Connectors-Headers-Male-Pins/68021-412HLF.lib",
+      "geometry": "rejected",
+      "reason": "Invalid pin label or number"
+    },
+    {
+      "key": "symbols/digikey/dk_Rectangular-Connectors-Headers-Male-Pins/S2B-PH-SM4-TB_LF__SN_.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_TVS-Diodes/CDSOT23-SM712.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_TVS-Diodes/RCLAMP0524PATCT.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_TVS-Diodes/USBLC6-4SC6.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_USB-DVI-HDMI-Connectors/0473460001.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_USB-DVI-HDMI-Connectors/73725-0110BLF.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    },
+    {
+      "key": "symbols/digikey/dk_USB-DVI-HDMI-Connectors/UX60-MB-5ST.lib",
+      "geometry": "rejected",
+      "reason": "Unsupported artwork or pin count"
+    }
+  ]
+}

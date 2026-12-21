@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {pathToFileURL} from 'node:url';
-import {pins,source,entry} from '../scripts/catalogue-symbols/build-pilot.mjs';
+import {pins,source,entry,catalogue} from '../scripts/catalogue-symbols/build-pilot.mjs';
 import {readLegacyRectangle} from '../scripts/catalogue-symbols/legacy-kicad.mjs';
 import {ohmspireApi} from '../worker/ohmspire-api.js';
 
@@ -41,9 +41,22 @@ test('catalogue timer draws a separately triggered one-shot with its real discha
  ];
  return verify(oneShot,'I want a schematic for a 7555 one-shot. Connect a separate trigger source, and put threshold and discharge on the same timing capacitor.', ['6','7']);
 });
-async function verify(input,prompt,rampPins){
- const env={GEMINI_API_KEY:'test',LIB:{async get(key){return key==='parts/icm7555ipaz.json'?{json:async()=>({
-   id:'timer',mpn,manufacturer:'Renesas Electronics America Inc.',description:'IC OSC SINGLE TIMER 8DIP',pins:Object.keys(pins).map(number=>({number}))
+const freshCases={
+ 'LM555CN/NOPB':'Sketch the LM555CN/NOPB as a free-running timer. Keep a separate bypass on control and show the output load.',
+ NE555DR:'Could you draw the NE555DR timer with two timing resistors and a capacitor, with RESET tied to the supply?',
+ NE555P:'Give me a schematic for an NE555P oscillator, with the threshold and trigger shared, plus a load on the output.',
+ TLC555CDR:'I need the CMOS TLC555CDR timer drawn in astable mode. Keep the supply, timing network and output load separate.',
+ TLC555CP:'Draw the TLC555CP running as an RC oscillator and mark the capacitor node as RAMP.',
+};
+for(const [i,row] of catalogue.slice(1).entries())test('uses the exact catalogue drawing for '+row.mpn,()=>{
+ const fresh=parts.map(p=>p.type==='icm7555'?{...p,mpn:row.mpn}:p.ref==='RUpper'?{...p,value:15000+i*1000}:p);
+ return verify(fresh,freshCases[row.mpn],['2','6'],row);
+});
+async function verify(input,prompt,rampPins,{mpn,maker,type}=catalogue[0]){
+ const slug=mpn.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+
+ const env={GEMINI_API_KEY:'test',LIB:{async get(key){return key==='parts/'+slug+'.json'?{json:async()=>({
+   id:'timer',mpn,manufacturer:maker,description:'IC OSC SINGLE TIMER 8DIP',pins:Object.keys(pins).map(number=>({number}))
  })}:null;}}};
  const original=globalThis.fetch;let context, proposal=input;
  globalThis.fetch=async (_url,options)=>{
@@ -66,6 +79,8 @@ async function verify(input,prompt,rampPins){
   assert.deepEqual(context.catalogCandidates,[{type:'icm7555',mpn,fittedModel:false}]);
   assert.equal(answer.library.UTimer.mpn,mpn);
   assert.match(answer.notes.join(' '),/Schematic only/);
+  assert.equal(answer.graph.components[1].type,type);
+  assert.equal(answer.graph.components[1].value,mpn);
   assert.ok(!answer.graph.components[1].modelPart);
   const scope=vm.createContext({performance,TextEncoder,crypto});
   for(const file of ['compiler-symbols.js','browser-compiler.js','auto-layout.js','fixture-policy.js','graph-admission.js','series-rl.js','simulation-profile.js','netlist-input.js']){
@@ -108,10 +123,11 @@ async function verify(input,prompt,rampPins){
    window.close();
   }
   const {svg,project}=chosen;
-  assert.match(svg,/data-kind="icm7555"/);
+  assert.ok(svg.includes('data-kind="'+type+'"'));
   assert.match(svg,/>DISCH 7<\/text>/);
   const admit=scope.createSchematicGraphAdmission(scope.reviewPolicy.symbols).admit;
   assert.ok(admit(project));
+  assert.throws(()=>scope.ohmspireValidateElectricalGraph(JSON.stringify({...graph,components:graph.components.map(p=>p.ref==='UTimer'?{...p,value:'FAKE555'}:p)}),bank));
   const ramp=project.circuit.nets.find(n=>n.name==='RAMP');
   assert.deepEqual(Array.from(ramp.connections.filter(c=>c.component_ref==='UTimer'),c=>c.pin_id),rampPins);
   assert.equal(project.simulation_status,'not_supported');
@@ -121,7 +137,7 @@ async function verify(input,prompt,rampPins){
   const tampered=structuredClone(project);
   tampered.circuit.components.find(p=>p.reference==='UTimer').pins[0].pin_id='8';
   assert.throws(()=>admit(tampered));
-  proposal=input.map(p=>p.type==='icm7555'?{...p,mpn:'NE555P'}:p);
+  proposal=input.map(p=>p.type==='icm7555'?{...p,mpn:mpn==='NE555P'?'TLC555CP':'NE555P'}:p);
   assert.ok(!(await ask()).graph);
  } finally {globalThis.fetch=original;}
 }

@@ -77,13 +77,15 @@ if(box&&go&&out&&app){
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground',
-  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter',icm7555:'CMOS timer (schematic only)'};
+  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter',icm7555:'555 timer'};
+ const isCatalogueTimer=type=>type==='icm7555'||Boolean(globalThis.reviewPolicy?.symbols?.[type]?.catalogueTimer);
+ const partLabel=type=>isCatalogueTimer(type)?'555 timer':Object.hasOwn(partName,type)?partName[type]:undefined;
  // Loaded after this file, so look it up when a message is sent.
  const reader=()=>globalThis.ohmspireCircuitInput;
  // A pasted netlist, or a circuit graph with no layout, is drawn by automatic placement.
  function fromGraph(graph,notes=[]){
   return {example:'circuit-project',name:graph.title,structured:JSON.stringify(graph),autoLayout:true,notes,source:{graph},
-   parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({ref,type,kind:partName[type],value}))};
+   parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({ref,type,kind:partLabel(type),value}))};
  }
  const refPrefix={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M'};
  const validRef=(part,name)=>/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(name)&&name[0].toUpperCase()===(refPrefix[part.type]??part.ref[0].toUpperCase())&&!['SCHEMATIC_RETURN','CONSTRUCTOR'].includes(name.toUpperCase());
@@ -125,7 +127,7 @@ if(box&&go&&out&&app){
        !graph.components.every(p=>p&&typeof p.ref==='string'&&p.ref.length<=24&&typeof p.type==='string'&&
           typeof p.value==='string'&&p.value.length<=24))throw Error();
     return {example:'circuit-project',name:graph.title,structured:text,source:{graph,layout:project.layout},parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({
-     ref,type,kind:Object.hasOwn(partName,type)?partName[type]:undefined,value
+     ref,type,kind:partLabel(type),value
     }))};
    }catch{return null;}
   }
@@ -139,7 +141,7 @@ if(box&&go&&out&&app){
   const source=key==='series-rl'?globalThis.studioSeriesRL:row&&{graph:row.design_inputs,layout:row.layout};
   if(!source?.graph)return null;
   return {example:key,source,name:key==='series-rl'?'Series RL circuit':askNames[key],parts:source.graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({
-   ref,type,kind:partName[type],value
+   ref,type,kind:partLabel(type),value
   }))};
  }
  // A rolling status line, with the checklist behind Show steps. A stage moves
@@ -297,8 +299,8 @@ if(box&&go&&out&&app){
     const lib=proposal.library?.[part.ref];
     const fitted=proposal.source?.graph?.components.find(p=>p.ref===part.ref)?.modelPart;
     const catalog=lib&&typeof lib.mpn==='string';
-    preview.textContent=caption+part.value+(catalog?', '+lib.mpn.slice(0,40)+(typeof lib.maker==='string'?' ('+lib.maker.slice(0,40)+')':''):'')+
-      (fitted?' · '+(catalog?'':fitted+' ')+'datasheet-fitted model':catalog?' · generic simulation model':'');
+    preview.textContent=caption+part.value+(catalog?(part.value===lib.mpn?'':', '+lib.mpn.slice(0,40))+(typeof lib.maker==='string'?' ('+lib.maker.slice(0,40)+')':''):'')+
+      (isCatalogueTimer(part.type)?' · schematic only':fitted?' · '+(catalog?'':fitted+' ')+'datasheet-fitted model':catalog?' · generic simulation model':'');
     item.append(preview);
     if(proposal.source){
      const row=document.createElement('div'),refLabel=document.createElement('label'),refInput=document.createElement('input');
@@ -508,7 +510,7 @@ if(box&&go&&out&&app){
       if(approvedStatus!==status){follow.disconnect();drawing.stop('Stopped.');return;}
       if(state==='drawing')drawing.stage('drawing');
       else if(state==='checking'){drawing.stage('drawing');drawing.stage('checking');}
-      else if(state==='valid'){drawing.stage('ready',proposal.source?.graph.components.some(p=>p.type==='icm7555')?'Schematic checked':undefined);follow.disconnect();if(phone.matches)setView('schematic');}
+      else if(state==='valid'){drawing.stage('ready',proposal.source?.graph.components.some(p=>isCatalogueTimer(p.type))?'Schematic checked':undefined);follow.disconnect();if(phone.matches)setView('schematic');}
       else if(state==='invalid'){drawing.stop('The drawing didn’t pass the check. Simulate stays off.');follow.disconnect();}
      });
      follow.observe(app,{attributes:true,attributeFilter:['data-integrity']});

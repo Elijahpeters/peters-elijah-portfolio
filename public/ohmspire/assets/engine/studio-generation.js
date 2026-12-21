@@ -182,7 +182,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       show(result);
       admitted={...result,example,status,canSimulate,analysisNote};app.dataset.revision=result.revision;
       app.dataset.integrity='valid';menu.hidden=false;
-      const unavailable=(result.project.design_inputs.components.some(p=>p.type==='icm7555')?'Schematic only: ':'Simulation blocked: ')+(blocker??'no supported analysis for this circuit')+'.';
+      const unavailable=(result.project.design_inputs.components.some(p=>Boolean(globalThis.reviewPolicy?.symbols?.[p.type]?.catalogueTimer))?'Schematic only: ':'Simulation blocked: ')+(blocker??'no supported analysis for this circuit')+'.';
       resetSimulation();
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);

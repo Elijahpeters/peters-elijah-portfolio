@@ -7,6 +7,7 @@
 // Without GEMINI_API_KEY (and the PARTS / LIB bindings) these routes answer with
 // a plain "not set up" message and the Studio chat keeps its keyword matcher, so
 // deploying this before those settings exist changes nothing a visitor sees.
+import { timerCatalogue } from './ohmspire-timer-catalogue.js';
 const endpoint = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const text = new TextEncoder();
 const partKinds=Object.freeze({
@@ -24,7 +25,7 @@ const partKinds=Object.freeze({
  pmos:{pins:['D','G','S'],range:[0,0],text:'P-channel MOSFET'},
 });
 // New catalogue IC types may have pin-tie exceptions checked per verified device.
-const catalogueIc=Object.freeze({icm7555:'ICM7555IPAZ'});
+const catalogueIc=Object.freeze({icm7555:true});
 function legitimateIcTies(type,nets){
  return type==='icm7555'&&nets[0]==='0'&&nets[7]!=='0'&&nets.every((net,i)=>nets.every((other,j)=>
   i>=j||net!==other||(i===1&&j===5)||(i===3&&j===7)||(i===5&&j===6)));
@@ -41,12 +42,12 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - vac: sine source, terminals [positive, negative]; value is the peak voltage, up to 34 V. Set sineHz to the explicitly requested frequency per source, in whole hertz from 10 to 10000, for any otherwise supported circuit. If no frequency is specified, defaults are 1 kHz below 1 V peak and 50 Hz otherwise. Full-wave bridge simulation uses a separate qualification: the explicit frequency case uses a floating 8–16 V peak sine at 500–2000 Hz, four silicon diodes, a grounded negative output, and a 22–100 µF capacitor in parallel with a 680–2200 Ω load.
 - resistor (1 to 1000000 ohms), capacitor (1e-12 to 1e-3 F), inductor (1e-6 to 1 H): two terminals.
 - diode or schottky: terminals [anode, cathode]; value 0 (generic model).
-- icm7555: draw-only ICM7555IPAZ when requested and present in catalogCandidates. Use value 0, mpn ICM7555IPAZ, and terminals in physical pin order [GND, TRIG, OUT, RESET, CONT, THRES, DISCH, VDD]. GND must be 0. TRIG and THRES may share a net for an oscillator, THRES and DISCH may share a net for a one-shot, and RESET may share VDD. No simulator model. Disclose that it can be drawn but not simulated. When the user requires simulation, explain that restriction rather than promising a run.
+- icm7555: draw-only 8-pin 555-family timer from catalogCandidates when requested. Use value 0, the exact requested verified mpn (or a listed timer if no exact part was requested), and terminals in physical pin order [GND, TRIG, OUT, RESET, CONT, THRES, DISCH, VDD]. GND must be 0. TRIG and THRES may share a net for an oscillator, THRES and DISCH may share a net for a one-shot, and RESET may share VDD. No simulator model. Disclose that it can be drawn but not simulated. When the user requires simulation, explain that restriction rather than promising a run.
 - npn: terminals [collector, base, emitter]; value 0 (generic small-signal NPN).
 - nmos or pmos: terminals [drain, gate, source]; value 0 (generic enhancement MOSFET, body tied to source). A high-side pmos switch has its source on a DC supply rail, and its gate drive is a pulse from the gate to ground (0) whose high level equals that supply, so the switch is off while the pulse is high.
-Include at least one vdc, pulse or vac source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net, and the verified timer may use the pin ties listed above. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and other timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET (except the verified ICM7555IPAZ above) are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
+Include at least one vdc, pulse or vac source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net, and the verified timer may use the pin ties listed above. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and other timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET (except verified 555-family entries in catalogCandidates) are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
 Net names: use exactly 0 for ground (never GND); every other net name is capital letters, digits and underscores, starting with a letter. Every net, including VOUT, must connect at least two distinct components. Plotting or naming a net does not add a load. When the user specifies a complete circuit, use only the requested components and connections; do not add optional loads, pull-ups, bleeders or other parts. If a requested output would really be dangling, ask before adding anything. Honor exact component counts (the ground symbol is not a component in the proposal). If a user gives a Parts: / End parts block, match every listed component, value, terminal and catalog number using the named nets; do not add or omit anything. When the user asks you to design a circuit without specifying the parts, explain in one short sentence what you chose and why. The title is plain words, no colons. Keep the message under 600 characters.
-Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R, C, L, D (all diodes), Q (NPN) M (all MOSFETs) or U (ICM7555IPAZ). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
+Use ref for an explicitly supplied part name, not a catalog part number or net. Preserve the name and keep it on the same component in follow-up requests unless the user renames it. Allowed references are 1–24 letters, digits or underscores with type prefix V (all voltage sources), R, C, L, D (all diodes), Q (NPN) M (all MOSFETs) or U (verified timer). Keep the user’s capitalization (for example, RLoad). References must be unique even when capitalization differs. Leave ref absent for unnamed parts instead of assigning a name that may collide with a requested ref.
 For diode, schottky, npn, nmos, pmos and icm7555, use mpn only from server-supplied catalogCandidates for that type. Prefer a suitable fittedModel entry if choosing for the user; otherwise use generic parts unless a specific listed part was requested. Never invent a number. List explicitly required user part numbers in requiredMpns (not optional or forbidden parts). Keep catalogue numbers out of title and message; the review card provides verified references.
 Part numbers identify catalog parts, not simulator models. Describe the circuit topology and assumptions in message, but leave all model provenance and simulation claims out of that prose; Studio reports the actual simulation models separately.
 If rejectedProposal is present, your previous answer for these turns broke the rule in its reason. Re-read the user turns and keep their intent, especially their latest corrections. If the design is delegated, return a proposal using only supported parts. Never substitute for an explicitly required feature; if its requirement is unclear, ask one focused question.
@@ -219,7 +220,8 @@ const catalogSeeds=[...Object.keys(fittedModels),'1N4007','SS14','PN2222A','2N70
 const isMpn=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._+/\-]{1,39}$/.test(s);
 const normName=s=>String(s).toUpperCase().replace(/\s+/g,'');
 function studioKind(p){
- if(normName(p.mpn)==='ICM7555IPAZ'&&Number(p.pin_count)===8&&/RENESAS|INTERSIL/i.test(p.manufacturer||''))return {kind:'icm7555'};
+ const timer=Object.hasOwn(timerCatalogue,normName(p.mpn))?timerCatalogue[normName(p.mpn)]:null;
+ if(timer&&Number(p.pin_count)===8&&String(p.manufacturer??'').trim().toLowerCase()===timer.maker.toLowerCase())return {kind:'icm7555'};
  const t=((p.category||'')+' '+(p.description||'')).toUpperCase();
  if((p.pin_count??0)>3||/\bDUAL\b|ARRAY|BRIDGE|QUAD/.test(t))return {error:'it is a multi-device part'};
  if(/ZENER/.test(t))return {error:'it is a Zener diode, and Studio can’t simulate Zener breakdown yet'};
@@ -302,6 +304,11 @@ function attachParts(proposal,input){
   if(!allowed){notes.push(component.ref+': no verified catalogue match; uses a generic part.');delete part.mpn;return;}
   const hit=allowed.row;
   part.mpn=hit.mpn;
+  if(part.type==='icm7555'){
+   const variant=timerCatalogue[normName(hit.mpn)];
+   component.type=variant.type;
+   component.value=hit.mpn;
+  }
   if(allowed.fittedModel)component.modelPart=normName(hit.mpn);
   library[component.ref]={mpn:hit.mpn,maker:hit.manufacturer||null,description:String(hit.description||'').slice(0,120),package:hit.package||null,id:hit.id};
  });
@@ -912,9 +919,9 @@ async function validate(value,env,input){
  const rejectedLabel=Array.isArray(value.parts)&&value.parts.some(p=>typeof p?.mpn==='string'&&!selected.some(c=>c.type===String(p.type).trim().toLowerCase()&&normName(c.mpn)===normName(p.mpn)));
  if(rejectedLabel){result.message='Review the proposed circuit and verified parts below.';withParts.title=withParts.graph.title='Proposed circuit';}
  if(withParts.parts.some(p=>Object.hasOwn(catalogueIc,p.type))){
-  const invalid=withParts.parts.some(p=>Object.hasOwn(catalogueIc,p.type)&&normName(p.mpn)!==catalogueIc[p.type]);
+  const invalid=withParts.parts.some(p=>Object.hasOwn(catalogueIc,p.type)&&!Object.hasOwn(timerCatalogue,normName(p.mpn)));
   if(invalid)return {result:{kind:'clarify',message:'Studio could not verify the timer part number in the catalogue. No schematic was generated.'}};
-  withParts.notes=[...(withParts.notes??[]),'Schematic only: the ICM7555IPAZ has no supported simulation model.'];
+  withParts.notes=[...(withParts.notes??[]),'Schematic only: the selected timer has no supported simulation model.'];
  }
  const modelNote=withParts.graph.components.some(c=>c.modelPart)?'Datasheet-fitted simulation models are marked by part; other semiconductor models are generic.':semiconductorNotice(proposal.parts);
  if(modelNote){
