@@ -33,7 +33,8 @@ test('one repair when the assistant invents a blocker, matches a substring, or c
   assert.equal(answer?.kind,'proposal');
   assert.equal(answer.parts.length,3);
   assert.equal(seen.length,2);
-  assert.deepEqual(seen[1].userTurns,turns);
+  assert.equal(seen[1].currentMessage,turns.at(-1));
+  assert.deepEqual(seen[1].earlierUserMessages,turns.slice(0,-1));
   assert.match(seen[1].rejectedProposal.reason,/No unsupported requirement/);
  }
 });

@@ -99,3 +99,47 @@ test('both chat routes accept distinct contextual replies without routing or gen
     assert.equal(result.graph,undefined);
   }
 });
+
+test('fresh social turns are passed as the current request, not confused with older tasks', async t => {
+  let expected;
+  const previous = { title:'Bench divider', parts:[
+    {type:'vdc', value:5, terminals:['VIN','0']},
+    {type:'resistor', value:4700, terminals:['VIN','0']},
+  ] };
+  const earlier = ['What do you do?', 'Put together a little bench circuit with 5 V.'];
+  const cases = [
+    ['Thanks, that cleared it up for me.', 'Glad it clicked.'],
+    ['Gracias, ya me quedó claro.', 'De nada, me alegra que haya quedado claro.'],
+    ['Nice, that’s all I needed for my lab.', 'Good luck with the lab.'],
+    ['Cheers! Why is one end of the resistor tied to ground?', 'That connection gives the current a return path.'],
+  ];
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    calls++;
+    const provider=JSON.parse(options.body),input=JSON.parse(provider.input);
+    assert.match(provider.system_instruction,/appreciation, feedback, or saying goodbye/);
+    assert.match(provider.system_instruction,/also contains a request still needs an answer/);
+    if(input.conversation){
+      assert.equal(input.conversation.at(-1).text,expected[0]);
+    }else{
+      assert.equal(input.currentMessage,expected[0]);
+      assert.deepEqual(input.earlierUserMessages,earlier);
+      assert.equal(input.previousProposal.title,'Bench divider');
+      assert.equal('userTurns' in input,false);
+    }
+    return Response.json({status:'completed',output_text:JSON.stringify({kind:'chat',message:expected[1]})});
+  });
+  for(const c of cases){
+    expected=c;
+    const studio=new Request('https://site.test/_preview/ask',{
+      method:'POST', headers:{origin:'https://site.test','sec-fetch-site':'same-origin','content-type':'application/json'},
+      body:JSON.stringify({turns:[...earlier,c[0]],previousProposal:previous}),
+    });
+    const home=request([...one(earlier[0]),{role:'assistant',text:'I can explain circuit design.'},...one(c[0])]);
+    for(const req of [studio,home]){
+      const events=await lines(await ohmspireApi(req,env));
+      assert.deepEqual(events.at(-1).answer,{kind:'chat',message:c[1]});
+    }
+  }
+  assert.equal(calls,8,'each fresh message goes to the model');
+});
