@@ -369,6 +369,29 @@ test('five allowlisted datasheet fits run in Studio ngspice WASM and differ from
     assert.ok(ic/ib>betaMin&&ic/ib<betaMax,name+' beta='+ic/ib);
     t.diagnostic(name+' Ic='+(ic*1e3).toFixed(3)+' mA, beta='+(ic/ib).toFixed(1));
   }
+  // Two different diode models under the same bias, with explicit and
+  // independently checked anode/cathode mapping. A pin swap must not pass.
+  const comparison=scope.ohmspireCircuitInput.parseGraph({title:'Two-branch forward-drop comparison',components:[
+    {ref:'VBias',type:'vdc',value:'3.3 V',pins:{P:'BIAS',N:'0'}},
+    {ref:'RSilicon',type:'resistor',value:'2.2 kΩ',pins:{one:'BIAS',two:'SILICON'}},
+    {ref:'RSchottky',type:'resistor',value:'2.2 kΩ',pins:{one:'BIAS',two:'SCHOTTKY'}},
+    {ref:'DFast',type:'diode',value:'Silicon diode',pins:{A:'SILICON',K:'0'},modelPart:'1N4148'},
+    {ref:'DLow',type:'schottky',value:'Schottky',pins:{A:'SCHOTTKY',K:'0'},modelPart:'BAT54'},
+    ground,
+  ]});
+  const drawing=scope.ohmspireAutoLayout(comparison,scope.ohmspireCompilerSymbols,scope.ohmspireCompile,performance.now()+4500,1500,4)[0];
+  assert.ok(drawing,'the comparison must be drawable');
+  assert.ok(admit(drawing.project));
+  const connections=Object.fromEntries(Array.from(drawing.project.circuit.nets).flatMap(net=>
+    Array.from(net.connections).filter(pin=>['DFast','DLow'].includes(pin.component_ref)).map(pin=>
+      [pin.component_ref+':'+pin.pin_id,net.name])));
+  assert.deepEqual(connections,{'DFast:2':'SILICON','DFast:1':'SCHEMATIC_RETURN','DLow:2':'SCHOTTKY','DLow:1':'SCHEMATIC_RETURN'});
+  const cp=select(comparison), compared=await run(comparison,cp);
+  const vf=net=>compared.probe.columns['s'+cp.probes.nets[net]].at(-1);
+  assert.ok(vf('SILICON')>0.55&&vf('SILICON')<0.70);
+  assert.ok(vf('SCHOTTKY')>0.20&&vf('SCHOTTKY')<0.40);
+  assert.ok(vf('SILICON')-vf('SCHOTTKY')>0.15);
+  t.diagnostic('same-bias comparison: '+vf('SILICON').toFixed(5)+' V vs '+vf('SCHOTTKY').toFixed(5)+' V');
   const b=bridgeFixture(scope);
   b.components.filter(p=>p.type==='diode')[0].modelPart='1N4148';
   const bp=select(b);

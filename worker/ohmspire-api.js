@@ -1,3 +1,4 @@
+import {symbolCatalogue,symbolRoute} from './ohmspire-symbol-catalogue.js';
 // Ohmspire design assistant for Circuit Studio, served by the portfolio Worker.
 // Ported from the private preview Worker (ohmspire-gemini-preview v65). It answers
 // POST /_preview/ask with a circuit proposal only: approval, drawing, the
@@ -1131,10 +1132,11 @@ async function api(request,env,home=false){
  return reply(readable,200,{'content-type':'application/x-ndjson; charset=utf-8'});
 }
 
-export const ohmspirePaths = new Set(['/_preview/ask', '/_preview/parts', '/ohmspire/api/chat']);
+export const ohmspirePaths = new Set(['/_preview/ask', '/_preview/parts', '/ohmspire/api/chat',symbolRoute]);
 
 export async function ohmspireApi(request, env) {
  const u = new URL(request.url);
+ if(u.pathname===symbolRoute)return symbolCatalogue(request,env);
  if(u.pathname==='/ohmspire/api/chat')return api(request,env,true);
  if (u.pathname === '/_preview/ask') {
   if (request.method === 'GET') return json({ ready: Boolean(env.GEMINI_API_KEY) });

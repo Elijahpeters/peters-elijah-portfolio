@@ -251,3 +251,14 @@ section.graph-generator[aria-label]>.button{margin:0}
 .studio-input-choice select{font:inherit;color:inherit;background:transparent;padding:.4rem .55rem;border:1px solid currentColor;border-radius:.55rem;max-width:100%;color-scheme:light dark}
 .studio-input-choice option{color:CanvasText;background:Canvas}
 .studio-input-hint{font-size:.875rem;margin:.35rem 0;overflow-wrap:anywhere}
+
+/* Library inspection does not change the current schematic or its simulation state. */
+.symbol-library { box-sizing:border-box; max-width:100%; margin-block:1rem; padding:0.9rem; }
+.symbol-library summary { cursor:pointer; }
+.symbol-library .symbol-query { display:flex; align-items:end; flex-wrap:wrap; gap:.55rem; margin-block:.7rem; }
+.symbol-library label { display:grid; gap:.3rem; min-width:0; }
+.symbol-library input { max-width:100%; }
+.symbol-library ul { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:.35rem; max-height:10rem; overflow:auto; }
+.symbol-library li { max-width:100%; overflow-wrap:anywhere; }
+.symbol-library figure { margin:.75rem 0 0; }
+.symbol-library figure img { display:block; box-sizing:border-box; width:100%; height:clamp(10rem,36vh,19rem); object-fit:contain; padding:.8rem; margin:.7rem 0; background:#f6f9ff; border-radius:.7rem; }

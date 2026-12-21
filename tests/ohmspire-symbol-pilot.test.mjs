@@ -120,6 +120,10 @@ async function verify(input,prompt,rampPins,{mpn,maker,type}=catalogue[0]){
    assert.ok(chosen,error?.stack);
    const tampered={...chosen,svg:chosen.svg.replace('DISCH 7','DISCH 6')};
    await assert.rejects(()=>gate.verify(tampered,{graph,layout:chosen.project.layout}),/artwork/);
+   const returnWire=chosen.svg.match(/<(?:line|path)[^>]*data-wire="[^"]+"[^>]*>/);
+   assert.ok(returnWire,'The circuit must include a drawn wire');
+   const detached={...chosen,svg:chosen.svg.replace(returnWire[0], '')};
+   await assert.rejects(()=>gate.verify(detached,{graph,layout:chosen.project.layout}));
    window.close();
   }
   const {svg,project}=chosen;
@@ -128,6 +132,12 @@ async function verify(input,prompt,rampPins,{mpn,maker,type}=catalogue[0]){
   const admit=scope.createSchematicGraphAdmission(scope.reviewPolicy.symbols).admit;
   assert.ok(admit(project));
   assert.throws(()=>scope.ohmspireValidateElectricalGraph(JSON.stringify({...graph,components:graph.components.map(p=>p.ref==='UTimer'?{...p,value:'FAKE555'}:p)}),bank));
+  const expectedTimer=input.find(p=>p.ref==='UTimer');
+  const physicalPinNets=Array.from(project.circuit.nets).flatMap(net=>
+   Array.from(net.connections).filter(c=>c.component_ref==='UTimer').map(c=>[c.pin_id, net.name]));
+  physicalPinNets.sort((a,b)=>Number(a[0])-Number(b[0]));
+  assert.deepEqual(physicalPinNets,expectedTimer.terminals.map((net,index)=>
+   [String(index+1),net==='0'?'SCHEMATIC_RETURN':net]));
   const ramp=project.circuit.nets.find(n=>n.name==='RAMP');
   assert.deepEqual(Array.from(ramp.connections.filter(c=>c.component_ref==='UTimer'),c=>c.pin_id),rampPins);
   assert.equal(project.simulation_status,'not_supported');
