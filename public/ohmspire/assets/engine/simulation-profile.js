@@ -87,8 +87,38 @@ const supported={
   schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N'],
   led:['A','K'],zener:['A','K'],pnp:['B','C','E'],
   switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
-  njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2']
+  njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
+  pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2']
 };
+// Every switch-like part runs from a schedule: its state at the start (1 = closed,
+// or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
+const switchTypes=new Set(['switch','pbno','pbnc','spdt','dpdt']);
+const ms=String.raw`(\d{1,4}(?:\.\d{1,3})?)`;
+function switchSchedule(t,v){
+  let m,start,edges=[];
+  if(t==='switch'){
+    if((m=/^(Closed|Open)$/.exec(v)))start=m[1]==='Closed'?1:0;
+    else if((m=new RegExp('^(Closes|Opens) at '+ms+' ms$').exec(v))){start=m[1]==='Closes'?0:1;edges=[+m[2]];}
+    else if((m=new RegExp('^(Closed|Open) '+ms+'-'+ms+' ms$').exec(v))){start=m[1]==='Closed'?0:1;edges=[+m[2],+m[3]];}
+  }else if(t==='pbno'||t==='pbnc'){
+    const rest=t==='pbno'?0:1;
+    if(v==='Released')start=rest;
+    else if((m=new RegExp('^Held '+ms+'-'+ms+' ms$').exec(v))){start=rest;edges=[+m[1],+m[2]];}
+  }else{
+    if(v==='At A'||v==='At B')start=v==='At B'?1:0;
+    else if((m=new RegExp('^At B from '+ms+' ms$').exec(v))){start=0;edges=[+m[1]];}
+    else if((m=new RegExp('^At B '+ms+'-'+ms+' ms$').exec(v))){start=0;edges=[+m[1],+m[2]];}
+  }
+  if(start===undefined||edges.some((e,i)=>e<0.001||e>1000||i&&e<=edges[i-1]))return null;
+  return {start,edges:edges.map(e=>e/1000)};
+}
+function controlSource(name,{start,edges},invert=false){
+  const s=k=>invert?1-k:k;
+  if(!edges.length)return name+' 0 DC '+s(start);
+  const points=['0 '+s(start)];let state=start;
+  for(const e of edges){points.push(sf(e)+' '+s(state));state=1-state;points.push(sf(e+1e-7)+' '+s(state));}
+  return name+' 0 PWL('+points.join(' ')+')';
+}
 const numberUnits=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ|pF|nF|µF|mF|H|mH|µH|V|mV)(?![\s\S])/;
 const unitScale={'Ω':1,'kΩ':1e3,'MΩ':1e6,pF:1e-12,nF:1e-9,'µF':1e-6,mF:1e-3,H:1,mH:1e-3,'µH':1e-6,V:1,mV:1e-3};
 const ranges={
@@ -192,7 +222,9 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
-    else if(p.type==='switch'){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
+    else if(['switch','pbno','pbnc'].includes(p.type)){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
+    else if(p.type==='spdt'){row.across=[pins.A,pins.B];current('i(VS'+p.ref+'A)','Current, common to A');current('i(VS'+p.ref+'B)','Current, common to B');}
+    else if(p.type==='dpdt'){row.across=[pins.A1,pins.B1];for(const k of ['1','2']){current('i(VS'+p.ref+'A'+k+')','Pole '+k+' current, common to A');current('i(VS'+p.ref+'B'+k+')','Pole '+k+' current, common to B');}}
     else if(p.type==='pot'){row.across=[pins.one,pins.two];current('@r'+p.ref.toLowerCase()+'a[i]','Current, pin 1 to wiper');current('@r'+p.ref.toLowerCase()+'b[i]','Current, wiper to pin 3');}
     else if(p.type==='isrc'){row.across=[pins.P,pins.N];current('i(VI'+p.ref+')','Current out of +');}
     else if(p.type==='njfet'||p.type==='pjfet'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
@@ -243,7 +275,8 @@ function compileGeneric(graph,reject){
     const ports=supported[r.type].map(k=>Object.hasOwn(r.pins,k)?r.pins[k]:null);
     const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B||
       r.type==='opamp'&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)||
-      r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2;
+      r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2||
+      r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2;
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     const t=r.type;
@@ -273,12 +306,9 @@ function compileGeneric(graph,reject){
       const peak=m&&+m[1]*(m[2].endsWith('RMS')?Math.SQRT2:1)*(m[2].startsWith('mV')?0.001:1);
       if(!m||!(peak>0)||peak>34)return reject('unsupported AC source settings for '+r.ref+' (up to 24 V RMS)');
       amount=[peak,r.sineHz??(m[2].startsWith('mV')?1000:50)];
-    }else if(t==='switch'){
-      // Closed or Open all run long, or a single change at a set time.
-      const m=/^(?:(Closed|Open)|(Closes|Opens) at (\d{1,4}(?:\.\d{1,3})?) ms)$/.exec(r.value);
-      const at=m?.[3]===undefined?null:+m[3]/1000;
-      if(!m||at!==null&&(at<1e-6||at>1))return reject(r.ref+' needs Closed, Open, or Closes or Opens at a time from 0.001 to 1000 ms');
-      amount={closed:(m[1]??m[2])==='Closed'||m[2]==='Closes',at};
+    }else if(switchTypes.has(t)){
+      amount=switchSchedule(t,r.value);
+      if(!amount)return reject(r.ref+' needs a supported switch setting with change times from 0.001 to 1000 ms, in order');
     }else if(t==='pot'){
       const m=/^([0-9]{1,7}(?:\.[0-9]{1,6})?) (Ω|kΩ|MΩ) at ([0-9]{1,3})%$/.exec(r.value);
       const total=m?+m[1]*unitScale[m[2]]:null;
@@ -353,7 +383,7 @@ function compileGeneric(graph,reject){
   }
 
   if(held.length)end=Math.max(end,0.01,...held.map(({r})=>r.pulseDelayUs===undefined?0:r.pulseDelayUs/1e6+0.002));
-  const switchTimes=byType('switch').map(x=>x.amount.at).filter(at=>at!==null);
+  const switchTimes=parts.filter(x=>switchTypes.has(x.t)).flatMap(x=>x.amount.edges);
   const switchAt=Math.max(0,...switchTimes);
   if(switchTimes.length)end=Math.max(end,switchAt+0.002);
   if(custom.length){
@@ -440,14 +470,21 @@ function compileGeneric(graph,reject){
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
       notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t.endsWith('jfet')?'generic JFET, 2 V pinch-off, about 5 mA at zero gate voltage':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
-    }else if(t==='switch'){
-      // A sense source gives the switch current; a hidden control source sets its state.
-      const {closed,at}=amount,on=closed?1:0;
+    }else if(switchTypes.has(t)){
+      // Each contact is an ngspice switch behind a 0 V sense source; hidden
+      // control sources follow the schedule. 0.01 Ω closed, 1 GΩ open.
       models.set('SWOHM',['.model SWOHM SW(RON=0.01 ROFF=1e9 VT=0.5 VH=0)']);
-      lines.push('VS'+name+' '+node(p.one)+' XS'+name+' 0',
-        'VC'+name+' XC'+name+' 0 '+(at===null?'DC '+on:'PWL(0 '+(1-on)+' '+sf(at)+' '+(1-on)+' '+sf(at+1e-7)+' '+on+')'),
-        'S'+name+' XS'+name+' '+node(p.two)+' XC'+name+' 0 SWOHM');
-      notes.add(name+': '+(at===null?(closed?'closed':'open'):(closed?'closes':'opens')+' at '+Number((at*1000).toPrecision(6))+' ms')+', 0.01 Ω closed and 1 GΩ open');
+      const contact=(tag,from,to,control)=>lines.push('VS'+name+tag+' '+node(from)+' XS'+name+tag+' 0','S'+name+tag+' XS'+name+tag+' '+node(to)+' '+control+' 0 SWOHM');
+      if(t==='spdt'||t==='dpdt'){
+        lines.push('VC'+name+'B '+controlSource('XC'+name+'B',amount),'VC'+name+'A '+controlSource('XC'+name+'A',amount,true));
+        const poles=t==='spdt'?[['',p.COM,p.A,p.B]]:[['1',p.COM1,p.A1,p.B1],['2',p.COM2,p.A2,p.B2]];
+        for(const [k,com,a,b] of poles){contact('A'+k,com,a,'XC'+name+'A');contact('B'+k,com,b,'XC'+name+'B');}
+        notes.add(name+': '+r.value.toLowerCase().replace(/\b(a|b)\b/g,c=>c.toUpperCase())+' (starts at A otherwise); 0.01 Ω closed, 1 GΩ open');
+      }else{
+        lines.push('VC'+name+' '+controlSource('XC'+name,amount));
+        contact('',p.one,p.two,'XC'+name);
+        notes.add(name+': '+r.value[0].toLowerCase()+r.value.slice(1)+(t==='pbno'?' (normally open)':t==='pbnc'?' (normally closed)':'')+'; 0.01 Ω closed, 1 GΩ open');
+      }
     }else if(t==='pot'){
       lines.push('R'+name+'A '+node(p.one)+' '+node(p.W)+' '+sf(amount.top),'R'+name+'B '+node(p.W)+' '+node(p.two)+' '+sf(amount.bottom));
       notes.add(name+': potentiometer as two resistors split at the wiper');

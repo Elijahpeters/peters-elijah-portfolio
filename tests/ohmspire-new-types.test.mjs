@@ -210,3 +210,30 @@ test('batch 3: shared pins are allowed only where the part uses them', () => {
   assert.equal(sim.resolveStudioSimulation(graph2([src, load, { ref: 'T1', type: 'xfmr', value: '2:1', pins: { P1: 'A', P2: 'A', S1: 'B', S2: '0' } }])), null);
   assert.equal(sim.resolveStudioSimulation(graph2([src, load, { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: 'A', INN: 'A', OUT: 'B' } }])), null);
 });
+
+test('batch 4: push buttons, SPDT and DPDT change state more than once in ngspice 47', { timeout: 90000 }, async t => {
+  const check = await boot();
+  const src = { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } };
+  const load = { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } };
+  const at = (r, net, s) => r.net(net)[r.time.findIndex(x => x >= s)];
+  for (const [type, value, expect] of [
+    ['switch', 'Closed 2-5 ms', [0, 5, 0]], ['pbno', 'Held 2-5 ms', [0, 5, 0]], ['pbnc', 'Held 2-5 ms', [5, 0, 5]], ['pbno', 'Released', [0, 0, 0]]]) {
+    const r = await check({ title: type + ' window', components: [src, { ref: 'S1', type, value, pins: { one: 'VIN', two: 'VOUT' } }, load, ground] });
+    const seen = [0.001, 0.003, 0.006].map(s => at(r, 'VOUT', s));
+    seen.forEach((v, i) => assert.ok(Math.abs(v - expect[i]) < 0.01, `${type} ${value}: ${seen}`));
+    t.diagnostic(`${type} "${value}": VOUT ${seen.map(v => v.toFixed(2)).join(' / ')} V at 1, 3 and 6 ms`);
+  }
+  let r = await check({ title: 'SPDT', components: [src,
+    { ref: 'S1', type: 'spdt', value: 'At B 2-5 ms', pins: { COM: 'VIN', A: 'LA', B: 'LB' } },
+    { ref: 'RA', type: 'resistor', value: '1 kΩ', pins: { one: 'LA', two: '0' } },
+    { ref: 'RB', type: 'resistor', value: '1 kΩ', pins: { one: 'LB', two: '0' } }, ground] });
+  for (const [s, a, b] of [[0.001, 5, 0], [0.003, 0, 5], [0.006, 5, 0]]) {
+    assert.ok(Math.abs(at(r, 'LA', s) - a) < 0.01 && Math.abs(at(r, 'LB', s) - b) < 0.01, 'SPDT at ' + s);
+  }
+  r = await check({ title: 'DPDT reverse', components: [src,
+    { ref: 'S1', type: 'dpdt', value: 'At B from 3 ms', pins: { COM1: 'M1', A1: 'VIN', B1: '0', COM2: 'M2', A2: '0', B2: 'VIN' } },
+    { ref: 'RM', type: 'resistor', value: '100 Ω', pins: { one: 'M1', two: 'M2' } }, ground] });
+  const across = s => at(r, 'M1', s) - at(r, 'M2', s);
+  assert.ok(across(0.001) > 4.99 && across(0.005) < -4.99, 'DPDT reverses the load');
+  t.diagnostic(`DPDT: load ${across(0.001).toFixed(3)} V before 3 ms, ${across(0.005).toFixed(3)} V after`);
+});

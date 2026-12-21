@@ -22,7 +22,9 @@ const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
 const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp'};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
 const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
-  switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`,xfmr:`${num}:${num}`};
+  switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms|(?:Closed|Open) ${num}-${num} ms)`,
+  pbno:`(?:Released|Held ${num}-${num} ms)`,pbnc:`(?:Released|Held ${num}-${num} ms)`,
+  spdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,dpdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`,xfmr:`${num}:${num}`};
 const aliases={IN:'VIN',OUT:'VOUT'};
 const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
 class FloatToken {constructor(value){this.value=value;}}
@@ -142,7 +144,8 @@ function validateElectricalGraph(graph,bank){
     require(nets.every(n=>n==='0'||name(n)),'Invalid or reserved net name');
     const diodeConnected=type==='npn'&&pins.B===pins.C&&pins.E!==pins.B||
       type==='opamp'&&pins.INP!==pins.INN&&(pins.OUT===pins.INN||pins.OUT===pins.INP)||
-      type==='xfmr'&&pins.P1!==pins.P2&&pins.S1!==pins.S2;
+      type==='xfmr'&&pins.P1!==pins.P2&&pins.S1!==pins.S2||
+      type==='dpdt'&&![pins.A1,pins.B1].includes(pins.COM1)&&![pins.A2,pins.B2].includes(pins.COM2)&&pins.COM1!==pins.COM2;
     if(!diodeConnected&&new Set(nets).size!==nets.length){
       const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
       const roles=Object.keys(pins).filter(role=>pins[role]===shared);

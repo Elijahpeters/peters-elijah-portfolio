@@ -12,7 +12,11 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/,
     zener:/^\d{1,9}(?:\.\d{1,8})? V Zener$/,
-    switch:/^(?:Closed|Open|(?:Closes|Opens) at \d{1,9}(?:\.\d{1,8})? ms)$/,
+    switch:/^(?:Closed|Open|(?:Closes|Opens) at \d{1,9}(?:\.\d{1,8})? ms|(?:Closed|Open) \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
+    pbno:/^(?:Released|Held \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
+    pbnc:/^(?:Released|Held \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
+    spdt:/^At (?:A|B|B from \d{1,9}(?:\.\d{1,8})? ms|B \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
+    dpdt:/^At (?:A|B|B from \d{1,9}(?:\.\d{1,8})? ms|B \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
     pot:/^\d{1,9}(?:\.\d{1,8})? [kM]?Ω at \d{1,3}%$/,
     xfmr:/^\d{1,9}(?:\.\d{1,8})?:\d{1,9}(?:\.\d{1,8})?$/};
   const insist=(ok,reason)=>{if(!ok)throw new Error(reason)};
@@ -57,7 +61,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       const nets=Object.values(p.pins);
       const diodeConnected=p.type==='npn'&&p.pins.B===p.pins.C&&p.pins.E!==p.pins.B||
         p.type==='opamp'&&p.pins.INP!==p.pins.INN&&(p.pins.OUT===p.pins.INN||p.pins.OUT===p.pins.INP)||
-        p.type==='xfmr'&&p.pins.P1!==p.pins.P2&&p.pins.S1!==p.pins.S2;
+        p.type==='xfmr'&&p.pins.P1!==p.pins.P2&&p.pins.S1!==p.pins.S2||
+      p.type==='dpdt'&&![p.pins.A1,p.pins.B1].includes(p.pins.COM1)&&![p.pins.A2,p.pins.B2].includes(p.pins.COM2)&&p.pins.COM1!==p.pins.COM2;
       insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||new Set(nets).size===nets.length),'Invalid net name or local pin short');
       if(p.type==='ground'){
         grounds++;insist(p.pins.REF==='0'&&p.value==='0 V','Invalid reference symbol');
