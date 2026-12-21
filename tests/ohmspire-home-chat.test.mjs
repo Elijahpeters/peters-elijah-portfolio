@@ -68,3 +68,34 @@ test('a first-turn design handoff passes the original request, not a model-inven
     assert.deepEqual(events.at(-1).answer,{kind:'circuit',message:'Taking you to Circuit Studio…',brief:prompt});
   }
 });
+
+test('both chat routes accept distinct contextual replies without routing or generating a circuit', async t => {
+  const studio = turns => new Request('https://site.test/_preview/ask', {
+    method: 'POST',
+    headers: {origin:'https://site.test','sec-fetch-site':'same-origin','content-type':'application/json'},
+    body: JSON.stringify({turns}),
+  });
+  let reply;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body=JSON.parse(options.body);
+    assert.match(body.system_instruction,/there is no fixed introduction/);
+    assert.match(body.system_instruction,/using the conversation's context/);
+    assert.match(body.system_instruction,/identity or capability question.*stays in chat/);
+    return Response.json({status:'completed',output_text:JSON.stringify({kind:'chat',message:reply})});
+  });
+  const cases = [
+    [request(one('Hello, who am I talking to?')), 'I’m Ohmspire. I can help you make sense of electronics.'],
+    [request([...one('I’m new to capacitors.'),{role:'assistant',text:'What are you working on?'},...one('What can you do for this lab?')]), 'I can walk you through charging a capacitor and help you set up a simulation.'],
+    [studio(['Can you tell me what you are?']), 'You’re chatting with Ohmspire, your electronics assistant.'],
+    [studio(['I’m studying inductors.', '¿Me puedes explicar qué puedes hacer aquí?']), 'Puedo explicar cómo se comporta una bobina y ayudarte a estudiar su respuesta.'],
+  ];
+  for(const [req,answer] of cases){
+    reply=answer;
+    const events=await lines(await ohmspireApi(req,env));
+    const result=events.at(-1).answer;
+    assert.equal(result.kind,'chat');
+    assert.equal(result.message,reply);
+    assert.equal(result.brief,undefined);
+    assert.equal(result.graph,undefined);
+  }
+});
