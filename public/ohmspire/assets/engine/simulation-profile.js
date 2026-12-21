@@ -26,6 +26,7 @@ const version='ngspice-47';
 const engineHash='82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018';
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 // Construct a trusted analysis from electrical roles, not fixture IDs, labels or title.
+const partKey=/^[A-Za-z][A-Za-z0-9_]{0,31}(?![\s\S])/;
 const keyword=/^[A-Z][A-Z0-9_]{0,31}(?![\s\S])/;
 const pins={vdc:['P','N'],vac:['P','N'],resistor:['one','two'],inductor:['one','two'],
   capacitor:['one','two'],diode:['A','K'],ground:['REF']};
@@ -35,11 +36,11 @@ function referenceMembers(graph){
   if(graph?.schema!==1||!Array.isArray(graph.components)||![4,8].includes(graph.components.length))return null;
   const refs=new Set(), types=Object.create(null);
   for(const p of graph.components){
-    if(typeof p?.type!=='string'||!Object.hasOwn(pins,p.type)||typeof p.ref!=='string'||!keyword.test(p.ref)||refs.has(p.ref)||
-       (prefix[p.type]&&!p.ref.startsWith(prefix[p.type]))||typeof p.value!=='string'||!p.pins||
+    if(typeof p?.type!=='string'||!Object.hasOwn(pins,p.type)||typeof p.ref!=='string'||!partKey.test(p.ref)||refs.has(p.ref.toUpperCase())||
+       (prefix[p.type]&&p.ref[0].toUpperCase()!==prefix[p.type])||typeof p.value!=='string'||!p.pins||
        Object.keys(p.pins).length!==pins[p.type].length||
        !pins[p.type].every(k=>Object.hasOwn(p.pins,k)&&typeof p.pins[k]==='string'&&(p.pins[k]==='0'||(p.pins[k]!=='GND'&&keyword.test(p.pins[k])))))return null;
-    refs.add(p.ref);(types[p.type]??=[]).push(p);
+    refs.add(p.ref.toUpperCase());(types[p.type]??=[]).push(p);
   }
   const ground=types.ground;
   return ground?.length===1&&ground[0].pins.REF==='0'&&ground[0].value==='0 V'?types:null;
@@ -120,23 +121,87 @@ const blocks={
     '.ends GENMOTOR'
   ]]
 };
+// Every node voltage and every part current, so each part on the schematic can
+// show its own waveform. Element and node names follow the deck being probed.
+const probeLimit=48;
+function probeSet(graph,nodeOf,elemOf){
+  const list=[], parts=Object.create(null), nets=Object.create(null);
+  const add=(expr,meta)=>{list.push({name:'s'+list.length,expr,...meta});return list.length-1;};
+  for(const n of [...new Set(graph.components.flatMap(p=>Object.values(p.pins)))].filter(n=>n!=='0').sort())
+    nets[n]=add('v('+nodeOf(n)+')',{kind:'node',net:n,unit:'V'});
+  for(const p of graph.components){
+    if(p.type==='ground')continue;
+    const e=elemOf(p),pins=p.pins,row={type:p.type,pins:{...pins},current:null,currents:[]};
+    const current=(expr,label,sign=1)=>{const i=add(expr,{kind:'current',ref:p.ref,label,unit:'A',sign});row.currents.push(i);row.current??=i;};
+    if(['resistor','capacitor'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
+    else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
+    else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
+    else if(['diode','schottky'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
+    else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
+    else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
+    else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');}
+    else row.across=pins.Y?[pins.Y,pins.GND]:null;
+    parts[p.ref]=row;
+  }
+  return list.length>probeLimit?null:{list,parts,nets};
+}
+// Control lines that save, resample and write every probe vector.
+function probeControl(set,file,primary){
+  const lines=['save all',...set.list.filter(v=>v.expr.startsWith('@')).map(v=>'save '+v.expr)];
+  const after=[];
+  const names=[];
+  if(primary){after.push('let observed = '+primary);names.push('observed');}
+  for(const v of set.list){after.push('let '+v.name+' = '+v.expr);names.push(v.name);}
+  after.push('linearize '+names.join(' '),'wrdata '+file+' '+names.join(' '));
+  return {before:lines,after,names};
+}
 const genericId='checked-graph-transient-v1';
-function compileGeneric(graph,reject){
+function bridgeExclusion(graph,custom){
+  const k=referenceMembers(graph);
+  if(!k||k.vac?.length!==1||k.diode?.length!==4||k.resistor?.length!==1||k.capacitor?.length!==1)return 'a full bridge requires one floating sine source, four silicon diodes, and one parallel RC load';
+  const [v]=k.vac,[r]=k.resistor,[c]=k.capacitor;
+  const x=v.pins.P,y=v.pins.N,out=custom?[c.pins.one,c.pins.two].find(n=>n!=='0'):c.pins.one;
+  if(!out||![c.pins.one,c.pins.two].includes('0')||new Set([x,y,out,'0']).size!==4||!terminals(r,out,'0'))return 'the sine source must float, and the bridge output resistor and capacitor must both connect from the positive output to ground';
+  if(![[x,out],[y,out],['0',x],['0',y]].every(([a,z])=>k.diode.filter(d=>d.pins.A===a&&d.pins.K===z&&d.value==='Silicon diode').length===1))return 'the four diode directions must form a bridge between the two AC terminals and the DC output rails';
+  if(custom){
+    if(!Number.isInteger(v.sineHz)||v.sineHz<500||v.sineHz>2000)return 'the full-bridge source frequency must be 500–2000 Hz';
+    if(value(v,/^(\d+(?:\.\d+)?) V peak$/,8,16)===null)return 'the full-bridge source must be 8–16 V peak';
+    if(value(c,/^(\d+(?:\.\d+)?) µF$/,22,100)===null)return 'the full-bridge capacitor must be 22–100 µF';
+    if(value(r,/^(\d+(?:\.\d+)?) kΩ$/,0.68,2.2)===null&&value(r,/^(\d+(?:\.\d+)?) Ω$/,680,2200)===null)return 'the full-bridge load must be 680–2200 Ω';
+    return null;
+  }
+  if(value(v,/^(\d+(?:\.\d+)?) V RMS$/,8,10)===null)return 'the default 50 Hz full bridge requires 8–10 V RMS; the 12 V peak bridge needs an explicit 1 kHz sine source';
+  if(value(c,/^(\d+(?:\.\d+)?) µF$/,80,120)===null)return 'the default 50 Hz full bridge requires 80–120 µF';
+  if(value(r,/^(\d+(?:\.\d+)?) kΩ$/,0.8,1.2)===null)return 'the default 50 Hz full bridge requires a 0.8–1.2 kΩ load';
+  return 'the default 50 Hz full bridge requires the capacitor positive terminal on the output and the negative terminal at ground';
+}
+function compileGeneric(graph,reject,customBridge=false){
   const rows=graph?.components;
+  const stop=graph?.transientStopUs;
+  if(graph&&Object.hasOwn(graph,'transientStopUs')&&(!Number.isInteger(stop)||stop<20||stop>1000000))return reject('invalid transient duration');
   if(graph?.schema!==1||!Array.isArray(rows)||rows.length<3||rows.length>24)return reject('the browser supports 3–24 components, including ground');
   const used=new Set(), edges=new Map(), vRoots=new Map(), models=new Map(), parts=[];
   const checkNet=n=>typeof n==='string'&&(n==='0'||keyword.test(n));
   for(const r of rows){
-    if(!r||typeof r.ref!=='string'||!keyword.test(r.ref))return reject('a component identifier is unsupported');
+    if(!r||typeof r.ref!=='string'||!partKey.test(r.ref))return reject('a component identifier is unsupported');
     if(!Object.hasOwn(supported,r.type))return reject('no supported simulation model for '+r.ref);
-    if(used.has(r.ref)||typeof r.value!=='string'||r.value.length>64||!r.pins||
+    if(used.has(r.ref.toUpperCase())||typeof r.value!=='string'||r.value.length>64||!r.pins||
        Object.keys(r.pins).length!==supported[r.type].length)return reject('unsupported value or pin definition for '+r.ref);
     const ports=supported[r.type].map(k=>Object.hasOwn(r.pins,k)?r.pins[k]:null);
-    if(!ports.every(checkNet)||new Set(ports).size!==ports.length)return reject('unsupported terminal connections on '+r.ref);
-    used.add(r.ref);
+    const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B;
+    if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
+    used.add(r.ref.toUpperCase());
     const t=r.type;
+    if(Object.hasOwn(r,'sineHz')&&(t!=='vac'||!Number.isInteger(r.sineHz)||r.sineHz<10||r.sineHz>10000))return reject('invalid sine frequency for '+r.ref);
+    for(const k of ['pulseRiseUs','pulseFallUs'])
+      if(Object.hasOwn(r,k)&&(t!=='pulse'||(r.heldStep&&k==='pulseFallUs')||!Number.isInteger(r[k])||r[k]<1||r[k]>100000))return reject('invalid pulse edge time for '+r.ref);
+    if(r.pulsePeriodUs!==undefined&&(r.pulseRiseUs!==undefined||r.pulseFallUs!==undefined)&&(r.pulseHighUs??Math.floor(r.pulsePeriodUs/2))+(r.pulseRiseUs??.1)+(r.pulseFallUs??.1)>=r.pulsePeriodUs)return reject('pulse high time plus both edges must fit the period for '+r.ref);
+    if(Object.hasOwn(r,'pulseDelayUs')&&(t!=='pulse'||!Number.isInteger(r.pulseDelayUs)||r.pulseDelayUs<0||r.pulseDelayUs>100000||(!r.heldStep&&!Object.hasOwn(r,'pulseHighUs')&&!Object.hasOwn(r,'pulsePeriodUs'))))return reject('invalid pulse delay for '+r.ref);
+    if(Object.hasOwn(r,'heldStep')&&(t!=='pulse'||r.heldStep!==true||Object.hasOwn(r,'pulseHighUs')))return reject('invalid held-step settings for '+r.ref);
+    if(Object.hasOwn(r,'pulsePeriodUs')&&(r.type!=='pulse'||r.heldStep===true||!Number.isInteger(r.pulsePeriodUs)||r.pulsePeriodUs<101||r.pulsePeriodUs>100000||(r.pulseHighUs??Math.floor(r.pulsePeriodUs/2))>= r.pulsePeriodUs))return reject('invalid pulse period for '+r.ref);
+    if(Object.hasOwn(r,'pulseHighUs')&&(t!=='pulse'||!Number.isInteger(r.pulseHighUs)||r.pulseHighUs<100||r.pulseHighUs>50000))return reject('invalid custom pulse high time for '+r.ref);
     if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
-    for(const net of ports){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
+    for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
     if(Object.hasOwn(ranges,t)){
       const m=numberUnits.exec(r.value),[units,min,max]=ranges[t];
@@ -147,9 +212,11 @@ function compileGeneric(graph,reject){
       amount=value(r,/^0 to (\d{1,2}(?:\.\d{1,3})?) V$/,1,15);
       if(amount===null)return reject('unsupported pulse amplitude for '+r.ref+' (1–15 V)');
     }else if(t==='vac'){
-      const m=/^([0-9]{1,2}(?:\.[0-9]{1,3})?) (V RMS|mV peak)(?![\s\S])/.exec(r.value);
-      if(!m||+m[1]<=0||+m[1]>24)return reject('unsupported AC source settings for '+r.ref);
-      amount=[+m[1]*(m[2]==='V RMS'?Math.SQRT2:0.001),m[2]==='V RMS'?50:1000];
+      // Volt-scale sources are taken as 50 Hz mains, millivolt sources as a 1 kHz test signal.
+      const m=/^([0-9]{1,4}(?:\.[0-9]{1,3})?) (V RMS|V peak|mV peak|mV RMS)(?![\s\S])/.exec(r.value);
+      const peak=m&&+m[1]*(m[2].endsWith('RMS')?Math.SQRT2:1)*(m[2].startsWith('mV')?0.001:1);
+      if(!m||!(peak>0)||peak>34)return reject('unsupported AC source settings for '+r.ref+' (up to 24 V RMS)');
+      amount=[peak,r.sineHz??(m[2].startsWith('mV')?1000:50)];
     }else if(r.value!==(settings[t]??blocks[t])?.[0])return reject('no supported simulation model for '+r.ref+' at its specified value');
     parts.push({r,t,ports,amount});
   }
@@ -181,6 +248,11 @@ function compileGeneric(graph,reject){
   const pulses=byType('pulse').sort((a,b)=>(a.r.ref<b.r.ref?-1:1));
   const half=byType('pmos');
   let end=0.01,maxstep=0.00001;
+  const custom=pulses.filter(p=>Object.hasOwn(p.r,'pulseHighUs'));
+  const widthUs=r=>r.pulseHighUs??Math.floor(r.pulsePeriodUs/2);
+  const repeats=pulses.filter(({r})=>Object.hasOwn(r,'pulsePeriodUs'));
+  const held=pulses.filter(p=>p.r.heldStep===true);
+
   let observation,quantity='Node voltage',unit='V';
   const notes=new Set();
   if(half.length){end=0.002;maxstep=0.000001;}
@@ -188,7 +260,60 @@ function compileGeneric(graph,reject){
   if(byType('motor').length){end=0.04;maxstep=0.000025;}
   if(byType('and').length&&!byType('schmitt').length&&!byType('motor').length){end=0.008;maxstep=0.000005;}
   for(const {amount:[,freq]} of byType('vac'))if(freq===50){end=Math.max(end,0.1);maxstep=Math.min(maxstep,0.0001);}
-  if(end/maxstep>4800||pulses.length>4)return reject('the requested analysis exceeds the browser run limits');
+  const sine=byType('vac');
+  const tuned=sine.some(p=>Object.hasOwn(p.r,'sineHz'));
+  let fastestHz=0;
+  if(tuned){
+    const frequencies=sine.map(p=>p.amount[1]);
+    fastestHz=Math.max(...frequencies);
+    const sineWindow=(customBridge?20:10)/Math.min(...frequencies);
+    const hasOtherTiming=pulses.length||half.length||['schmitt','motor','and'].some(t=>byType(t).length);
+    end=hasOtherTiming?Math.max(end,sineWindow):sineWindow;
+    maxstep=Math.min(hasOtherTiming?maxstep:Infinity,1/(100*fastestHz));
+  }
+
+  if(held.length)end=Math.max(end,0.01,...held.map(({r})=>r.pulseDelayUs===undefined?0:r.pulseDelayUs/1e6+0.002));
+  if(custom.length){
+    end=Math.max(end,Math.max(...custom.map(({r})=>(r.pulseDelayUs??1000)+r.pulseHighUs+2000))/1e6);
+    maxstep=Math.min(maxstep,...custom.map(({r})=>r.pulseHighUs/30e6));
+  }
+  if(repeats.length){
+    end=Math.max(end,Math.max(...repeats.map(({r})=>(r.pulseDelayUs??1000)+3*r.pulsePeriodUs))/1e6);
+    maxstep=Math.min(maxstep,...repeats.map(({r})=>Math.min(widthUs(r),r.pulsePeriodUs-widthUs(r))/30e6));
+  }
+  if(stop!==undefined){
+    end=stop/1e6;
+    if(pulses.some(({r})=>(r.pulseDelayUs??(r.heldStep||r.pulseHighUs!==undefined||r.pulsePeriodUs!==undefined?1000:-1))>=stop))return reject('the transient duration ends before a requested source transition');
+    maxstep=Math.min(maxstep,end/1000);
+    notes.add('Requested transient duration: '+stop/1000+' ms');
+  }
+  // Keep the written waveform to at most 2000 samples; the solver step stays fine.
+  let outstep=end/maxstep>2000?end/2000:maxstep;
+  if(repeats.some(({r})=>outstep>Math.min(widthUs(r),r.pulsePeriodUs-widthUs(r))/8e6))return reject('the simulation window is too long to plot the requested pulse timing');
+  if(tuned&&outstep*fastestHz>1/20)return reject('the simulation window is too long to plot the fastest sine. Try frequencies closer together or a shorter pulse');
+  if(end/maxstep>20000)maxstep=end/20000;
+  // DC-only passive or diode circuits: size the window from the parts, so a
+  // slow RC is not cut short and a fast RLC is not sampled too coarsely.
+  const dcOnly=!pulses.length&&!byType('vac').length&&!half.length&&!byType('schmitt').length&&!byType('motor').length&&!byType('and').length;
+  let tstep=outstep;
+  if(dcOnly){
+    const values=t=>byType(t).map(x=>x.amount);
+    const rs=values('resistor'),cs=values('capacitor'),ls=values('inductor');
+    const rHi=rs.length?Math.max(...rs):1e3,rLo=rs.length?Math.min(...rs):1;
+    const taus=[...cs.map(c=>c*rHi),...ls.map(l=>l/rLo)];
+    for(const l of ls)for(const c of cs)taus.push(2*Math.PI*Math.sqrt(l*c));
+    if(taus.length){
+      const slow=Math.max(...taus),fast=Math.min(...taus);
+      if(stop===undefined){
+        end=Math.min(1,Math.max(20e-6,5*slow));
+        const nice=10**Math.floor(Math.log10(end)),m=end/nice;
+        end=(m<=1?1:m<=2?2:m<=5?5:10)*nice;
+      }
+      tstep=end/1000;
+      maxstep=Math.max(end/20000,Math.min(tstep,fast/20));
+    }
+  }
+  if(end/maxstep>20000||end/tstep>4800||pulses.length>4)return reject('the requested analysis exceeds the browser run limits');
   const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('npn')[0]??half[0];
   if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
   else if(chosen?.t==='and'||chosen?.t==='schmitt'){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
@@ -208,6 +333,8 @@ function compileGeneric(graph,reject){
     observation='v('+node(candidates[0])+')';quantity='Voltage at '+candidates[0];
   }
   const lines=['Checked graph: bounded transient (illustrative models, not hardware validation)'];
+  const probes=probeSet(graph,node,r=>(Object.hasOwn(settings,r.type)?{npn:'Q',pmos:'M',nmos:'M'}[r.type]??'D':r.type==='pulse'?'V':prefix[r.type]??'X')+r.ref);
+  if(!probes)return reject('the circuit has too many parts to probe in the browser');
   for(const {r,t,ports,amount} of parts){
     const p=r.pins;
     const name=r.ref;
@@ -226,16 +353,36 @@ function compileGeneric(graph,reject){
     }else if(t==='pulse'){
       const index=pulses.findIndex(x=>x.r===r);
       const highSide=half.find(x=>x.r.pins.G===p.P);
-      if(highSide){
+      const highUs=r.pulsePeriodUs===undefined?r.pulseHighUs:widthUs(r);
+      const edgeUs=(r.pulseRiseUs??.1)+(r.pulseFallUs??.1);
+      const customEdges=r.pulseRiseUs!==undefined||r.pulseFallUs!==undefined;
+      const rise=r.pulseRiseUs===undefined?'100n':sf(r.pulseRiseUs/1e6),fall=r.pulseFallUs===undefined?'100n':sf(r.pulseFallUs/1e6);
+      if(customEdges)notes.add(name+': '+(r.pulseRiseUs??.1)+' µs rise'+(r.heldStep?'':', '+(r.pulseFallUs??.1)+' µs fall'));
+      if((highUs!==undefined||r.heldStep)&&p.N!=='0')return reject(name+' needs a ground-referenced timed pulse');
+      if((highUs!==undefined||r.heldStep)&&highSide&&!isRail(highSide.r.pins.S,p.N,amount,amount))return reject(name+' must match the high-side MOSFET supply');
+      if(r.heldStep){
+        const t=r.pulseDelayUs;
+        const edge=r.pulseRiseUs!==undefined?((t??1000)===0?'0 0':'0 0 '+sf((t??1000)/1e6)+' 0')+' '+sf(((t??1000)+r.pulseRiseUs)/1e6):t===undefined?'0 0 1m 0 1.0001m':(t===0?'0 0':('0 0 '+sf(t/1e6)+' 0'))+' '+sf(t/1e6+1e-7);
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PWL('+edge+' '+sf(amount)+')');
+        notes.add(name+': single held step at '+(t??1000)/1000+' ms');
+      }else if(highUs!==undefined){
+        const width=highUs/1e6;
+        const period=r.pulsePeriodUs===undefined?end+0.002:r.pulsePeriodUs/1e6;
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE(0 '+sf(amount)+' '+(r.pulseDelayUs===undefined?'1m':sf(r.pulseDelayUs/1e6))+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
+        notes.add(name+': '+highUs/1000+' ms high, '+(r.pulseDelayUs===undefined?'':r.pulseDelayUs/1000+' ms delay, ')+Number((period*1000).toFixed(3))+' ms period');
+      }else if(highSide){
         if(p.N!=='0'||!isRail(highSide.r.pins.S,p.N,amount,amount))return reject(name+' must be ground-referenced and match the high-side MOSFET supply');
-        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(amount)+' 0 1u 100n 100n 8u 20u)');
+        if(customEdges&&8+edgeUs>=20)return reject(name+' edge times do not fit the default PWM period; set a longer period');
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(amount)+' 0 1u '+rise+' '+fall+' 8u 20u)');
         notes.add('50 kHz PWM, 40% active-low duty');
       }else{
         const gateNodes=new Set(byType('nmos').map(x=>x.r.pins.G));
         const drive=gateNodes.has(p.P)||(edges.get(p.P)??[]).some(x=>x.type==='resistor'&&Object.values(x.pins).some(n=>gateNodes.has(n)));
         const period=drive?0.004:0.002*(2**index);
-        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE(0 '+sf(amount)+' '+sf(period/2)+' 100n 100n '+sf(period/2-1e-7)+' '+sf(period)+')');
-        notes.add(drive?'250 Hz gate PWM, 50% duty':'binary input pulses, 2/4 ms periods');
+        const width=period/2-1e-7;
+        if(customEdges&&width+edgeUs/1e6>=period)return reject(name+' edge times do not fit the default pulse period; set a longer period');
+        lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE(0 '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
+        notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
     }else if(t==='vac'){
       const [peak,hz]=amount;
@@ -247,25 +394,51 @@ function compileGeneric(graph,reject){
   }
   const note='Assumptions: '+([...(notes.size?notes:['ideal passive components'])].join('; '))+'. Illustrative simulation, not hardware validation.';
   const vector='observed';
-  return {id:genericId,vector,end,note,view:{quantity,unit,timeUnit:'ms',timeScale:1000,valueScale:1,end},
+  const control=probeControl(probes,'/waveforms.dat',observation);
+  const fast=end<2e-3;
+  return {id:genericId,vector,vectors:control.names,probes,end,note,
+    view:{quantity,unit,timeUnit:fast?'µs':'ms',timeScale:fast?1e6:1000,valueScale:1,end},
     deck:lines.concat([...models.values()].flat(),[
       (half.length?'.options method=trap':'.options method=gear'),'.control','set wr_singlescale','set wr_vecnames','option numdgt=16',
-      'tran '+sf(maxstep)+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length?'':' uic'),
-      'let '+vector+' = '+observation,'linearize '+vector,'wrdata /waveforms.dat '+vector,'.endc','.end',''
+      ...control.before,
+      'tran '+sf(tstep)+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length?'':' uic'),
+      ...control.after,'.endc','.end',''
     ]).join('\n')};
 }
 function admit(graph,reject){
-  const reference=resolve(graph);
+  const customized=graph?.components?.some?.(p=>p&&['sineHz','heldStep','pulseHighUs','pulsePeriodUs','pulseRiseUs','pulseFallUs'].some(k=>Object.hasOwn(p,k)));
+  const reference=customized||graph?.transientStopUs!==undefined?null:resolve(graph);
   if(reference)return reference;
   // Keep the previously qualified bridge envelope fail-closed. Do not fall back
   // to another diode model or analysis for a rejected bridge variant.
-  if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac'))return reject('the AC diode network is outside the qualified bridge analysis settings');
+  if(Array.isArray(graph?.components)&&graph.components.filter(p=>p?.type==='diode').length>=4&&graph.components.some(p=>p?.type==='vac')){
+    const reason=bridgeExclusion(graph,customized);
+    if(reason)return reject(reason);
+    return compileGeneric(graph,reject,true);
+  }
   return compileGeneric(graph,reject);
+}
+// The qualified reference decks stay exactly as recorded. Part waveforms come
+// from a second run of the same netlist and analysis that writes every probe.
+function referenceProbe(graph,deck){
+  const set=probeSet(graph,n=>n,p=>p.ref);
+  if(!set)return null;
+  const control=probeControl(set,'/probe.dat',null);
+  const lines=deck.split('\n');
+  const at=lines.indexOf('.control'),write=lines.findIndex(l=>l.startsWith('wrdata /waveforms.dat '));
+  if(at<0||write<0)return null;
+  lines.splice(write,1,...control.after);
+  lines.splice(at+1,0,...control.before);
+  return {set,names:control.names,deck:lines.join('\n')};
 }
 globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
   const analysis=admit(graph,reason=>{explain(reason);return null;});
-  return analysis&&Object.freeze({id:analysis.id,vector:analysis.vector,end:analysis.end,version,engineHash,hash,note:analysis.note,view:analysis.view,
-    makeDeck:()=>analysis.deck??makeDeck(graph)});
+  if(!analysis)return null;
+  const deck=()=>analysis.deck??makeDeck(graph);
+  const probe=analysis.probes?null:referenceProbe(graph,deck());
+  return Object.freeze({id:analysis.id,vector:analysis.vector,vectors:analysis.vectors??[analysis.vector],end:analysis.end,version,engineHash,hash,note:analysis.note,view:analysis.view,
+    probes:analysis.probes??probe?.set??null,probeVectors:analysis.probes?analysis.vectors.slice(1):probe?.names??null,
+    makeDeck:deck,makeProbeDeck:probe?()=>probe.deck:null});
 };
 globalThis.studioSimulationDisplay=profileId=>profileId===bridgeId?
   {quantity:'Output voltage',unit:'V',timeUnit:'ms',timeScale:1000,valueScale:1,max:16,end:0.1,note:'50 Hz assumed; generic silicon diodes. Not a hardware prediction.'}:

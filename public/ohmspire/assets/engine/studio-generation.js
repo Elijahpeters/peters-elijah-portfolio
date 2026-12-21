@@ -30,17 +30,75 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
-    schematic.replaceChildren();schematic.setAttribute('aria-label','Circuit schematic');
+    schematic.replaceChildren();schematic.setAttribute('aria-label','Circuit schematic');drawings=[];
     name.textContent='';stage.dataset.stage='empty';app.dataset.stage='empty';
     menu.open=false;menu.hidden=true;
     reason.textContent='Generate a circuit first';
   }
 
+  // Part picking on the displayed copy only. The verified SVG text is unchanged.
+  let drawings=[];
+  const symbols=globalThis.reviewPolicy?.symbols??{};
+  function pick(svg,x,y){
+    const ctm=svg.getScreenCTM?.();
+    if(!ctm)return null;
+    const p=new DOMPoint(x,y).matrixTransform(ctm.inverse());
+    let best=null;
+    for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
+      const body=symbols[g.dataset.kind]?.body, m=g.getAttribute('transform')?.match(/-?\d+/g)?.map(Number);
+      if(!body||m?.length!==6)continue;
+      const pts=[[body[0],body[1]],[body[2],body[3]],[body[0],body[3]],[body[2],body[1]]].map(([u,v])=>[m[0]*u+m[2]*v+m[4],m[1]*u+m[3]*v+m[5]]);
+      const box=[Math.min(...pts.map(q=>q[0]))-45,Math.min(...pts.map(q=>q[1]))-45,Math.max(...pts.map(q=>q[0]))+45,Math.max(...pts.map(q=>q[1]))+45];
+      if(p.x>=box[0]&&p.x<=box[2]&&p.y>=box[1]&&p.y<=box[3]){
+        const d=Math.hypot(p.x-(box[0]+box[2])/2,p.y-(box[1]+box[3])/2);
+        if(!best||d<best.d)best={kind:'part',id:g.dataset.ref,type:g.dataset.kind,d};
+      }
+    }
+    if(best)return best;
+    let near=null;
+    for(const w of svg.querySelectorAll('.ss-wires > [data-wire]')){
+      const distance=(a,b,c,d)=>{
+        const dx=c-a,dy=d-b,len2=dx*dx+dy*dy||1;
+        const t=Math.max(0,Math.min(1,((p.x-a)*dx+(p.y-b)*dy)/len2));
+        return Math.hypot(p.x-a-t*dx,p.y-b-t*dy);
+      };
+      let dist=Infinity;
+      if(w.localName==='line'){
+        dist=distance(...['x1','y1','x2','y2'].map(k=>Number(w.getAttribute(k))));
+      }else{
+        const len=w.getTotalLength();
+        let a=w.getPointAtLength(0);
+        for(let i=1;i<=14;i++){
+          const b=w.getPointAtLength(len*i/14);
+          dist=Math.min(dist,distance(a.x,a.y,b.x,b.y));a=b;
+        }
+      }
+      if(dist<35&&(!near||dist<near.d))near={kind:'net',id:w.dataset.wire,d:dist};
+    }
+    return near;
+  }
+  function mark(hit){
+    for(const svg of drawings){
+      for(const el of svg.querySelectorAll('.is-picked'))el.classList.remove('is-picked');
+      if(!hit)continue;
+      const list=hit.kind==='part'?svg.querySelectorAll('.ss-symbols > g[data-ref]'):svg.querySelectorAll('.ss-wires > [data-wire]');
+      for(const el of list)if((hit.kind==='part'?el.dataset.ref:el.dataset.wire)===hit.id)el.classList.add('is-picked');
+    }
+  }
+  function choose(hit){
+    mark(hit);
+    app.dispatchEvent(new CustomEvent('studio:pick',{detail:{kind:hit.kind,id:hit.id,type:hit.type}}));
+  }
+  app.addEventListener('studio:pick-mark',({detail})=>mark(detail));
+
   function show(row){
     schematic.innerHTML='<div class="paper"><div class="paperbar"><b>Electrical schematic</b><span>VALIDATED CONNECTIVITY</span></div><div class="drawing"></div><div class="paperfoot"><span>ORTHOGONAL ROUTING</span></div></div><details class="enlarge"><summary>Enlarge schematic</summary><div class="zoom-stage" aria-label="Expanded schematic detail"></div></details>';
-    const diagram=document.importNode(row.root,true);
+    const diagram=document.importNode(row.root,true), zoomed=document.importNode(row.root,true);
     stop.push(mountSchematicCanvas(schematic.querySelector('.drawing'),diagram));
-    stop.push(mountSchematicCanvas(schematic.querySelector('.zoom-stage'),document.importNode(row.root,true),true));
+    stop.push(mountSchematicCanvas(schematic.querySelector('.zoom-stage'),zoomed,true));
+    for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
+      host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
+    drawings=[diagram,zoomed];
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
       diagram.classList.add('drawing-reveal');
       setTimeout(()=>diagram.classList.remove('drawing-reveal'),1600);
@@ -57,7 +115,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     status.textContent=message;
   }
 
-  async function generate({example,structured,status,button}){
+  const drawingOnly=['Label overlaps','Wire touches a component body','Invalid crossing geometry','Duplicate/overlapping wire','Invalid text geometry','Wire is off-grid','Wire count limit exceeded'];
+  const drawingLimit=()=>Object.assign(new Error('drawing limit'),{drawingLimit:true});
+  const limitText='Studio accepted the circuit you approved but couldn’t find a drawing of it that passes its own check. That’s a limit of Studio’s drawing, not a problem with your circuit or your request. Simulate stays off.';
+  async function generate({example,structured,autoLayout=false,status,button}){
     clear();
     const id=epoch, current=()=>id===epoch;
     const controller=job=new AbortController();
@@ -71,8 +132,15 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(!source&&!structured)throw new Error('This circuit is no longer available');
       const raw=structured??JSON.stringify(source);
       if(new TextEncoder().encode(raw).length>32768)throw new Error('Schematic request exceeds 32 KiB');
-      const candidate=await globalThis.compilePrivateSchematic(raw,controller.signal);
+      if(autoLayout)status.textContent='Laying out and drawing…';
+      let compiled;
+      try{compiled=await globalThis.compilePrivateSchematic(raw,controller.signal,autoLayout);}
+      catch(err){if(autoLayout&&/^Could not lay out this circuit automatically/.test(String(err?.message)))throw drawingLimit();throw err;}
       if(!current())return;
+      // Automatic placement offers a few layouts, best first. Each must pass the
+      // same gate, with the graph exactly as the visitor approved it.
+      const offers=autoLayout?compiled.map(candidate=>({candidate,submitted:{graph:JSON.parse(raw),layout:candidate?.project?.layout}})):
+        [{candidate:compiled,submitted:JSON.parse(raw)}];
       phase='check';
       app.dataset.integrity='checking';
       status.textContent='Drawing complete. Checking schematic…';
@@ -82,8 +150,31 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       await nextPaint();
       if(!current())return;
       gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
-      const result=await gate.verify(candidate,JSON.parse(raw));
+      let result,lastError;const reasons=[];
+      for(const {candidate,submitted} of offers){
+        try{result=await gate.verify(candidate,submitted);break;}catch(err){lastError=err;reasons.push(String(err?.message||''));}
+        if(!current())return;
+      }
       if(!current())return;
+      // Every automatic drawing was turned down for geometry alone (a label or wire
+      // in the way), never for a connection: that is a drawing limit, not a fault
+      // in the approved circuit. Anything else keeps the gate's own reason.
+      const geometryOnly=()=>reasons.length&&reasons.every(r=>drawingOnly.some(x=>r.startsWith(x)));
+      if(!result&&autoLayout&&geometryOnly()){
+        status.textContent='Trying another way to draw it…';
+        let more=[];
+        try{more=await globalThis.compilePrivateSchematic(raw,controller.signal,true,true);}
+        catch(err){if(err?.name==='AbortError'||!current())throw err;}
+        if(!current())return;
+        for(const candidate of more){
+          try{result=await gate.verify(candidate,{graph:JSON.parse(raw),layout:candidate?.project?.layout});break;}
+          catch(err){lastError=err;reasons.push(String(err?.message||''));}
+          if(!current())return;
+        }
+        if(!current())return;
+        if(!result&&geometryOnly())throw drawingLimit();
+      }
+      if(!result)throw lastError;
       let blocker;
       const selected=globalThis.resolveStudioSimulation(result.project.design_inputs,text=>{blocker=text;});
       const canSimulate=Boolean(selected);
@@ -96,8 +187,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
       menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable;
+      // Simulate becomes clickable only now, after the strict gate passed.
     }catch(err){
       if(!current())return;
+      if(err?.drawingLimit){paintFailure(status,limitText,'check');return;}
       const why=err?.name==='AbortError'?'The drawing took too long':String(err?.message||'Unable to verify the circuit').slice(0,160);
       paintFailure(status,phase==='check'?'Check failed: '+why:'I couldn’t draw that circuit. '+why+'.',phase);
       if(phase==='draw'){
@@ -106,7 +199,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         const failedEpoch=epoch;
         status.append(' ',retry);
         retry.addEventListener('click',event=>{
-          if(event.isTrusted&&epoch===failedEpoch&&button.disabled)void generate({example,structured,status,button});
+          if(event.isTrusted&&epoch===failedEpoch&&button.disabled)void generate({example,structured,autoLayout,status,button});
         },{once:true});
       }
     }finally{if(current())job=null;}

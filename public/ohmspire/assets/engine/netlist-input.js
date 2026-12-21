@@ -1,0 +1,242 @@
+'use strict';
+// Turns a pasted SPICE-style netlist, or a circuit graph without a layout, into
+// the Studio's circuit graph. Nothing is guessed: a line Studio can't represent
+// is refused with the reason, and the drawing and simulation gates still run.
+{
+const ident = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
+const suffix = {f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, m: 1e-3, k: 1e3, meg: 1e6, g: 1e9, t: 1e12};
+function number(text) {
+  const m = String(text).trim().toLowerCase().match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[fpnuµmkgt])?[a-zω]*$/);
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2] ? suffix[m[2]] : 1);
+  return Number.isFinite(n) ? n : null;
+}
+// Studio value text uses one of a few SI prefixes per part type.
+const prefixes = {resistor: [['k', 1e3], ['', 1]], capacitor: [['mF', 1e-3], ['µF', 1e-6], ['nF', 1e-9]],
+  inductor: [['H', 1], ['mH', 1e-3], ['µH', 1e-6]], vdc: [['V', 1], ['mV', 1e-3]]};
+const tidy = n => String(Number(n.toPrecision(6)));
+function format(type, n) {
+  if (!(n > 0) && !(type === 'vdc' && n === 0)) return null;
+  const rows = prefixes[type];
+  let pick = rows[rows.length - 1];
+  for (const row of rows) if (Math.abs(n) >= row[1]) { pick = row; break; }
+  if (type === 'resistor') pick = n >= 1e3 ? ['k', 1e3] : ['', 1];
+  const unit = type === 'resistor' ? pick[0] + 'Ω' : pick[0];
+  const text = tidy(n / pick[1]);
+  return /e/.test(text) ? null : text + ' ' + unit;
+}
+function netName(raw, names) {
+  const t = String(raw).trim();
+  if (/^(0|gnd|ground|vss)$/i.test(t)) return '0';
+  if (names.has(t)) return names.get(t);
+  let n = t.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+  if (!/^[A-Z]/.test(n)) n = 'N' + n;
+  n = n.slice(0, 24);
+  if (n === 'SCHEMATIC_RETURN' || n === 'GND') n = 'N_' + n.slice(0, 20);
+  let k = n, i = 2;
+  while ([...names.values()].includes(k)) k = (n.slice(0, 21) + '_' + i++);
+  names.set(t, k);
+  return k;
+}
+function refName(raw, used) {
+  const ref = raw, key = ref.toUpperCase();
+  if (!ident.test(ref)||key==='SCHEMATIC_RETURN'||key==='CONSTRUCTOR') throw Error('Invalid part name “' + raw + '”. Use letters, digits and underscores (up to 24 characters)');
+  if (used.has(key)) throw Error('The part name ' + ref + ' is used more than once');
+  used.add(key);
+  return ref;
+}
+// Joins SPICE continuation lines and drops comments.
+function lines(text) {
+  const out = [];
+  String(text).split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.replace(/[;$].*$/, '').trim();
+    if (!line || line.startsWith('*')) return;
+    if (line.startsWith('+') && out.length) out.at(-1).text += ' ' + line.slice(1);
+    else out.push({text: line, line: i + 1});
+  });
+  return out;
+}
+const nodeToken=/^[a-z0-9_][\w.:-]*$/i;
+function hasSpiceShape(line) {
+  const [ref,...words]=line.split(/\s+/);
+  if (!ident.test(ref)) return false;
+  const kind=ref[0].toLowerCase();
+  const pins=kind==='m'||kind==='q'?3:2;
+  if (words.length <= pins || !words.slice(0,pins).every(w=>nodeToken.test(w))) return false;
+  const t=words.slice(pins).join(' ');
+  if ('rcl'.includes(kind)) return words.length===3 && number(t)!==null;
+  if (kind==='v') return /^(?:pulse|sin)\s*\(/i.test(t) || /^(?:dc\s+)?\S+$/i.test(t)&&number(t.replace(/^dc\s+/i,''))!==null;
+  if (kind==='q'||kind==='d'||kind==='m') return words.length<=pins+2 && /^[a-z_][\w.-]*$/i.test(words.at(-1));
+  return false;
+}
+function looksLikeNetlist(text) {
+  const rows=lines(text);
+  const candidates=rows.filter(r=>hasSpiceShape(r.text));
+  return candidates.length>=2 && rows.filter((r,i)=>!(i===0||r.text.startsWith('.')||hasSpiceShape(r.text))).length===0;
+}
+function parseNetlist(text, title = 'Pasted netlist') {
+  const numbered = lines(text), rows = numbered.map(r=>r.text);
+  const names = new Map(), used = new Set(), components = [], models = new Map();
+  const notes = [];
+  let tranUs;
+  for (const l of rows) {
+    const m = l.match(/^\.model\s+(\S+)\s+([a-z]+)/i);
+    if (m) models.set(m[1].toLowerCase(), m[2].toLowerCase());
+  }
+  let first = true;
+  for (const [row,l] of rows.entries()) {
+    try {
+    const words = l.split(/\s+/), head = words[0], kind = head[0].toLowerCase();
+    if (head.startsWith('.')) {
+      if (/^\.title$/i.test(head)) title = words.slice(1).join(' ');
+      else if (/^\.(model|end|ends|tran|op|ac|dc|options?|control|endc|save|print|plot|probe|ic)$/i.test(head)) {
+        if (/^\.tran$/i.test(head)) {
+          // .tran TSTEP TSTOP: Studio keeps the stop time when it can run it.
+          const stop = number(words[2] ?? ''), us = stop === null ? null : Math.round(stop * 1e6);
+          if (us !== null && us >= 20 && us <= 1000000) tranUs = us;
+          else notes.push('Studio couldn’t use the .tran stop time, so it chooses its own time window.');
+        } else if (/^\.(ac|dc|op)$/i.test(head)) notes.push('Studio runs a transient analysis, so ' + head.toLowerCase() + ' is not used.');
+      } else throw Error('Studio can’t use the ' + head + ' line yet');
+      first = false;
+      continue;
+    }
+    // SPICE puts a title on the first line, but people often leave it out. A
+    // real first part shares a node with some other line; a title does not.
+    const pinCount = {q: 3, m: 3}[kind] ?? 2;
+    const others = new Set(rows.filter(r => r !== l).flatMap(r => r.split(/\s+/).slice(1)).map(w => w.toLowerCase()));
+    const isPart = /^[rclvdqm]/i.test(head) && words.length >= 3 && (/\d/.test(head) || head.length <= 5) &&
+      words.slice(1, 1 + pinCount).some(w => !/^(0|gnd)$/i.test(w) && others.has(w.toLowerCase()));
+    const deviceRef=/^[rclvdqm][a-z_]*\d[a-z0-9_]*$/i.test(head);
+    const nodesPresent=words.length>pinCount && words.slice(1,1+pinCount).every(w=>nodeToken.test(w));
+    if (first && !hasSpiceShape(l) && !(isPart&&nodesPresent) && !deviceRef) {
+      if (rows.length>1 && numbered[row+1].text.startsWith('+')) throw Error('A continuation needs a preceding component');
+      title = l; first = false; continue;
+    }
+    first = false;
+    if (!/^[rclvdqm]/i.test(head)) throw Error('Studio can’t draw the part “' + head + '” yet. It supports R, C, L, V, D, Q (NPN) and M (MOSFET)');
+    if (!nodesPresent) throw Error('Check the node connections on '+head);
+    const ref = refName(head, used), n = i => netName(words[i] ?? '', names);
+    if (kind === 'r' || kind === 'c' || kind === 'l') {
+      const type = {r: 'resistor', c: 'capacitor', l: 'inductor'}[kind];
+      const value = format(type, number(words[3] ?? ''));
+      if (!value) throw Error('Studio couldn’t read the value of ' + head);
+      components.push({ref, type, value, pins: {one: n(1), two: n(2)}});
+    } else if (kind === 'v') {
+      const rest = words.slice(3).join(' ');
+      const sin = rest.match(/sin\s*\(\s*([^\s)]+)\s+([^\s)]+)(?:\s+([^\s)]+))?/i);
+      const pulse = rest.match(/pulse\s*\(\s*(\S+)\s+([^\s)]+)((?:\s+[^\s)]+){0,5})/i);
+      if (sin) {
+        const amp = number(sin[2]), offset = number(sin[1]) ?? 0, freq = number(sin[3] ?? '');
+        if (!(amp > 0) || offset !== 0) throw Error('Studio supports a sine source centred on 0 V for ' + head);
+        const value = amp < 1 ? tidy(amp * 1e3) + ' mV peak' : tidy(amp) + ' V peak';
+        const hz = freq ? Math.round(freq) : null;
+        const part = {ref, type: 'vac', value, pins: {P: n(1), N: n(2)}};
+        if (hz !== null && Math.abs(freq - hz) < 1e-6 * freq && hz >= 10 && hz <= 10000) part.sineHz = hz;
+        else if (freq) notes.push(head + ' runs at ' + (amp < 1 ? '1 kHz' : '50 Hz') + ' in Studio, because ' + tidy(freq) + ' Hz is outside the 10 Hz to 10 kHz it can run.');
+        components.push(part);
+      } else if (pulse) {
+        const low = number(pulse[1]), high = number(pulse[2]);
+        if (low !== 0 || !(high > 0)) throw Error('Studio supports a pulse from 0 V to a positive level for ' + head);
+        // PULSE(V1 V2 TD TR TF PW PER): keep each time Studio can run, and say which it couldn't.
+        const times = (pulse[3] ?? '').trim().split(/\s+/).filter(Boolean).map(number);
+        const part = {ref, type: 'pulse', value: '0 to ' + tidy(high) + ' V', pins: {P: n(1), N: n(2)}};
+        const us = x => x === null || x === undefined ? null : Math.round(x * 1e6);
+        const [td, tr, tf, pw, per] = times.map(us);
+        const skipped = [];
+        if (pw !== null && pw !== undefined) { if (pw >= 100 && pw <= 50000) part.pulseHighUs = pw; else skipped.push('high time'); }
+        if (per !== null && per !== undefined) { if (per >= 101 && per <= 100000 && (part.pulseHighUs ?? Math.floor(per / 2)) < per) part.pulsePeriodUs = per; else skipped.push('period'); }
+        for (const [k, v, label] of [['pulseRiseUs', tr, 'rise time'], ['pulseFallUs', tf, 'fall time']]) {
+          if (v === null || v === undefined || v === 0) continue;
+          if (v >= 1 && v <= 100000) part[k] = v; else skipped.push(label);
+        }
+        if (part.pulsePeriodUs !== undefined && (part.pulseHighUs ?? Math.floor(part.pulsePeriodUs / 2)) + (part.pulseRiseUs ?? .1) + (part.pulseFallUs ?? .1) >= part.pulsePeriodUs) {
+          delete part.pulseRiseUs; delete part.pulseFallUs; skipped.push('edge times');
+        }
+        if (td !== null && td !== undefined && (part.pulseHighUs !== undefined || part.pulsePeriodUs !== undefined)) { if (td >= 0 && td <= 100000) part.pulseDelayUs = td; else skipped.push('delay'); }
+        if (!times.length) notes.push(head + ' uses Studio’s own pulse timing.');
+        else if (skipped.length) notes.push(head + ' keeps Studio’s own ' + skipped.join(', ') + ', because the netlist value is outside what Studio can run.');
+        components.push(part);
+      } else {
+        const v = number(rest.replace(/^dc\s+/i, '').split(/\s+/)[0] ?? '');
+        if (v === null || v < 0) throw Error('Studio couldn’t read the DC value of ' + head + ' (it needs a positive value)');
+        const value = format('vdc', v);
+        if (!value) throw Error('Studio couldn’t read the DC value of ' + head);
+        components.push({ref, type: 'vdc', value, pins: {P: n(1), N: n(2)}});
+      }
+    } else if (kind === 'd') {
+      const model = (words[3] ?? '').toLowerCase();
+      const schottky = /sch|bat|ss1|1n58/.test(model);
+      components.push({ref, type: schottky ? 'schottky' : 'diode', value: schottky ? 'Schottky' : 'Silicon diode', pins: {A: n(1), K: n(2)}});
+      if (model) notes.push(head + ' uses a generic ' + (schottky ? 'Schottky' : 'silicon') + ' diode model.');
+    } else if (kind === 'q') {
+      const model = (words[4] ?? '').toLowerCase();
+      if (models.get(model) === 'pnp' || /pnp/.test(model)) throw Error('Studio can’t draw PNP transistors yet (' + head + ')');
+      components.push({ref, type: 'npn', value: 'NPN BJT', pins: {C: n(1), B: n(2), E: n(3)}});
+      if (model) notes.push(head + ' uses a generic NPN model.');
+    } else if (kind === 'm') {
+      const model = (words[5] ?? words[4] ?? '').toLowerCase();
+      const p = models.get(model) === 'pmos' || /^p|pmos|pch/.test(model);
+      if (words[4] && words[4].toLowerCase() !== words[3].toLowerCase() && words.length > 5)
+        notes.push(head + ': the body pin is tied to the source in Studio.');
+      components.push({ref, type: p ? 'pmos' : 'nmos', value: p ? 'P-channel MOSFET' : 'N-channel MOSFET', pins: {D: n(1), G: n(2), S: n(3)}});
+    }
+    } catch(err) { throw Error('Line '+numbered[row].line+': '+err.message); }
+  }
+  const graph = finish(title, components);
+  if (tranUs !== undefined) graph.transientStopUs = tranUs;
+  return {graph, notes};
+}
+function finish(title, components) {
+  if (components.length < 2) throw Error('A circuit needs at least two parts');
+  const used = new Set(components.map(p => p.ref.toUpperCase()));
+  if (!components.some(p => p.type === 'ground')) {
+    let ref = 'GND', i = 2;
+    while (used.has(ref)) ref = 'GND' + i++;
+    components.push({ref, type: 'ground', value: '0 V', pins: {REF: '0'}});
+  }
+  const clean = String(title).replace(/[^A-Za-z0-9 ()/.,+'_-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return {schema: 1, title: /^[A-Za-z0-9]/.test(clean) ? clean : 'Pasted circuit', mode: 'schematic-only', components};
+}
+// A circuit graph with no layout (for example from a design assistant).
+function parseGraph(value) {
+  const graph = value?.graph ?? value;
+  if (!graph || !Array.isArray(graph.components)) throw Error('Expected a circuit graph with components');
+  const components = graph.components.map(p => {
+    const out={ref:p?.ref,type:p?.type,value:p?.value,pins:p?.pins};
+    if(p&&Object.hasOwn(p,'pulseHighUs')){
+      if(p.type!=='pulse'||!Number.isInteger(p.pulseHighUs)||p.pulseHighUs<100||p.pulseHighUs>50000)throw Error('Invalid custom pulse high time');
+      out.pulseHighUs=p.pulseHighUs;
+    }
+    if(p&&Object.hasOwn(p,'pulsePeriodUs')){
+      if(Object.hasOwn(p,'pulsePeriodUs')&&(p.type!=='pulse'||p.heldStep===true||!Number.isInteger(p.pulsePeriodUs)||p.pulsePeriodUs<101||p.pulsePeriodUs>100000||(p.pulseHighUs??Math.floor(p.pulsePeriodUs/2))>= p.pulsePeriodUs))throw Error('Invalid pulse period');
+      out.pulsePeriodUs=p.pulsePeriodUs;
+    }
+    for(const k of ['pulseRiseUs','pulseFallUs']){
+      if(!p||!Object.hasOwn(p,k))continue;
+      if(p.type!=='pulse'||(p.heldStep&&k==='pulseFallUs')||!Number.isInteger(p[k])||p[k]<1||p[k]>100000)throw Error('Invalid pulse edge time');
+      out[k]=p[k];
+    }
+    if(out.pulsePeriodUs!==undefined&&(out.pulseRiseUs!==undefined||out.pulseFallUs!==undefined)&&(out.pulseHighUs??Math.floor(out.pulsePeriodUs/2))+(out.pulseRiseUs??.1)+(out.pulseFallUs??.1)>=out.pulsePeriodUs)throw Error('Pulse high time plus both edges must fit the period');
+    if(p&&Object.hasOwn(p,'pulseDelayUs')){
+      if(p.type!=='pulse'||!Number.isInteger(p.pulseDelayUs)||p.pulseDelayUs<0||p.pulseDelayUs>100000||(!p.heldStep&&!Object.hasOwn(p,'pulseHighUs')&&!Object.hasOwn(p,'pulsePeriodUs')))throw Error('Invalid pulse start delay');
+      out.pulseDelayUs=p.pulseDelayUs;
+    }
+    if(p&&Object.hasOwn(p,'heldStep')){
+      if(p.type!=='pulse'||p.heldStep!==true||Object.hasOwn(out,'pulseHighUs'))throw Error('Invalid held-step settings');
+      out.heldStep=true;
+    }
+    if(p&&Object.hasOwn(p,'sineHz')){
+      if(p.type!=='vac'||!Number.isInteger(p.sineHz)||p.sineHz<10||p.sineHz>10000)throw Error('Invalid sine frequency');
+      out.sineHz=p.sineHz;
+    }
+    return out;
+  });
+  const out=finish(graph.title ?? 'Circuit graph', components);
+  if(Object.hasOwn(graph,'transientStopUs')){
+    if(!Number.isInteger(graph.transientStopUs)||graph.transientStopUs<20||graph.transientStopUs>1000000)throw Error('Invalid transient duration');
+    out.transientStopUs=graph.transientStopUs;
+  }
+  return out;
+}
+globalThis.ohmspireCircuitInput = Object.freeze({looksLikeNetlist, parseNetlist, parseGraph});
+}

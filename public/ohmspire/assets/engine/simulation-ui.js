@@ -43,7 +43,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     status.dataset.profileId=out.profileId;
     status.dataset.solveMs=out.solveMs;
     status.dataset.heapBytes=out.heapBytes;
-    results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:{...out,view}}));
+    results.dispatchEvent(new CustomEvent('simulation:completed',{bubbles:true,detail:{...out,view,probes:selected.probes??null}}));
   }
   function start(){
     startupError=null;
@@ -104,6 +104,11 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
   if(load)document.getElementById('series-load').addEventListener('click',()=>load(profile.input));
   run.addEventListener('click',event=>{
     if(visitor&&!event.isTrusted)return;
+    begin();
+  });
+  // Also called straight after a checked schematic passes, when the visitor's
+  // own approval started the generation.
+  function begin(){
     const row=current();
     if(!row||phase)return;
     if(!select(row.project.design_inputs)){if(!visitor)tell('simulation:unsupported');return;}
@@ -113,7 +118,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     phase=job;update();clearResult();report(row,'running');
     status.textContent='Checking the schematic revision and running ngspice…';
     if(ready)void execute(job);else start();
-  });
+  }
   async function execute(job){
     const {row}=job;
     if(phase!==job||row!==current()||!ready)return;
@@ -156,5 +161,6 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     tell('simulation:reset');
   });
   update();if(!visitor)start();
+  return Object.freeze({run:begin});
 };
 }

@@ -14,6 +14,7 @@ const fields = (o,keys,maybe=[]) => {
   require(object(o)&&keys.every(k=>hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||maybe.includes(k)),
     'Unsupported graph or layout fields');
 };
+const refName = s => typeof s==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,23}(?![\s\S])/.test(s)&&s.toUpperCase()!=='SCHEMATIC_RETURN'&&s.toLowerCase()!=='constructor';
 const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)&&s!=='SCHEMATIC_RETURN';
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt']};
@@ -111,17 +112,25 @@ function decode(raw) {
   require(object(v)&&Object.keys(v).length===2&&hasOwn(v,'graph')&&hasOwn(v,'layout'),'Expected only a graph and layout');
   return v;
 }
-function validate(graph,layout,bank){
-  fields(graph,['schema','title','mode','components'],['id']);
+function validateElectricalGraph(graph,bank){
+  fields(graph,['schema','title','mode','components'],['id','transientStopUs']);
   require(graph.schema===1&&graph.mode==='schematic-only','Only schematic-only graphs are admitted');
   require(typeof graph.title==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ()/.,+'_-]{0,79}(?![\s\S])/.test(graph.title)&&graph.title===graph.title.trim(),'Invalid circuit title');
   require(!hasOwn(graph,'id')||typeof graph.id==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,23}(?![\s\S])/.test(graph.id),'Invalid optional design ID');
-  const parts=graph.components, refs=new Set(), counts=new Map();
+  require(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=1000000,'Invalid transient duration');
+  const parts=graph.components, refs=new Set(), foldedRefs=new Set(), counts=new Map();
   require(Array.isArray(parts)&&parts.length>=2&&parts.length<=24,'Component budget exceeded');
   for(const item of parts){
-    fields(item,['ref','type','value','pins']);
+    fields(item,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs']);
+    for(const k of ['pulseRiseUs','pulseFallUs'])require(!Object.hasOwn(item,k)||(item.type==='pulse'&&(!item.heldStep||k!=='pulseFallUs')&&Number.isInteger(item[k])&&item[k]>=1&&item[k]<=100000),'Invalid pulse edge time');
+    require(!(item.pulsePeriodUs!==undefined&&(item.pulseRiseUs!==undefined||item.pulseFallUs!==undefined)&&( item.pulseHighUs??Math.floor(item.pulsePeriodUs/2))+(item.pulseRiseUs??.1)+(item.pulseFallUs??.1)>=item.pulsePeriodUs),'Pulse high time plus both edges must fit the period');
+    require(!Object.hasOwn(item,'pulseDelayUs')||!(item.type!=='pulse'||!Number.isInteger(item.pulseDelayUs)||item.pulseDelayUs<0||item.pulseDelayUs>100000||(!item.heldStep&&!Object.hasOwn(item,'pulseHighUs')&&!Object.hasOwn(item,'pulsePeriodUs'))),'Invalid pulse delay');
+    require(!hasOwn(item,'sineHz')||item.type==='vac'&&Number.isInteger(item.sineHz)&&item.sineHz>=10&&item.sineHz<=10000,'Invalid sine frequency');
+    require(!hasOwn(item,'heldStep')||item.type==='pulse'&&item.heldStep===true&&!hasOwn(item,'pulseHighUs'),'Invalid held-step settings');
+    require(!(hasOwn(item,'pulsePeriodUs')&&(item.type!=='pulse'||item.heldStep===true||!Number.isInteger(item.pulsePeriodUs)||item.pulsePeriodUs<101||item.pulsePeriodUs>100000||(item.pulseHighUs??Math.floor(item.pulsePeriodUs/2))>= item.pulsePeriodUs)),'Invalid pulse period');
+    require(!hasOwn(item,'pulseHighUs')||item.type==='pulse'&&Number.isInteger(item.pulseHighUs)&&item.pulseHighUs>=100&&item.pulseHighUs<=50000,'Invalid custom pulse high time');
     const {ref,type,value,pins}=item;
-    require(name(ref)&&!refs.has(ref),'Invalid or repeated designator');refs.add(ref);
+    require(refName(ref)&&!foldedRefs.has(ref.toUpperCase()),'Invalid or repeated designator');refs.add(ref);foldedRefs.add(ref.toUpperCase());
     require(typeof type==='string'&&hasOwn(bank,type),'Unsupported component type');
     require(typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_-]{0,23}(?![\s\S])/.test(value)&&value===value.trim(),'Invalid component value text');
     require(!hasOwn(fixed,type)||fixed[type]===value,'Unverified part or mismatched symbol descriptor');
@@ -129,12 +138,23 @@ function validate(graph,layout,bank){
     fields(pins,Object.keys(bank[type].pins));
     const nets=Object.values(pins);
     require(nets.every(n=>n==='0'||name(n)),'Invalid or reserved net name');
-    require(new Set(nets).size===nets.length,'Local pin short outside supported subset');
+    const diodeConnected=type==='npn'&&pins.B===pins.C&&pins.E!==pins.B;
+    if(!diodeConnected&&new Set(nets).size!==nets.length){
+      const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
+      const roles=Object.keys(pins).filter(role=>pins[role]===shared);
+      const joined=roles.length===2?roles.join(' and '):roles.join(', ');
+      throw new Error(ref+(nets.length===2?' has both pins':' has pins')+' ('+joined+') on '+shared+'. Connect them to different nodes.');
+    }
     require(type!=='ground'||pins.REF==='0'&&value==='0 V','Reference symbol must use 0 V');
     require(!['and','schmitt'].includes(type)||pins.GND==='0','Logic ground must be circuit reference');
-    for(const n of nets)counts.set(n,(counts.get(n)||0)+1);
+    for(const n of new Set(nets))counts.set(n,(counts.get(n)||0)+1);
   }
-  require(parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2&&[...counts.values()].every(v=>v>=2),'Missing reference or dangling net');
+  require(parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2,'Missing circuit ground connection');
+  for(const [net,count] of counts)if(net!=='0'&&count<2){
+    const part=parts.find(p=>Object.values(p.pins).includes(net));
+    const roles=Object.keys(part.pins).filter(role=>part.pins[role]===net);
+    throw new Error('Dangling node '+net+' (only '+part.ref+'.'+roles.join('/')+')');
+  }
   const reachable=new Set(['0']);
   for(const _ of parts)for(const p of parts){
     const n=Object.values(p.pins);if(n.some(k=>reachable.has(k)))n.forEach(k=>reachable.add(k));
@@ -166,6 +186,9 @@ function validate(graph,layout,bank){
     const m=p.value.magnitude;
     require(Number.isFinite(m)&&(m===0&&p.kind==='vdc'||m>=1e-12&&m<=1e9),'Value outside the bounded schematic range');
   }
+  return {parts,refs,counts,circuit:{name:graph.title,ground_net:'SCHEMATIC_RETURN',components,nets:[...nets].map(([name,connections])=>({name,connections}))}};
+}
+function validateLayout(layout,{parts,refs,counts}){
   fields(layout,['sheet','placements','label_at'],['net_labels']);
   pair(layout.sheet,600,3200,50);
   fields(layout.placements,refs);
@@ -186,7 +209,6 @@ function validate(graph,layout,bank){
         (!hasOwn(l,'display')||l.display===n||(hasOwn(aliases,n)&&l.display===aliases[n])),'Invalid port label placement or alias');
     }
   }
-  return {name:graph.title,ground_net:'SCHEMATIC_RETURN',components,nets:[...nets].map(([name,connections])=>({name,connections}))};
 }
 const plus=(p,q)=>[p[0]+q[0],p[1]+q[1]];
 const key=(p)=>p.join(',');
@@ -309,6 +331,34 @@ function draw(graph,layout,bank,guard){
   }
   const blocked=[...inst.values()].map(r=>r.body);
   for(const {p,ref,role} of anchors.values()){const {at,sy}=inst.get(ref);blocked.push(box([p,at(sy.leads[role])]));}
+  // The drawing prefers the vertical wire as the hopper. The net membership
+  // does not change when switching which conductor draws the arc.
+  const shown=new Map(wires), hopSweep=new Map(), hopBoxes=[];
+  const edgeKey=(p,q)=>tuple(p,q)<0?key(p)+';'+key(q):key(q)+';'+key(p);
+  for(const [k,[p,q,n]] of wires) {
+    if(man(p,q)!==100)continue;
+    const [cx,cy]=p.map((v,i)=>(v+q[i])/2);
+    const mid=[cx,cy],vertical=p[0]===q[0];
+    const axis=vertical?[50,0]:[0,50];
+    const a=mid.map((v,i)=>v-axis[i]),b=plus(mid,axis);
+    const ap=edgeKey(a,mid),bp=edgeKey(mid,b);
+    const other=wires.get(ap)?.[2];
+    require(other!==undefined&&other!==n&&wires.get(bp)?.[2]===other,'Invalid two-wire crossing');
+    const shapeCandidates=[
+      [true,1,[cx-4,cy-23,cx+23,cy+23]],
+      [true,0,[cx-23,cy-23,cx+4,cy+23]],
+      [false,1,[cx-23,cy-23,cx+23,cy+4]],
+      [false,0,[cx-23,cy-4,cx+23,cy+23]]
+    ];
+    const safeSwap=shown.has(ap)&&shown.has(bp)&&!jumped.has(key(a))&&!jumped.has(key(b));
+    const art=shapeCandidates.find(([axis,,r])=>(axis===vertical||safeSwap)&&!blocked.some(b=>meet(r,b)));
+    require(art,'No room for a readable wire crossing');
+    const [hopVertical,sweep,r]=art;hopBoxes.push(r);
+    if(hopVertical===vertical){hopSweep.set(k,sweep);continue;}
+    shown.delete(k);shown.delete(ap);shown.delete(bp);
+    shown.set(edgeKey(p,mid),[p,mid,n]);shown.set(edgeKey(mid,q),[mid,q,n]);
+    const hop=edgeKey(a,b);shown.set(hop,[a,b,other]);hopSweep.set(hop,sweep);
+  }
   const offsets=[[0,0],[0,-50],[0,50],[50,0],[-50,0],[0,-100],[0,100],[100,0],[-100,0],[0,-150],[0,150],[150,0],[-150,0]];
   const rest=[];
   for(let x=-300;x<=300;x+=50)for(let y=-250;y<=250;y+=50)if(!offsets.some(o=>identical(o,[x,y])))rest.push([x,y]);
@@ -318,7 +368,7 @@ function draw(graph,layout,bank,guard){
     for(const [dx,dy] of fixed?[[0,0]]:offsets){
       guard();
       const xx=x+dx,yy=y+dy,r=[xx,yy-49,xx+width,yy+(value?55:10)];
-      if(r[0]<10||r[1]<10||r[2]>dim[0]-10||r[3]>dim[1]-10||blocked.some(b=>meet(b,r))||
+      if(r[0]<10||r[1]<10||r[2]>dim[0]-10||r[3]>dim[1]-10||blocked.some(b=>meet(b,r))||hopBoxes.some(b=>meet(b,r))||
         [...wires.values()].some(([p,q])=>meet(r,box([p,q]))))continue;
       blocked.push(r);
       return render('g',{'data-label':ref},render('text',{x:xx,y:yy},escape(title))+
@@ -341,10 +391,10 @@ function draw(graph,layout,bank,guard){
   }
   const degree=new Map();
   for(const [p,q] of wires.values())for(const k of [key(p),key(q)])degree.set(k,(degree.get(k)||0)+1);
-  const lines=sorted(wires.values(),(a,b)=>tuple(a[0],b[0])||tuple(a[1],b[1])).map(([p,q,n])=>{
+  const lines=sorted(shown.values(),(a,b)=>tuple(a[0],b[0])||tuple(a[1],b[1])).map(([p,q,n])=>{
     if(man(p,q)===50)return line(p,q,{'data-wire':n});
     const [x,y]=p,[u,v]=q, dx=Math.floor((u-x)/100),dy=Math.floor((v-y)/100);
-    return render('path',{d:`M${x} ${y}L${x+31*dx} ${y+31*dy}M${u-31*dx} ${v-31*dy}L${u} ${v}`,'data-wire':n,'data-crossing':'unjoined'});
+    return render('path',{d:`M${x} ${y}L${x+31*dx} ${y+31*dy}A19 19 0 0 ${hopSweep.get(edgeKey(p,q))} ${u-31*dx} ${v-31*dy}L${u} ${v}`,'data-wire':n,'data-crossing':'unjoined'});
   }).join('');
   const art=[...inst].map(([ref,{item,m,x,y,sy}])=>{
     let a=sy.art;
@@ -363,11 +413,17 @@ function draw(graph,layout,bank,guard){
     render('g',{class:'ss-labels',fill:'currentColor','font-family':'system-ui,sans-serif','font-size':46},labels.join(''))+
     render('g',{class:'ss-nodes',fill:'currentColor'},dots));
 }
+globalThis.ohmspireValidateElectricalGraph = function(raw,bank){
+  const {graph}=decode('{"graph":'+raw+',"layout":null}');
+  validateElectricalGraph(graph,bank);
+};
 globalThis.ohmspireCompile = function(raw,bank){
   const started=performance.now(), {graph,layout}=decode(raw);
   const routingStarted=performance.now();
   const guard=()=>require(performance.now()-routingStarted<=2000,'Schematic compilation exceeded its time budget');
-  const circuit=validate(graph,layout,bank);guard();
+  const checked=validateElectricalGraph(graph,bank);
+  validateLayout(layout,checked);guard();
+  const {circuit}=checked;
   const svg=draw(graph,layout,bank,guard);
   require(encoder.encode(svg).length<=180000,'Schematic exceeds serialized size budget');
   const project={format:'ohmspire-schematic-project-v1',circuit,design_inputs:graph,layout,simulation_status:'not_supported'};

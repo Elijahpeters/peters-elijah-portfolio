@@ -179,3 +179,75 @@ section.graph-generator[aria-label]>.button{margin:0}
 .editor-ask .studio-ask-note{font-size:12px;color:var(--sub);margin:12px 2px 0;line-height:1.5}
 .editor-ask .studio-ask-out{font-size:14px;margin:12px 2px 0;line-height:1.5}
 @media(max-width:900px){.editor-layout{grid-template-columns:1fr}}
+/* Part waveforms: the picked part or node on the schematic, and the controls in the simulator card. */
+.shared-schematic .ss-symbols>g.is-picked,.shared-schematic .ss-wires>.is-picked{color:var(--hot)}
+.shared-schematic .ss-wires>.is-picked{stroke-width:11}
+.sim-pick{margin:12px 0 0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.sim-pick p{margin:0;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+.sim-pick-modes{display:inline-flex;gap:4px;padding:3px;border-radius:999px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 60%,transparent)}
+.sim-pick-modes button,.sim-parts button{border:0;background:transparent;color:var(--sub);border-radius:999px;padding:5px 11px;font:500 12px/1.2 var(--sans);cursor:pointer}
+.sim-pick-modes button[aria-pressed=true]{background:var(--hot);color:var(--on)}
+.sim-parts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 2px 0}
+.sim-parts p{margin:0 4px 0 0;font-size:12px;color:var(--sub)}
+.sim-parts button{border:1px solid var(--gline);color:var(--ink);background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.sim-parts button[aria-pressed=true]{border-color:var(--hot);color:var(--hot)}
+.studio-notes{margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--sub)}
+.sim-chart{touch-action:none}
+
+/* Private preview chat: progress line, review card, examples, info, phone tabs */
+.studio-progress{margin:12px 2px 0;font-size:14px}
+.sp-line{display:flex;align-items:center;gap:10px;margin:0;font-weight:500;color:var(--ink)}
+.sp-dot{width:10px;height:10px;border-radius:50%;background:var(--hot);flex:none;animation:sp-pulse 1.4s ease-in-out infinite}
+.studio-progress[data-state=done] .sp-dot{animation:none;opacity:1}
+.studio-progress[data-state=stopped] .sp-dot{animation:none;background:var(--sub)}
+@keyframes sp-pulse{0%,100%{opacity:.35;transform:scale(.75)}50%{opacity:1;transform:scale(1)}}
+.sp-actions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0 14px}
+.sp-more{border:0;background:none;color:var(--sub);font:500 13px/1.4 var(--sans);padding:4px 6px;border-radius:8px;cursor:pointer;min-height:32px}
+.sp-more:hover{color:var(--ink)}
+.sp-steps{list-style:none;margin:4px 0 0 20px;padding:0;display:grid;gap:6px;font-size:13px;color:var(--sub)}
+.sp-steps li{position:relative;padding-left:22px}
+.sp-steps li::before{content:'';position:absolute;left:1px;top:4px;width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;box-sizing:border-box}
+.sp-steps li[data-state=done]{color:var(--ink)}
+.sp-steps li[data-state=done]::before{content:'✓';border:0;top:-1px;width:auto;height:auto;font-size:13px;color:var(--hot)}
+.sp-steps li[data-state=now]{color:var(--ink);font-weight:600}
+.sp-steps li[data-state=now]::before{background:var(--hot);border-color:var(--hot);animation:sp-pulse 1.4s ease-in-out infinite}
+.studio-review{margin-top:12px;padding:14px 16px;border:1px solid var(--gline);border-radius:18px;background:color-mix(in srgb,var(--surface) 78%,transparent)}
+.studio-review>.studio-ask-out:first-child{margin-top:0}
+.studio-more{margin-top:10px;border-top:1px solid var(--gline);padding-top:4px}
+.studio-more>summary{cursor:pointer;font:600 13px/1.4 var(--sans);color:var(--ink);min-height:36px;display:flex;align-items:center}
+.studio-more ul{margin:2px 0 6px;padding-left:18px}
+.studio-more li{overflow-wrap:anywhere}
+.studio-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.studio-review-actions .studio-approve{flex:1 1 180px}
+.studio-review .studio-progress{margin-top:12px}
+.studio-you{font-weight:500}
+.studio-examples,.studio-info{margin-top:10px}
+.studio-examples>summary{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid var(--gline);border-radius:999px;cursor:pointer;font:500 13px/1.2 var(--sans);color:var(--ink);list-style:none;background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.studio-examples>summary::-webkit-details-marker{display:none}
+.studio-examples .studio-chips{margin-top:8px}
+.studio-info>summary{cursor:pointer;font:500 12px/1.4 var(--sans);color:var(--sub);min-height:32px;display:flex;align-items:center}
+.studio-info .studio-ask-note{margin-top:4px}
+.studio-tabs,.sim-empty-note{display:none}
+@media(max-width:719px){
+ .phone-note{display:none}
+ .studio-app{display:block;margin-top:16px;max-width:100%;overflow-x:clip}
+ .studio-app>*{min-width:0}
+ .studio-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;position:sticky;top:8px;z-index:5;padding:4px;margin-bottom:12px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
+ .studio-tabs button{min-height:40px;border:0;border-radius:999px;background:none;color:var(--sub);font:600 14px/1 var(--sans);cursor:pointer}
+ .studio-tabs button[aria-selected=true]{background:var(--hot);color:var(--on)}
+ .studio-app:not([data-view=schematic]) .studio-right{display:none}
+ .studio-app[data-view=schematic] .studio-left{display:none}
+ .studio-app[data-view=simulator] .studio-ask{display:none}
+ .studio-app:not([data-view=simulator]) #simcard{display:none}
+ .studio-app[data-view=simulator] #simcard[hidden]~.sim-empty-note{display:block;margin:0;padding:20px;border-radius:22px;border:1px solid var(--gline);background:var(--glass);color:var(--sub);font-size:14px}
+ .studio-app .studio-ask{padding:16px;border-radius:22px}
+ .studio-app .studio-right,.studio-app .panel,.studio-app .schem-pane{max-width:100%;min-width:0}
+ .studio-app .panel-top{flex-wrap:wrap;gap:8px}
+ .studio-app .simrow{flex-wrap:wrap}
+}
+
+/* Keep both input paths visible without widening the phone layout. */
+.studio-input-choice{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.65rem 0;font-size:.875rem}
+.studio-input-choice select{font:inherit;color:inherit;background:transparent;padding:.4rem .55rem;border:1px solid currentColor;border-radius:.55rem;max-width:100%;color-scheme:light dark}
+.studio-input-choice option{color:CanvasText;background:Canvas}
+.studio-input-hint{font-size:.875rem;margin:.35rem 0;overflow-wrap:anywhere}

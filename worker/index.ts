@@ -1,6 +1,7 @@
 /** Cloudflare Worker entry point for the portfolio. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { ohmspireApi, ohmspirePaths } from "./ohmspire-api.js";
 
 interface Env {
   ASSETS: Fetcher;
@@ -12,6 +13,13 @@ interface Env {
       };
     };
   };
+  // Ohmspire Circuit Studio assistant. All optional: without them the
+  // /_preview/ask and /_preview/parts routes answer "not set up" and the
+  // Studio chat keeps its keyword matcher.
+  GEMINI_API_KEY?: string;
+  PARTS?: D1Database;
+  LIB?: { get(key: string): Promise<{ json(): Promise<unknown> } | null>; list(options: { prefix: string; limit: number }): Promise<{ objects: { key: string }[] }> };
+  OHMSPIRE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 interface ExecutionContext {
@@ -28,6 +36,10 @@ interface ExecutionContext {
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (ohmspirePaths.has(url.pathname)) {
+      return ohmspireApi(request, env);
+    }
 
     if (url.pathname === "/_vinext/image") {
       const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];

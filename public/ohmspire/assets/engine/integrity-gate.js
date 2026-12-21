@@ -153,10 +153,10 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       !leads.some(other=>other.ref!==lead.ref&&overlap(lead.box,other.box)),'Component lead collision');
 
     // Endpoints are graph nodes, normalized to an exact 50-mil grid. Physical
-    // 31/38/31-mil jump artwork yields an electrical edge only along its
-    // continuous conceptual conductor; the perpendicular line is a separate net.
+    // 31-mil leads and a 19-mil semicircular hop yields an electrical edge only along its
+    // continuous curved conductor; the perpendicular line is a separate net.
     fail(wires.childElementCount<=MAX_EDGES,'Wire count limit exceeded');
-    const adjacent=new Map(),physical=[],jumpPoints=[];
+    const adjacent=new Map(),physical=[],jumpPoints=[],hopBoxes=[];
     function segment(p,q) {
       for(const t of [p,q])fail(grid(t)&&within(t,w,h),'Wire is off-grid or outside schematic');
       const a=coordinate(p),b=coordinate(q);
@@ -175,13 +175,20 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       } else {
         fail(el.localName==='path','Unrecognized wire primitive');
         attrs(el,['d','data-wire','data-crossing']);
-        const m=el.getAttribute('d').match(/^M(\d+) (\d+)L(\d+) (\d+)M(\d+) (\d+)L(\d+) (\d+)$/);
+        const m=el.getAttribute('d').match(/^M(\d+) (\d+)L(\d+) (\d+)A19 19 0 0 ([01]) (\d+) (\d+)L(\d+) (\d+)$/);
         fail(m&&el.getAttribute('data-crossing')==='unjoined','Invalid crossing geometry');
-        const a=m.slice(1).map(Number),p=a.slice(0,2),u=a.slice(2,4),v=a.slice(4,6),q=a.slice(6,8);
+        const nums=m.slice(1).map(Number);
+        const p=nums.slice(0,2),u=nums.slice(2,4),sweep=nums[4],v=nums.slice(5,7),q=nums.slice(7,9);
         const d=difference(q,p).map(x=>x/100);
-        fail(d.every(Number.isInteger)&&Math.abs(d[0])+Math.abs(d[1])===1&&
-          same(u,plus(p,d.map(x=>31*x)))&&same(v,plus(p,d.map(x=>69*x))),'Invalid crossing gap');
-        segment(p,q); physical.push([p,u],[v,q]);jumpPoints.push({p,q,mid:plus(p,d.map(x=>50*x)),d});
+        fail((same(d,[1,0])||same(d,[0,1]))&&
+          same(u,plus(p,d.map(x=>31*x)))&&same(v,plus(p,d.map(x=>69*x))),'Invalid crossing hop');
+        const mid=plus(p,d.map(x=>50*x));
+        const side=[d[1]*(sweep?19:-19),d[0]*(sweep?-19:19)];
+        const box=boxOf([u,v,plus(mid,side)]).map((k,i)=>k+(i<2?-4:4));
+        fail(cornerPoints(box).every(pt=>within(pt,w,h))&&
+          !bodies.some(b=>overlap(box,b.box))&&!leads.some(b=>overlap(box,b.box)),
+          'Crossing hop touches a symbol or pin lead');
+        segment(p,q);physical.push([p,u],[v,q]);hopBoxes.push(box);jumpPoints.push({p,q,mid,d});
       }
     }
     for(const [p,q] of physical) {
@@ -244,7 +251,7 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       const rect=[p[0],p[1]-39,p[0]+Math.ceil(metrics.width),p[1]+(large?10:8)];
       fail(cornerPoints(rect).every(q=>within(q,w,h))&&
         !bodies.some(b=>overlap(rect,b.box))&&!leads.some(b=>overlap(rect,b.box))&&
-        !physical.some(([u,v])=>overlap(rect,boxOf([u,v])))&&!labelRects.some(b=>overlap(rect,b)),
+        !physical.some(([u,v])=>overlap(rect,boxOf([u,v])))&&!hopBoxes.some(box=>overlap(rect,box))&&!labelRects.some(b=>overlap(rect,b)),
         'Label overlaps symbol, wire, or other text: '+txt);
       labelRects.push(rect);
     }

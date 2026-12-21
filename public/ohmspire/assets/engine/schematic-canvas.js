@@ -116,8 +116,11 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   }
   const span=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  // A press that barely moves is a tap on the drawing (to pick a part), not a pan.
+  let tap=null;
   viewport.addEventListener('pointerdown',event=>{
     if(!fit||pointers.size>=2||(event.pointerType==='mouse'&&event.button!==0))return;
+    tap=pointers.size?null:{id:event.pointerId,x:event.clientX,y:event.clientY};
     pointers.set(event.pointerId,location(event));viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
   });
@@ -133,6 +136,9 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
     pointers.set(event.pointerId,after);
   });
   const release=event=>{
+    if(event.type==='pointerup'&&tap?.id===event.pointerId&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<6)
+      host.dispatchEvent(new CustomEvent('schematic:tap',{detail:{x:event.clientX,y:event.clientY}}));
+    if(tap?.id===event.pointerId||pointers.size>1)tap=null;
     pointers.delete(event.pointerId);if(!pointers.size)viewport.classList.remove('panning');
   };
   for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(type,release);
