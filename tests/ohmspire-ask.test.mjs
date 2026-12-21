@@ -45,6 +45,6 @@ test('homepage offers conversation; Studio retains its offline fallback', () => 
   const studio = readFileSync(join(process.cwd(), 'public/ohmspire/circuit-studio/index.html'), 'utf8');
   assert.match(home, /Ask a question here/);
   assert.doesNotMatch(home, /assistant isn’t live yet/);
-  assert.match(studio, /The AI assistant isn’t live yet/);
+  assert.doesNotMatch(studio, /The AI assistant isn’t live yet/);
   assert.match(studio, /this chat matches keywords to circuits Ohmspire already has/);
 });

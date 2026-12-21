@@ -50,7 +50,9 @@ if(box&&go&&out&&app){
  // Natural language still uses the 300-character keyword matcher. The same
  // approval flow also accepts a bounded structured graph + layout.
  box.maxLength=32768;
- let waiting=null, approvedStatus=null, generation=null;
+ let waiting=null, approvedStatus=null, generation=null, reopenApproved=null;
+ const revise=$('studio-revise');
+ revise?.addEventListener('click',event=>{if(event.isTrusted)reopenApproved?.();});
  const inputMode=$('studio-input-mode'),netlistHint=$('studio-netlist-hint'),switchNetlist=$('studio-use-netlist');
  const modeOf=()=>['netlist','graph'].includes(inputMode?.value)?inputMode.value:'description';
  const placeholders={description:'For example, build a series RL circuit',netlist:'Paste your SPICE netlist',graph:'Paste your circuit graph as JSON'};
@@ -112,26 +114,20 @@ if(box&&go&&out&&app){
  function makeMatch(text,mode){
   if(mode==='graph'){
    let value;
-   try{value=JSON.parse(text);}catch{return null;}
-   const input=reader();
-   if(input&&!value?.layout){
-    try{return fromGraph(input.parseGraph(value));}catch(err){return {error:err.message};}
-   }
+   try{value=JSON.parse(text);}catch{return {error:'The JSON is incomplete or invalid. Try the JSON divider example for the format'};}
+   if(!reader())return {error:'The circuit importer is still loading. Try again in a moment'};
    try{
-    if(new TextEncoder().encode(text).length>32768)throw Error();
-    const project=value,graph=project?.graph;
-    if(!project?.layout||graph?.schema!==1||typeof graph.title!=='string'||graph.title.length>80||
-       !Array.isArray(graph.components)||graph.components.length<2||graph.components.length>24||
-       !graph.components.every(p=>p&&typeof p.ref==='string'&&p.ref.length<=24&&typeof p.type==='string'&&
-          typeof p.value==='string'&&p.value.length<=24))throw Error();
-    return {example:'circuit-project',name:graph.title,structured:text,source:{graph,layout:project.layout},parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({
-     ref,type,kind:Object.hasOwn(partName,type)?partName[type]:undefined,value
-    }))};
-   }catch{return null;}
+    if(new TextEncoder().encode(text).length>32768)throw Error('Keep the circuit JSON under 32 KiB');
+    const graph=reader().parseGraph(value), proposal=fromGraph(graph);
+    if(!Object.hasOwn(value,'layout'))return proposal;
+    if(!value.layout||typeof value.layout!=='object'||!Array.isArray(value.layout.sheet)||!value.layout.placements||!value.layout.label_at)
+     throw Error('The layout needs a sheet, placements and label_at. Omit layout to let Studio draw it');
+    return {...proposal,autoLayout:false,source:{graph,layout:value.layout},structured:JSON.stringify({graph,layout:value.layout})};
+   }catch(err){return {error:err.message};}
   }
   const input=reader();
   if(mode==='netlist'){
-   try{const {graph,notes}=input.parseNetlist(text);return fromGraph(graph,notes);}catch(err){return {error:err.message};}
+   try{const {graph,notes}=input.parseNetlist(text);return {...fromGraph(graph,notes),inputWarnings:notes};}catch(err){return {error:err.message};}
   }
   const match=matchAsk(text);
   const key=match.kind==='example'?match.example:null;
@@ -289,6 +285,7 @@ if(box&&go&&out&&app){
    withdraw();
    const list=document.createElement('ul');list.className='studio-ask-out';
    const fields=[];
+   const semiconductorTypes=new Set(['diode','schottky','npn','nmos','pmos']);
    for(const part of proposal.parts){
     const item=document.createElement('li');
     const caption=part.ref+(part.kind?' ('+part.kind+')':'')+': ';
@@ -297,7 +294,7 @@ if(box&&go&&out&&app){
     const fitted=proposal.source?.graph?.components.find(p=>p.ref===part.ref)?.modelPart;
     const catalog=lib&&typeof lib.mpn==='string';
     preview.textContent=caption+part.value+(catalog?', '+lib.mpn.slice(0,40)+(typeof lib.maker==='string'?' ('+lib.maker.slice(0,40)+')':''):'')+
-      (fitted?' · '+(catalog?'':fitted+' ')+'datasheet-fitted model':catalog?' · generic simulation model':'');
+      (fitted?' · '+(catalog?'':fitted+' ')+'datasheet-fitted model':semiconductorTypes.has(part.type)?' · generic simulation model':'');
     item.append(preview);
     if(proposal.source){
      const row=document.createElement('div'),refLabel=document.createElement('label'),refInput=document.createElement('input');
@@ -340,6 +337,7 @@ if(box&&go&&out&&app){
    if(fields.length)controls.append(edit);
    const partsBox=document.createElement('details'),partsHead=document.createElement('summary');
    partsBox.className='studio-more';partsHead.textContent='Parts and values ('+proposal.parts.length+')';
+   partsBox.open=true;
    partsBox.append(partsHead,list);
    card.append(message,partsBox);
    const timingSources=proposal.source?.graph.components.filter(p=>p.type==='pulse'||p.type==='vac')??[];
@@ -390,7 +388,12 @@ if(box&&go&&out&&app){
    }
    if(proposal.source)updateTimingSummary(proposal.source.graph);
    const shownNotes=proposal.notes?.filter(n=>!timingControl||!/^Transient duration:/.test(n)&&!timingSources.some(src=>[src.ref+' starts low',src.ref+' first pulse starts',src.ref+' sine source:', 'One rising step on '+src.ref+' at'].some(prefix=>n.startsWith(prefix))));
-   if(shownNotes?.length){
+   if(proposal.inputWarnings?.length){
+    const warnings=document.createElement('ul');warnings.className='studio-ask-out studio-notes';
+    for(const warning of proposal.inputWarnings){const li=document.createElement('li');li.textContent=warning;warnings.append(li);}
+    card.append(warnings);
+    button.textContent='Approve with these changes';
+   }else if(shownNotes?.length){
     const notes=document.createElement('ul');notes.className='studio-ask-out studio-notes';
     for(const note of shownNotes.slice(0,12)){const li=document.createElement('li');li.textContent=note;notes.append(li);}
     const notesBox=document.createElement('details'),notesHead=document.createElement('summary');
@@ -400,7 +403,8 @@ if(box&&go&&out&&app){
    edit.addEventListener('click',()=>{partsBox.open=true;});
    card.append(controls,status);
    reply.append(card);
-   let editing=false;
+   let editing=false, revising=false, lastApplied=null;
+   let appliedRefs=new Map(proposal.parts.map(p=>[p.ref,p.ref]));
    function snapshot(paint){
     const changes=new Map(),counts=new Map();
     for(const p of proposal.source.graph.components.filter(p=>p.type==='ground'))counts.set(p.ref.toUpperCase(),1);
@@ -438,7 +442,7 @@ if(box&&go&&out&&app){
      if(timed&&updated.transientStopUs!==undefined&&(p.pulseDelayUs??1000)>=updated.transientStopUs)problem??=p.ref+': start the source before the simulation ends.';
     }
     if(paint){
-     button.disabled=!!problem;status.textContent=problem??(editing?hint:'Review the settings, then approve.');
+     button.disabled=!!problem;status.textContent=problem??(revising?'These changes aren’t applied yet. Any waveform still belongs to the approved circuit.':editing?hint:'Review the settings, then approve.');
      if(!problem&&updated)updateTimingSummary(updated);
     }
     return problem?null:{changes,updated,timingChanged};
@@ -449,32 +453,48 @@ if(box&&go&&out&&app){
     for(const {input} of timingFields)input.readOnly=true;
     for(const {refInput,input} of fields){refInput.readOnly=true;if(input)input.readOnly=true;}
    }};
-   edit.addEventListener('click',event=>{
-    if(!event.isTrusted||waiting!==pending||editing)return;
-    editing=true;edit.disabled=true;
-    for(const {part,preview,row,refInput,input} of fields){
-     preview.hidden=true;row.hidden=false;
-     const changed=()=>{if(waiting===pending)snapshot(true);};
-     refInput.addEventListener('input',changed);
-     input?.addEventListener('input',changed);
-     input?.addEventListener('blur',()=>{
-      if(waiting!==pending)return;
-      const value=editValue(part,input.value);
-      if(value!==null)input.value=value;
-     });
+   function enableFields(){
+    editing=true;edit.disabled=true;partsBox.open=true;
+    for(const {preview,row,refInput,input} of fields){
+     preview.hidden=true;row.hidden=false;refInput.readOnly=false;if(input)input.readOnly=false;
     }
-    snapshot(true);fields[0].refInput.focus();
+    for(const {input} of timingFields)input.readOnly=false;
+    timingControl?.details.setAttribute('open','');
+    snapshot(true);fields[0]?.refInput.focus();
+   }
+   edit.addEventListener('click',event=>{
+    if(event.isTrusted&&waiting===pending&&!editing)enableFields();
    });
+   for(const {part,refInput,input} of fields){
+    const changed=()=>{if(waiting===pending)snapshot(true);};
+    refInput.addEventListener('input',changed);input?.addEventListener('input',changed);
+    input?.addEventListener('blur',()=>{
+     if(waiting!==pending)return;
+     const value=editValue(part,input.value);
+     if(value!==null)input.value=value;
+    });
+   }
    waiting=pending;
    for(const {input} of timingFields)input.addEventListener('input',()=>{if(waiting===pending)snapshot(true);});
+   function reopen(){
+    if(approvedStatus!==status||app.dataset.integrity!=='valid')return;
+    if(waiting&&waiting!==pending){status.textContent='Review the newer proposal before editing this circuit.';return;}
+    waiting=pending;revising=true;
+    button.textContent='Apply changes and check';
+    if(phone.matches)setView('chat');
+    enableFields();
+    card.scrollIntoView({block:'nearest'});
+   }
    if(!approvedStatus)explain('Approve the circuit first');
    button.addEventListener('click',event=>{
     if(!event.isTrusted||waiting!==pending||button.disabled)return;
     const approved=proposal.source?snapshot(true):{changes:new Map()};
     if(!approved)return;
     const {changes,updated,timingChanged}=approved;
+    const graphKey=updated?JSON.stringify(updated):null;
+    if(revising&&graphKey===lastApplied){status.textContent='No changes to apply. The current simulation result is unchanged.';return;}
     let structured=proposal.structured;
-    if(changes.size||timingChanged){
+    if(changes.size||timingChanged||revising){
      const {layout}=proposal.source;
      const rename=ref=>changes.get(ref)?.ref??ref;
      const edited=updated;
@@ -483,19 +503,30 @@ if(box&&go&&out&&app){
      structured=JSON.stringify(proposal.autoLayout?edited:{graph:edited,layout:editedLayout});
      if(assistant!==null&&previous){
       previous={...previous,parts:previous.parts.map(p=>{
-       const part=edited.components.find(x=>x.ref===rename(p.ref));
+       const original=Array.from(appliedRefs).find(([,current])=>current===p.ref)?.[0]??p.ref;
+       const part=edited.components.find(x=>x.ref===rename(original));
+       if(!part)return p;
        const copy={...p,ref:part.ref};
+       const number=parseFloat(part.value);
+       const factor=part.value.includes('MΩ')?1e6:/kΩ|kH|kV/.test(part.value)?1e3:/m[ΩFHV]/.test(part.value)?1e-3:/[µμ][FHV]/.test(part.value)?1e-6:/n[FH]/.test(part.value)?1e-9:/pF/.test(part.value)?1e-12:1;
+       if(part.value!==proposal.source.graph.components.find(row=>row.ref===original)?.value||lastApplied!==null){
+        const value=part.type==='pulse'?parseFloat(part.value.match(/to\s+([\d.]+)/)?.[1]):number*factor;
+        if(['resistor','capacitor','inductor','vdc','vac','pulse'].includes(part.type)&&Number.isFinite(value))copy.value=value;
+       }
        for(const key of ['pulseHighUs','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','sineHz']){delete copy[key];if(Object.hasOwn(part,key))copy[key]=part[key];}
        return copy;
       })};
+      appliedRefs=new Map(proposal.parts.map(p=>[p.ref,rename(p.ref)]));
       delete previous.transientStopUs;
       if(Object.hasOwn(edited,'transientStopUs'))previous.transientStopUs=edited.transientStopUs;
      }
     }
+    lastApplied=graphKey;
     pending.lock();
+    if(revise)revise.hidden=true;
     waiting=null;
     button.disabled=true;
-    approvedStatus=status;
+    approvedStatus=status;reopenApproved=fields.length?reopen:null;
     // Direct handoff from this trusted, current approval only. A synthetic
     // event, query parameter or example chip cannot start the compiler.
     generation??=globalThis.createStudioGeneration?.(app);
@@ -507,10 +538,15 @@ if(box&&go&&out&&app){
       if(approvedStatus!==status){follow.disconnect();drawing.stop('Stopped.');return;}
       if(state==='drawing')drawing.stage('drawing');
       else if(state==='checking'){drawing.stage('drawing');drawing.stage('checking');}
-      else if(state==='valid'){drawing.stage('ready');follow.disconnect();if(phone.matches)setView('schematic');}
+      else if(state==='valid'){drawing.stage('ready');follow.disconnect();if(revise)revise.hidden=!reopenApproved;if(phone.matches)setView('schematic');}
       else if(state==='invalid'){drawing.stop('The drawing didn’t pass the check. Simulate stays off.');follow.disconnect();}
      });
      follow.observe(app,{attributes:true,attributeFilter:['data-integrity']});
+     if(revising){
+      message.textContent='Edits applied. Run Simulate for an updated result after the schematic passes its checks.';
+      button.textContent='Changes submitted';
+     }
+     editing=false;revising=false;
      void generation.generate({example:proposal.example,structured,autoLayout:!!proposal.autoLayout,status,button});
     }
     else status.textContent='I couldn’t draw that circuit. The schematic tools didn’t load. Reload to try again.';
@@ -527,6 +563,15 @@ if(box&&go&&out&&app){
  });
  const sampleNetlists={rc:'RC low-pass filter\nV1 IN 0 DC 5\nR1 IN OUT 1k\nC1 OUT 0 1u\n.end',
   rlc:'Series RLC step response\nV1 IN 0 DC 10\nR1 IN A 10\nL1 A OUT 1m\nC1 OUT 0 10u\n.end'};
+ const graphChip=document.querySelector('[data-graph-example]');
+ graphChip?.addEventListener('click',()=>{
+  box.value=JSON.stringify({schema:1,title:'JSON voltage divider',components:[
+   {ref:'V1',type:'vdc',value:'6 V',pins:{P:'VIN',N:'0'}},
+   {ref:'R1',type:'resistor',value:'2 kΩ',pins:{one:'VIN',two:'VOUT'}},
+   {ref:'R2',type:'resistor',value:'1 kΩ',pins:{one:'VOUT',two:'0'}},
+  ]},null,2);
+  chooseMode('graph');box.focus();
+ });
  for(const chip of document.querySelectorAll('.studio-chips [data-netlist]'))chip.addEventListener('click',()=>{
   if(!Object.hasOwn(sampleNetlists,chip.dataset.netlist))return;
   box.value=sampleNetlists[chip.dataset.netlist];chooseMode('netlist');if(examples)examples.open=false;send({keepInput:true,mode:'netlist'});box.focus();
@@ -570,7 +615,15 @@ if(app&&card&&runBtn){
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
  let anim=0;
  function cardState(s,label,text){card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
- function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='0.0';I.textContent='0.000';N.textContent='0';OF.textContent='/ 0';}
+ function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='—';I.textContent='—';N.textContent='0';OF.textContent='';
+  $('sim-chart').querySelectorAll('text').forEach(a=>a.textContent='');
+  I.closest('div').querySelector('span').textContent='Value';I.nextElementSibling.textContent='';T.nextElementSibling.textContent='';
+ }
+ function revealResult(){
+  toSimulator();
+  card.focus({preventScroll:true});
+  card.scrollIntoView({block:'nearest',behavior:still?'instant':'smooth'});
+ }
  runBtn.addEventListener('click',event=>{
   if(runBtn.disabled||runBtn.inert||(!pill&&!event.isTrusted))return;
   reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
@@ -586,13 +639,13 @@ if(app&&card&&runBtn){
   const min=view.min??0,range=view.max-min||1;
   const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
   chart.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
-  axes[0].textContent=Number((view.max*view.valueScale).toPrecision(4)).toString();
-  axes[1].textContent=Number((min*view.valueScale).toPrecision(4)).toString();
+  axes[0].textContent=Number((view.max*view.valueScale).toPrecision(3))+' '+view.unit;
+  axes[1].textContent=Number((min*view.valueScale).toPrecision(3))+' '+view.unit;
   axes[2].textContent=String(view.end*view.timeScale)+' '+view.timeUnit;
   T.nextElementSibling.textContent=view.timeUnit;
   I.nextElementSibling.textContent=view.unit;
-  I.closest('div').querySelector('span').textContent=view.unit==='V'?'Voltage':'Current';
-  const xy=([t,i])=>(30+362*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
+  I.closest('div').querySelector('span').textContent=view.unit.endsWith('V')?'Voltage':'Current';
+  const xy=([t,i])=>(55+337*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still?0:2400,t0=performance.now();
@@ -638,17 +691,17 @@ if(app&&card&&runBtn){
   chart.setAttribute('aria-label',trace.title+' over time ('+u+')');
   // Solver noise a millionth of the span below zero reads as 0, not -2.1e-7.
   const tick=v=>Math.abs(v)<span*1e-6?'0':Number((v/f).toPrecision(4)).toString();
-  axes[0].textContent=tick(hi);
-  axes[1].textContent=tick(lo);
+  axes[0].textContent=tick(hi)+' '+u;
+  axes[1].textContent=tick(lo)+' '+u;
   axes[2].textContent=String(Number((view.end*view.timeScale).toPrecision(4)))+' '+view.timeUnit;
-  line.setAttribute('points',time.map((t,i)=>(30+362*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1)).join(' '));
+  line.setAttribute('points',time.map((t,i)=>(55+337*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1)).join(' '));
   const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=(trace.values[i]/f).toFixed(3);};
   T.nextElementSibling.textContent=view.timeUnit;I.nextElementSibling.textContent=u;
   I.closest('div').querySelector('span').textContent=trace.unit==='V'?'Voltage':'Current';
   N.textContent=String(time.length);OF.textContent='/ '+time.length;
   showAt(time.length-1);
   chart.onpointermove=e=>{const r=chart.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*400;
-   const t=Math.max(0,Math.min(1,(x-30)/362))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;showAt(k);};
+   const t=Math.max(0,Math.min(1,(x-55)/337))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;showAt(k);};
   chart.onpointerleave=()=>showAt(time.length-1);
   pickName.textContent=trace.title;
   cardState('done','Complete','Showing '+trace.title+'. Move over the chart to read values. Click another part on the schematic to switch.');
@@ -656,7 +709,7 @@ if(app&&card&&runBtn){
  function showPick(hit){
   picked=hit;
   app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:hit}));
-  const live=lastRun&&lastRun.revision===app.dataset.revision&&app.dataset.integrity==='valid';
+  const live=lastRun&&lastRun.revision===app.dataset.revision&&$('series-results').dataset.runId===String(lastRun.runId)&&app.dataset.integrity==='valid';
   card.hidden=false;
   if(!live){
    pickBox.hidden=true;
@@ -687,17 +740,20 @@ if(app&&card&&runBtn){
  // On phones the waveform lives on the Simulator tab.
  const toSimulator=()=>{if(matchMedia('(max-width:719px)').matches)document.querySelector('.studio-tabs [data-view=simulator]')?.click();};
  runBtn.addEventListener('click',()=>{if(!runBtn.disabled)toSimulator();});
- app.addEventListener('studio:pick',e=>{showPick(e.detail);toSimulator();});
+ app.addEventListener('studio:pick',e=>{showPick(e.detail);revealResult();});
  document.addEventListener('simulation:completed',e=>{
   const out=e.detail;
-  lastRun={revision:out.revision,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
+  if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
+  lastRun={revision:out.revision,runId:out.runId,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
   picked=null;pickBox.hidden=true;listParts();
  });
- document.addEventListener('simulation:reset',()=>{
+ function discardTrace(){
   lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();
   app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
   const chart=$('sim-chart');chart.onpointermove=chart.onpointerleave=null;
- });
+ }
+ document.addEventListener('simulation:reset',discardTrace);
+ document.addEventListener('simulation:started',discardTrace);
  document.addEventListener('simulation:reset',()=>{
   reset();card.hidden=true;cardState('idle','Idle','Press Simulate to run the circuit.');
  });
@@ -711,6 +767,7 @@ if(app&&card&&runBtn){
   if(phase==='running'&&card.dataset.state!=='running'){
    reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
    cardState('running','Running','Simulation running, please wait…');
+   revealResult();
   }
   if(phase==='failed'||phase==='startup_failed'){reset();card.hidden=false;cardState('failed','Failed',message);}
   if(phase==='not_run'){reset();card.hidden=false;cardState('idle','Cancelled',message);}

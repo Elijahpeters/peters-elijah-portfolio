@@ -7,15 +7,22 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const menu=get('fixture-export'), reason=get('series-unavailable');
   let gate, job, admitted, run, epoch=0, stop=[];
   let resetSimulation=()=>{};
+  const waveButton=menu.querySelector('[data-export=waveform]');
+  const waveNotice=menu.querySelector('.export-items .muted');
+  function updateWaveExport(phase,note){
+    if(waveButton)waveButton.disabled=phase!=='completed';
+    if(waveNotice)waveNotice.textContent=note??({completed:'Waveform data is ready for this schematic.',running:'Simulation running…',failed:'No waveform was produced.',startup_failed:'No waveform was produced.'}[phase]??'Run Simulate to export waveform data.');
+  }
   const checkedText='Schematic valid.';
   mountSeriesSimulation({
     visitor:true,
     current:()=>app.dataset.integrity==='valid'?admitted:null,
     changed:fn=>{resetSimulation=fn;},
     verify:row=>gate.verify({svg:row.svg,project:row.project}),
-    report:(row,phase,provenance)=>{
+    report:(row,phase,provenance,waveforms)=>{
       if(row!==admitted)return;
-      run={row,phase,provenance};
+      run={row,phase,provenance,waveforms};
+      updateWaveExport(phase);
       const message=get('series-status').textContent;
       reason.textContent=phase==='running'?'Simulation running':'Ready to simulate';
       if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
@@ -26,7 +33,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
-    ++epoch;job?.abort();job=null;admitted=null;run=null;
+    ++epoch;job?.abort();job=null;admitted=null;run=null;updateWaveExport('not_run');
     delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
@@ -102,6 +109,16 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
       diagram.classList.add('drawing-reveal');
       setTimeout(()=>diagram.classList.remove('drawing-reveal'),1600);
+    }
+    const nets=[...new Set(row.project.design_inputs.components.flatMap(part=>Object.values(part.pins)))].filter(n=>n!=='0');
+    if(nets.length){
+      const bar=document.createElement('div');bar.className='studio-probes';bar.setAttribute('aria-label','Schematic nodes');
+      const label=document.createElement('span');label.textContent='Highlight node:';bar.append(label);
+      for(const id of nets){
+        const button=document.createElement('button');button.type='button';button.textContent=id;
+        button.addEventListener('click',()=>mark({kind:'net',id}));bar.append(button);
+      }
+      schematic.querySelector('.paper').append(bar);
     }
     name.textContent=row.project.circuit.name;
     schematic.setAttribute('aria-label',row.project.circuit.name+' schematic');
@@ -186,7 +203,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       resetSimulation();
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
-      menu.querySelector('.export-items .muted').textContent=canSimulate?'No simulation results yet.':unavailable;
+      updateWaveExport('not_run',canSimulate?undefined:unavailable);
       // Simulate becomes clickable only now, after the strict gate passed.
     }catch(err){
       if(!current())return;
@@ -217,13 +234,22 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const row=admitted,id=epoch, type=button.dataset.export;
     const current=()=>id===epoch&&row===admitted;
     if(!row||app.dataset.integrity!=='valid')return;
+    const selectedRun=run;
+    if(type==='waveform'&&(selectedRun?.row!==row||selectedRun.phase!=='completed'||!selectedRun.waveforms))return;
     menu.open=false;
     try{
       const verified=await gate.verify({svg:row.svg,project:row.project});
       if(!current())return;
       if(verified.revision!==row.revision)throw new Error('Outdated revision');
       const filename=row.example+'.'+type;
-      if(type==='svg')download(new Blob([verified.svg],{type:'image/svg+xml'}),filename);
+      if(type==='waveform'){
+        if(run!==selectedRun||selectedRun.provenance.circuit_revision!==verified.revision)return;
+        const {points,unit,probe,probes}=selectedRun.waveforms;
+        const result={format:'ohmspire-waveforms-v1',provenance:selectedRun.provenance,assumptions:row.analysisNote,
+          time_unit:'s',primary_unit:unit,points,
+          traces:probe&&probes?{time:probe.time,columns:probes.list.map(({name,label,unit,ref,net,sign})=>({name,label,unit,ref,net,values:probe.columns[name].map(x=>x*(sign??1))}))}:null};
+        download(new Blob([JSON.stringify(result)+'\n'],{type:'application/json'}),row.example+'-waveform.json');
+      }else if(type==='svg')download(new Blob([verified.svg],{type:'image/svg+xml'}),filename);
       else if(type==='json'){
         const phase=run?.row===row?run.phase:'not_run';
         const status=phase==='startup_failed'?'not_run':phase;

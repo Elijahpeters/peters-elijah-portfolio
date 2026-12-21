@@ -48,9 +48,9 @@ test('all four documents use only sibling Ohmspire routes and local assets', () 
       const u = new URL(ref, url);
       assert.equal(u.origin, url.origin, ref);
       assert.ok(u.pathname.startsWith('/ohmspire/'), ref);
-      if (u.hash) assert.ok(html.includes('id="' + u.hash.slice(1) + '"'), ref);
       const local = resolve(preview, u.pathname.slice('/ohmspire/'.length) + (u.pathname.endsWith('/') ? 'index.html' : ''));
       assert.ok(local.startsWith(preview + sep) && existsSync(local), ref);
+      if (u.hash) assert.ok(readFileSync(local,'utf8').includes('id="' + u.hash.slice(1) + '"'), ref);
     }
     assert.match(html, /<h1\b/);
     assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
@@ -138,4 +138,26 @@ test('Ohmspire visitor text does not expose internal design identifiers', () => 
   }
   const validation = read('engineering-validation/index.html');
   for (let i = 1; i <= 6; i++) assert.match(validation, new RegExp('Design ' + i + '\\b'));
+});
+
+
+test('validation points at the corrected run and availability is clear before clicking',()=>{
+  const home=read('index.html'), validation=read('engineering-validation/index.html'), about=read('about/index.html'), studio=read('circuit-studio/index.html');
+  assert.match(home,/id="featured-startup-waveform"/);
+  assert.match(validation,/href="\.\.\/#featured-startup-waveform">View the corrected startup waveform/);
+  assert.match(about,/Interactive Circuit Studio and recorded benchmarks/);
+  assert.match(home,/PCB Studio · Coming Later/);
+  assert.match(studio,/Manual editor · Coming Later/);
+  assert.match(studio,/data-graph-example>JSON divider graph/);
+});
+
+test('phone visitors get the same studio, with workspace tabs instead of a desktop-only gate', () => {
+  const page = read('circuit-studio/index.html');
+  const css = read('assets/studio.css');
+  assert.doesNotMatch(page, /phone-note|Open Circuit Studio on a PC or tablet/);
+  assert.doesNotMatch(css, /phone-note|\.studio-app\s*\{\s*display:none/);
+  for (const view of ['chat', 'schematic', 'simulator']) {
+    assert.match(page, new RegExp('role="tab" data-view="' + view + '"'));
+    assert.ok(css.includes('data-view=' + view));
+  }
 });

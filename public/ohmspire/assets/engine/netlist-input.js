@@ -79,6 +79,15 @@ function parseNetlist(text, title = 'Pasted netlist') {
   const names = new Map(), used = new Set(), components = [], models = new Map();
   const notes = [];
   let tranUs;
+  const fitted={ '1n4148':['diode','1N4148'],'1n5819':['schottky','1N5819'],bat54:['schottky','BAT54'],'2n3904':['npn','2N3904'],bc547b:['npn','BC547B'] };
+  function modelFor(ref,model,genericTypes){
+    if(!model)throw Error(ref+' needs a model name');
+    if(models.has(model))throw Error(ref+' uses a custom .model ('+model+'). Studio can’t simulate that model and won’t replace it with a generic one');
+    if(Object.hasOwn(fitted,model)&&genericTypes.includes(fitted[model][0]))return fitted[model];
+    const generic={dgen:'diode',dsch:'schottky',qnpn:'npn',mngen:'nmos',mpgen:'pmos'};
+    if(Object.hasOwn(generic,model)&&genericTypes.includes(generic[model]))return [generic[model]];
+    throw Error(ref+' requests model “'+model+'”, which Studio can’t simulate. No generic model was substituted');
+  }
   for (const l of rows) {
     const m = l.match(/^\.model\s+(\S+)\s+([a-z]+)/i);
     if (m) models.set(m[1].toLowerCase(), m[2].toLowerCase());
@@ -89,13 +98,15 @@ function parseNetlist(text, title = 'Pasted netlist') {
     const words = l.split(/\s+/), head = words[0], kind = head[0].toLowerCase();
     if (head.startsWith('.')) {
       if (/^\.title$/i.test(head)) title = words.slice(1).join(' ');
-      else if (/^\.(model|end|ends|tran|op|ac|dc|options?|control|endc|save|print|plot|probe|ic)$/i.test(head)) {
+      else if (/^\.(model|end|tran|op|ac|dc|options?|save|print|plot|probe|ic)$/i.test(head)) {
         if (/^\.tran$/i.test(head)) {
           // .tran TSTEP TSTOP: Studio keeps the stop time when it can run it.
           const stop = number(words[2] ?? ''), us = stop === null ? null : Math.round(stop * 1e6);
-          if (us !== null && us >= 20 && us <= 1000000) tranUs = us;
+          if (us !== null && Math.abs(stop*1e6-us)<1e-8 && us >= 20 && us <= 1000000) tranUs = us;
           else notes.push('Studio couldn’t use the .tran stop time, so it chooses its own time window.');
+          notes.push('Studio chooses its own time step'+(words.length>3?' and does not use the extra .tran arguments':'')+'.');
         } else if (/^\.(ac|dc|op)$/i.test(head)) notes.push('Studio runs a transient analysis, so ' + head.toLowerCase() + ' is not used.');
+        else if(!/^\.(model|end)$/i.test(head)) notes.push('Studio does not use '+head.toLowerCase()+' from this file.');
       } else throw Error('Studio can’t use the ' + head + ' line yet');
       first = false;
       continue;
@@ -164,21 +175,21 @@ function parseNetlist(text, title = 'Pasted netlist') {
         components.push({ref, type: 'vdc', value, pins: {P: n(1), N: n(2)}});
       }
     } else if (kind === 'd') {
-      const model = (words[3] ?? '').toLowerCase();
-      const schottky = /sch|bat|ss1|1n58/.test(model);
-      components.push({ref, type: schottky ? 'schottky' : 'diode', value: schottky ? 'Schottky' : 'Silicon diode', pins: {A: n(1), K: n(2)}});
-      if (model) notes.push(head + ' uses a generic ' + (schottky ? 'Schottky' : 'silicon') + ' diode model.');
+      if(words.length!==4)throw Error(head+' has diode settings Studio can’t preserve');
+      const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky']);
+      components.push({ref,type,value:type==='schottky'?'Schottky':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
     } else if (kind === 'q') {
-      const model = (words[4] ?? '').toLowerCase();
-      if (models.get(model) === 'pnp' || /pnp/.test(model)) throw Error('Studio can’t draw PNP transistors yet (' + head + ')');
-      components.push({ref, type: 'npn', value: 'NPN BJT', pins: {C: n(1), B: n(2), E: n(3)}});
-      if (model) notes.push(head + ' uses a generic NPN model.');
+      if(words.length!==5)throw Error(head+' has BJT settings Studio can’t preserve');
+      const model=words[4].toLowerCase();
+      if(models.get(model)==='pnp'||/pnp/.test(model))throw Error('Studio can’t draw PNP transistors yet ('+head+')');
+      const [type,modelPart]=modelFor(head,model,['npn']);
+      components.push({ref,type,value:'NPN BJT',pins:{C:n(1),B:n(2),E:n(3)},...(modelPart&&{modelPart})});
     } else if (kind === 'm') {
-      const model = (words[5] ?? words[4] ?? '').toLowerCase();
-      const p = models.get(model) === 'pmos' || /^p|pmos|pch/.test(model);
-      if (words[4] && words[4].toLowerCase() !== words[3].toLowerCase() && words.length > 5)
-        notes.push(head + ': the body pin is tied to the source in Studio.');
-      components.push({ref, type: p ? 'pmos' : 'nmos', value: p ? 'P-channel MOSFET' : 'N-channel MOSFET', pins: {D: n(1), G: n(2), S: n(3)}});
+      if(![5,6].includes(words.length))throw Error(head+' has MOSFET settings Studio can’t preserve');
+      const model=words.at(-1).toLowerCase();
+      if(words.length===6&&words[4].toLowerCase()!==words[3].toLowerCase())throw Error(head+' has a separate body connection that Studio can’t preserve');
+      const [type]=modelFor(head,model,['pmos','nmos']);
+      components.push({ref,type,value:type==='pmos'?'P-channel MOSFET':'N-channel MOSFET',pins:{D:n(1),G:n(2),S:n(3)}});
     }
     } catch(err) { throw Error('Line '+numbered[row].line+': '+err.message); }
   }
@@ -199,9 +210,24 @@ function finish(title, components) {
 }
 // A circuit graph with no layout (for example from a design assistant).
 function parseGraph(value) {
-  const graph = value?.graph ?? value;
-  if (!graph || !Array.isArray(graph.components)) throw Error('Expected a circuit graph with components');
-  const components = graph.components.map(p => {
+  const graph = value?.graph ?? (value?.format==='ohmspire-schematic-project-v1'?value.design_inputs:value);
+  if(!graph||!Array.isArray(graph.components))throw Error('Use a JSON object with a components array. Try the JSON divider example for the format');
+  if(graph.schema!==undefined&&graph.schema!==1)throw Error('Use circuit graph schema 1');
+  if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
+  const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
+   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND']};
+  const refs=new Set();
+  const components = graph.components.map((p,i) => {
+    const item='Component '+(i+1);
+    if(!p||typeof p.ref!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(p.ref))throw Error(item+' needs a ref such as R1');
+    if(refs.has(p.ref.toUpperCase()))throw Error('The component name '+p.ref+' is used more than once');
+    refs.add(p.ref.toUpperCase());
+    if(typeof p.type!=='string'||!Object.hasOwn(pins,p.type))throw Error(p.ref+' needs a supported type such as resistor, capacitor or vdc');
+    if(typeof p.value!=='string'||!p.value.trim()||p.value.length>24)throw Error(p.ref+' needs a value with units as text, such as "1 kΩ"');
+    const need=pins[p.type];
+    if(!p.pins||typeof p.pins!=='object'||Array.isArray(p.pins)||Object.keys(p.pins).length!==need.length||
+       need.some(pin=>!Object.hasOwn(p.pins,pin)||typeof p.pins[pin]!=='string'||!nodeToken.test(p.pins[pin])))
+      throw Error(p.ref+' needs a pins object with '+need.join(', ')+' mapped to node names. Use "0" for ground');
     const out={ref:p?.ref,type:p?.type,value:p?.value,pins:p?.pins};
     if(p&&Object.hasOwn(p,'modelPart')){
       if(!(p.type==='diode'&&p.modelPart==='1N4148'||p.type==='schottky'&&(p.modelPart==='1N5819'||p.modelPart==='BAT54')||p.type==='npn'&&(p.modelPart==='2N3904'||p.modelPart==='BC547B')))throw Error('Unsupported part-specific simulation model');

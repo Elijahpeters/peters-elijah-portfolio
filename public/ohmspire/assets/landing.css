@@ -299,8 +299,10 @@ footer p{margin:0;font-size:14px;color:var(--sub)}
 .ask-go:hover{transform:translateY(-1px);box-shadow:0 10px 22px -10px var(--hot)}
 .ask-go:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
 .askchips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:18px auto 0;max-width:720px}
-.askchips button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:500 14px var(--sans);cursor:pointer;transition:border-color .2s,transform .2s,background .2s}
-.askchips button:hover{border-color:var(--line);transform:translateY(-1px)}
+.askchips :is(button,a,span){display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:500 14px var(--sans);cursor:pointer;transition:border-color .2s,transform .2s,background .2s}
+.askchips :is(button,a):hover{border-color:var(--line);transform:translateY(-1px)}
+.askchips a{text-decoration:none}.askchips span{cursor:default;color:var(--sub)}
+#featured-startup-waveform{scroll-margin-top:90px}
 .ask-out{min-height:0;margin:18px auto 0;max-width:60ch;font-size:15px;color:var(--ink)}
 .ask-out:empty{margin:0}
 .ask-out a{font-weight:600}
