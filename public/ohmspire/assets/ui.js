@@ -71,9 +71,9 @@ if(box&&go&&out&&app){
   if(!waiting)return;
   waiting.button.disabled=true;
   waiting.lock();
-  waiting.status.textContent='Proposal withdrawn. Send your new request to continue.';
+  waiting.status.textContent='Replaced by a newer proposal.';
   waiting=null;
-  explain('Generate a circuit first');
+  if(!approvedStatus)explain('Generate a circuit first');
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground',
@@ -108,13 +108,6 @@ if(box&&go&&out&&app){
   if(part.type==='vac')return /^-?\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
   if(part.type==='pulse')return /^-?\d{1,9}(?:\.\d{1,8})? to -?\d{1,9}(?:\.\d{1,8})? V$/.test(value)?value:null;
   return null;
- }
- function resetProposal(){
-  withdraw();
-  if(!approvedStatus)return;
-  generation?.clear();
-  approvedStatus.textContent='Proposal withdrawn. Send your new request to continue.';
-  approvedStatus=null;
  }
  function makeMatch(text,mode){
   if(mode==='graph'){
@@ -195,12 +188,31 @@ if(box&&go&&out&&app){
  // answer is only a proposal: the same approval, drawing, gate and solver follow.
  let asking=null, previous=null;
  const turns=[];
- function send({keepInput=false,mode=modeOf()}={}){
-  const original=box.value,text=mode==='description'?original:original.trim();
+ function addTurn(...nodes){
+  const entry=document.createElement('div');
+  entry.className='studio-chat-turn';
+  entry.append(...nodes);
+  const last=out.lastElementChild;
+  last?.querySelector('[data-studio-retry]')?.remove();
+  out.append(entry);
+  // Keep the current review card reachable even in a long tab-local thread.
+  for(const old of Array.from(out.children).slice(0,-12)){
+   if(!old.contains(waiting?.button??null))old.remove();
+  }
+  return entry;
+ }
+ function cancelAsk(){
+  if(!asking)return;
+  const {controller,progress}=asking;
+  asking=null;
+  controller.abort();
+  progress.stop('Cancelled.');
+ }
+
+ function send({keepInput=false,mode=modeOf(),request=box.value}={}){
+  const original=request,text=mode==='description'?original:original.trim();
   if(!text.trim())return;
-  resetProposal();
-  explain('Generate a circuit first');
-  asking?.abort();asking=null;
+  cancelAsk();
   const netlist=mode==='netlist';
   const assistant=globalThis.ohmspireAssistant;
   if(mode==='description'&&assistant?.available()){
@@ -208,7 +220,7 @@ if(box&&go&&out&&app){
     const warning=document.createElement('p');
     warning.setAttribute('role','alert');
     warning.textContent='This request is over 2,000 characters. Shorten it before sending. Nothing was submitted.';
-    out.replaceChildren(warning);
+    addTurn(warning);
     return;
    }
    const user=document.createElement('p');
@@ -216,42 +228,39 @@ if(box&&go&&out&&app){
    user.textContent='You: '+text.slice(0,300);
    if(!keepInput)box.value='';
    sync();
-   turns.push(text);turns.splice(0,Math.max(0,turns.length-5));
-   const job=asking=new AbortController();
-   const progress=progressLine('ask',()=>{
-    if(asking!==job)return;
-    job.abort();asking=null;
-    if(turns.at(-1)===text)turns.pop();
-    progress.stop('Cancelled. Nothing was generated.');
-   });
-   out.replaceChildren(user,progress.el);
-   assistant.ask(turns.slice(),previous,job.signal,{onProgress:stage=>{
+   const controller=new AbortController();
+   const input=[...turns,text].slice(-5);
+   const progress=progressLine('ask',()=>{if(asking===job)cancelAsk();});
+   const job=asking={controller,progress};
+   const entry=addTurn(user,progress.el);
+   assistant.ask(input,previous,controller.signal,{onProgress:stage=>{
     if(asking!==job)return;
     if(stage==='waiting')progress.slow();else progress.stage(stage);
    }}).then(answer=>{
     if(asking!==job)return;
     asking=null;
+    turns.splice(0,turns.length,...input);
     let found=null;
     if(answer.kind==='proposal'){
      try{found=fromGraph(reader().parseGraph(answer.graph),Array.isArray(answer.notes)?answer.notes.filter(n=>typeof n==='string').map(n=>n.slice(0,240)):[]);found.library=answer.library&&typeof answer.library==='object'?answer.library:{};previous={title:answer.title,parts:answer.parts,...(answer.graph.transientStopUs===undefined?{}:{transientStopUs:answer.graph.transientStopUs})};}
      catch(err){found={error:err.message};}
     }
-    if(found&&!found.error){progress.stage('ready');present(text,found,{assistant:answer.message,progress});}
-    else present(text,found,{assistant:answer.message});
+    if(found&&!found.error){progress.stage('ready');present(text,found,{assistant:answer.message,progress,entry});}
+    else {progress.stop('');present(text,found,{assistant:answer.message,entry});}
    },err=>{
     if(asking!==job||err?.name==='AbortError')return;
     asking=null;
     // Say plainly that Ohmspire failed and offer the same request again. The
     // saved-circuit keyword list is not an answer to a plain-language request.
-    if(turns.at(-1)===text)turns.pop();
+    progress.stop('');
     const why=String(err?.message||'no reply').replace(/\.$/,'').slice(0,300);
     const message=document.createElement('p'),again=document.createElement('button');
     message.className='studio-ask-out';
-    message.textContent=(/^Ohmspire/.test(why)?why:'Ohmspire didn’t answer this time ('+why+')')+'. You can try the same request again.';
-    again.type='button';again.className='button';again.textContent='Try again';
-    again.addEventListener('click',()=>{box.value=text;chooseMode('description');send();});
+    message.textContent=(/^Ohmspire/.test(why)?why:'Ohmspire didn’t answer this time ('+why+')')+'.';
+    again.type='button';again.className='button';again.textContent='Try again';again.dataset.studioRetry='';
+    again.addEventListener('click',()=>{if(asking||entry!==out.lastElementChild)return;send({request:text,keepInput:true,mode:'description'});});
     message.append(' ',again);
-    out.replaceChildren(user,message);
+    entry.replaceChildren(user,message);
    });
    return;
   }
@@ -260,15 +269,16 @@ if(box&&go&&out&&app){
   if(!keepInput&&(!netlist||!found?.error))box.value='';
   sync();
  }
- function present(text,found,{netlist=false,graphInput=false,assistant=null,note=null,progress=null}={}){
+ function present(text,found,{netlist=false,graphInput=false,assistant=null,note=null,progress=null,entry=null}={}){
   const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
   user.className='studio-ask-out';message.className='studio-ask-out';
   user.textContent='You: '+(graphInput?'Circuit graph (JSON)':netlist?'A netlist with '+text.split(/\r?\n/).filter(l=>l.trim()).length+' lines':text.slice(0,300));
   const proposal=found?.error?null:found;
+  if(!entry)entry=addTurn();
   if(assistant!==null&&!proposal){
    message.textContent='Ohmspire: '+(found?.error?'The assistant suggested a circuit I couldn’t draw. '+found.error.replace(/\.$/,'')+'.':assistant);
-   out.replaceChildren(user,message);
-   if(note){const p=document.createElement('p');p.className='studio-ask-out studio-ask-note';p.textContent=note;out.append(p);}
+   entry.replaceChildren(user,message);
+   if(note){const p=document.createElement('p');p.className='studio-ask-out studio-ask-note';p.textContent=note;entry.append(p);}
    return;
   }
   message.textContent=proposal?'Ohmspire: '+(assistant?assistant.replace(/\s+$/,''):(proposal.autoLayout?'Here is the circuit I read: ':proposal.structured?'Review the supplied graph for ':'Matched ')+proposal.name+'.'):
@@ -276,6 +286,7 @@ if(box&&go&&out&&app){
    graphInput?'Ohmspire: Supply a circuit graph, with or without a layout, no more than 32 KiB.':
    'Ohmspire: I couldn’t match that request. Today I can match a '+supported+', or you can paste a SPICE netlist.';
   if(proposal){
+   withdraw();
    const list=document.createElement('ul');list.className='studio-ask-out';
    const fields=[];
    for(const part of proposal.parts){
@@ -452,7 +463,7 @@ if(box&&go&&out&&app){
    });
    waiting=pending;
    for(const {input} of timingFields)input.addEventListener('input',()=>{if(waiting===pending)snapshot(true);});
-   explain('Approve the circuit first');
+   if(!approvedStatus)explain('Approve the circuit first');
    button.addEventListener('click',event=>{
     if(!event.isTrusted||waiting!==pending||button.disabled)return;
     const approved=proposal.source?snapshot(true):{changes:new Map()};
@@ -502,10 +513,10 @@ if(box&&go&&out&&app){
    });
   }else reply.append(message);
   if(note){const p=document.createElement('p');p.className='studio-ask-out studio-ask-note';p.textContent=note;reply.append(p);}
-  out.replaceChildren(user,...(progress?[progress.el]:[]),reply);
+  entry.replaceChildren(user,...(progress?[progress.el]:[]),reply);
  }
  go.addEventListener('click',()=>send());
- box.addEventListener('input',()=>{resetProposal();asking?.abort();asking=null;sync()});
+ box.addEventListener('input',sync);
  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
  for(const chip of document.querySelectorAll('.studio-chips [data-ask]'))chip.addEventListener('click',()=>{
   box.value=chip.dataset.ask;chooseMode('description');if(examples)examples.open=false;send({keepInput:true});box.focus();
@@ -532,7 +543,7 @@ if(box&&go&&out&&app){
     const notice=document.createElement('p');
     notice.className='studio-ask-out';notice.setAttribute('role','status');
     notice.textContent='Your request is here, but Ohmspire isn’t connected right now. Try sending it again shortly.';
-    out.replaceChildren(notice);sync();
+    addTurn(notice);sync();
    }
    return;
   }
