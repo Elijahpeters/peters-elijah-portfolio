@@ -33,8 +33,8 @@ function setup(){
     addEventListener(){}, matchMedia:()=>({matches:false}), setTimeout(){return 1;}, clearTimeout(){}, TextEncoder, AbortController,
     MutationObserver:class {observe(){} disconnect(){}},
     ohmspireCircuitInput:{parseGraph:g=>g},
-    ohmspireAssistant:{available:()=>true,ask(turns,previous,signal){calls.push({turns:[...turns],previous,signal});return new Promise((resolve,reject)=>pending.push({resolve,reject}));}},
-    createStudioGeneration:()=>({clear(){clears++;app.dataset.circuit='';},generate(x){generated.push(x);app.dataset.circuit='verified';}})
+    ohmspireAssistant:{available:()=>true,ask(turns,previous,signal,options){calls.push({turns:[...turns],previous,signal,options});return new Promise((resolve,reject)=>pending.push({resolve,reject}));}},
+    createStudioGeneration:()=>({chatContext(){return app.dataset.runContext??null;},clear(){clears++;app.dataset.circuit='';},generate(x){generated.push(x);app.dataset.circuit='verified';}})
   });
   const box=ids['studio-ask'],out=ids['studio-ask-out'];
   return {box,out,app,calls,pending,generated,clears:()=>clears,
@@ -88,4 +88,21 @@ test('a superseded reply cannot replace the active review card or pollute contex
   h.send('What voltage should I expect at its output?');
   assert.deepEqual(h.calls[2].turns,['Instead, make a divider for a bench sensor.','What voltage should I expect at its output?']);
   assert.equal(h.calls[2].previous.title,'Sensor divider');
+});
+
+test('a calculation follow-up sends the active run independently of a pending draft',async()=>{
+  const h=setup();
+  h.send('Make a test network around an 8 V rail.');
+  h.pending[0].resolve(proposal('Active divider'));await flush();
+  h.button('Approve and generate').fire('click');
+  h.app.dataset.runContext={components:[{ref:'RFeed',value:'12 kΩ'}],simulation:{traces:[{net:'SENSE',final:2}]}};
+  h.send('Show me how you got the number at SENSE.');
+  assert.equal(h.calls[1].options.studioContext.simulation.traces[0].final,2);
+  h.pending[1].resolve({kind:'chat',message:'SENSE is 2 V.'});await flush();
+  h.send('Now give me a second design.');
+  h.pending[2].resolve(proposal('Unapproved alternative'));await flush();
+  h.send('What was the voltage on the actual drawing again?');
+  assert.equal(h.calls[3].previous.title,'Unapproved alternative');
+  assert.equal(h.calls[3].options.studioContext.components[0].value,'12 kΩ');
+  assert.equal(h.generated.length,1);
 });

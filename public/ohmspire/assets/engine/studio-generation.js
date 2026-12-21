@@ -1,6 +1,27 @@
 'use strict';
 // Visitor generation is invoked only by the current proposal's approval handler.
 // Keep the compiler Worker and the independent SVG/graph gate separate.
+globalThis.studioChatRunSummary = function studioChatRunSummary(run, row) {
+  if(!run||!row||run.row!==row||run.phase!=='completed'||run.provenance?.circuit_revision!==row.revision)return null;
+  const {probe,probes,points,unit}=run.waveforms??{};
+  const time=probe?.time??points?.map(p=>p[0]);
+  if(!time?.length)return null;
+  const numeric=x=>Number(x.toPrecision(8));
+  const traces=[];
+  const measure=(labels,values,sign=1)=>{
+    if(!values||values.length!==time.length)return;
+    let min=Infinity,max=-Infinity,minAt=0,maxAt=0;
+    for(let i=0;i<values.length;i++){
+      const x=values[i]*sign;if(!Number.isFinite(x))return;
+      if(x<min){min=x;minAt=i;}if(x>max){max=x;maxAt=i;}
+    }
+    traces.push({...labels,min:numeric(min),max:numeric(max),minAtSeconds:time[minAt],maxAtSeconds:time[maxAt],final:numeric(values.at(-1)*sign),peakToPeak:numeric(max-min)});
+  };
+  if(probe&&probes)for(const {name,net,ref,label,unit,sign} of probes.list){
+    measure({net,ref,quantity:label??'Node voltage to ground',unit},probe.columns[name],sign);
+  }else measure({quantity:'Primary plotted trace',unit},points?.map(p=>p[1]));
+  return {stopSeconds:time.at(-1),samples:time.length,traces};
+};
 globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
@@ -279,5 +300,11 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(current())paintFailure(row.status,'Check failed: the export could not be verified. Send your request again to start over.','check');
     }
   });
-  return Object.freeze({clear,generate});
+  function chatContext(){
+    if(!admitted||app.dataset.integrity!=='valid'||app.dataset.revision!==admitted.revision)return null;
+    const graph=admitted.project.design_inputs;
+    return {components:graph.components,transientStopUs:graph.transientStopUs,
+      simulation:globalThis.studioChatRunSummary(run,admitted)};
+  }
+  return Object.freeze({clear,generate,chatContext});
 };

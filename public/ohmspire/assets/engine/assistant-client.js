@@ -18,19 +18,19 @@ function checked(body,home){
       (body.kind==='circuit'&&(typeof body.brief!=='string'||!body.brief.trim()||body.brief.length>2000)))throw Error('the answer was not in the expected form');
     return body;
   }
-  if(!kinds.has(body?.kind)||typeof body.message!=='string'||!body.message.trim()||body.message.length>700)throw Error('the answer was not in the expected form');
+  if(!kinds.has(body?.kind)||typeof body.message!=='string'||!body.message.trim()||body.message.length>(body.kind==='chat'?1600:700))throw Error('the answer was not in the expected form');
   if(body.kind==='proposal'&&(!body.graph||!Array.isArray(body.graph.components)))throw Error('the proposal had no circuit');
   return body;
 }
 // The Worker streams one JSON object per line: progress stages as the work
 // really happens, then the answer or an error.
-async function ask(turns,previousProposal,signal,{onProgress,home=false}={}){
+async function ask(turns,previousProposal,signal,{onProgress,home=false,studioContext}={}){
   const timer=new AbortController(), stop=()=>timer.abort();
   const timeout=setTimeout(stop,100000);
   signal?.addEventListener('abort',stop,{once:true});
   try{
     const response=await fetch(home?'/ohmspire/api/chat':'/_preview/ask',{method:'POST',credentials:'same-origin',redirect:'error',
-      headers:{'content-type':'application/json'},body:JSON.stringify(home?{conversation:turns}:{turns,previousProposal}),signal:timer.signal});
+      headers:{'content-type':'application/json'},body:JSON.stringify(home?{conversation:turns}:{turns,previousProposal,...(studioContext?{studioContext}:{})}),signal:timer.signal});
     if(!/ndjson/.test(response.headers.get('content-type')||'')){
       const text=await response.text();
       if(text.length>200000)throw Error('the answer was too large');

@@ -595,3 +595,44 @@ RLOAD OUT 0 1.5k
     t.diagnostic(count+' components, '+node+' peak '+peak.toFixed(4)+' V, '+stopMs+' ms');
   }
 });
+
+test('new divider and filter pass real ngspice measurements to calculation chat', async t=>{
+  const {scope,inbox}=await bootWorker();
+  const summary=vm.runInNewContext(file('studio-generation.js').toString()+'\n;studioChatRunSummary');
+  vm.runInContext(file('netlist-input.js').toString(),scope);
+  const origin='https://site.test';
+  let measurement;
+  t.mock.method(globalThis,'fetch',async(_,opt)=>{
+    const input=JSON.parse(JSON.parse(opt.body).input);
+    measurement=input.activeCircuit?.simulation?.traces.find(p=>p.net==='SENSE');
+    return Response.json({status:'completed',output_text:JSON.stringify({kind:'chat',message:'Measured SENSE maximum: '+measurement?.max+' V.'})});
+  });
+  // Include the capacitor's startup term; the first peak exceeds steady state.
+  const wt=2*Math.PI*.1, phase=Math.atan(wt);
+  const rcPeak=Math.max(...Array.from({length:9001},(_,i)=>{
+    const time=i*1e-6;
+    return 2/Math.hypot(1,wt)*(Math.sin(2*Math.PI*1000*time-phase)+Math.sin(phase)*Math.exp(-time/1e-4));
+  }));
+  for(const [i,rows,request,expected,tolerance] of [
+    [1,'VBench IN 0 DC 9\nRFeed IN SENSE 2k\nRLoad SENSE 0 1k','Can you work out SENSE numerically instead of describing the parts?',3,.00001],
+    [2,'VTone IN 0 SIN(0 2 1000)\nRFeed IN SENSE 1k\nCLag SENSE 0 100n','What maximum did SENSE reach in this run?',rcPeak,.002]
+  ]){
+    const parsed=scope.ohmspireCircuitInput.parseNetlist(rows+'\n.tran 10u 9m\n.end');
+    const graph=structuredClone(parsed.graph??parsed);
+    const profile=scope.resolveStudioSimulation(graph);
+    assert.ok(profile);
+    const row={revision:String(i).repeat(64)};
+    const deckHash=createHash('sha256').update(profile.makeDeck(graph)).digest('hex');
+    await scope.onmessage({data:{graph,revision:row.revision,runId:i,profileId:profile.id,deckHash}});
+    const out=inbox.shift();
+    assert.equal(out.error,undefined);
+    const simulation=summary({row,phase:'completed',provenance:{circuit_revision:out.revision},
+     waveforms:{points:out.points,probe:out.probe,probes:profile.probes}},row);
+    const r=await ohmspireApi(new Request(origin+'/_preview/ask',{method:'POST',
+      headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json'},
+      body:JSON.stringify({turns:[request],studioContext:{components:graph.components,simulation}})}),{GEMINI_API_KEY:'mock'});
+    const answer=(await r.text()).trim().split('\n').map(JSON.parse).at(-1).answer;
+    assert.equal(answer?.kind,'chat');
+    assert.ok(Math.abs(measurement.max-expected)<tolerance,JSON.stringify(measurement));
+  }
+});
