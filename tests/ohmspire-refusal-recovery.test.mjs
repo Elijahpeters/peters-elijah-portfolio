@@ -58,3 +58,28 @@ test('a repeatedly invented blocker is not shown to the user',async t=>{
  assert.doesNotMatch(result.error,/555 timer/);
  assert.equal(result.answer,undefined);
 });
+
+test('misclassified specialty devices never reach a generic proposal',async t=>{
+ let response;
+ t.mock.method(globalThis,'fetch',async()=>reply(response));
+ const generic={...divider,parts:[...divider.parts.slice(0,2),{type:'diode',value:0,terminals:['VOUT','0']}]};
+ for(const [prompt, model, name] of [
+  ['Can you sketch a green light-emitting diode indicator off a coin cell?',generic,/LED/],
+  ['Make a shunt regulator using a 4.7 V Zener.',generic,/Zener/],
+  ['Diseña un indicador con un diodo emisor de luz.',generic,/LED/],
+  ['Show a diode circuit that senses light.',{...generic,unmodeledDevice:'photodiode'},/photodiode/],
+ ]){
+  response=model;
+  const {answer}=await ask([prompt]);
+  assert.equal(answer?.kind,'unsupported');
+  assert.match(answer.message,name);
+  assert.equal('graph' in answer,false);
+ }
+ response=generic;
+ for(const prompt of ['Build a silicon diode test circuit, not an LED.','This lab led me to a simple diode test; please build it.']){
+  const {answer}=await ask([prompt]);
+  assert.equal(answer?.kind,'proposal');
+ }
+ response={kind:'chat',message:'An LED typically has a different forward drop.'};
+ assert.equal((await ask(['How does an LED work?'])).answer.kind,'chat');
+});

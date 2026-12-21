@@ -155,16 +155,7 @@ section.graph-generator[aria-label]>.button{margin:0}
 @container (max-width:330px){.sim-nums{grid-template-columns:1fr 1fr}.sim-nums div:last-child{grid-column:1/-1}}
 /* title under the layout */
 .studio-title{text-align:center;font-size:clamp(40px,5.4vw,72px);font-weight:700;letter-spacing:-.045em;line-height:1;margin:clamp(40px,6vw,72px) 0 8px}
-/* phones: point to a bigger screen */
-.phone-note{display:none}
 @media(max-width:900px){.studio-app{grid-template-columns:minmax(250px,300px) minmax(0,1fr);gap:14px}}
-@media(max-width:719px){
- .studio-app,.studio-title{display:none}
- .phone-note{display:block;margin:28px 0 8px;padding:24px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
- .phone-note .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font:500 13px/1.4 var(--sans);color:var(--sub)}
- .phone-note h2{font-size:clamp(28px,8vw,40px);font-weight:700;letter-spacing:-.04em;line-height:1.08;margin:16px 0 10px}
- .phone-note p{color:var(--sub);margin:0 0 20px}
-}
 @media(prefers-reduced-motion:reduce){.flow-draw g{animation:none!important}}
 
 /* number boxes fit any value: value and unit wrap inside the box */
@@ -227,18 +218,25 @@ section.graph-generator[aria-label]>.button{margin:0}
 .studio-examples .studio-chips{margin-top:8px}
 .studio-info>summary{cursor:pointer;font:500 12px/1.4 var(--sans);color:var(--sub);min-height:32px;display:flex;align-items:center}
 .studio-info .studio-ask-note{margin-top:4px}
+.studio-result{min-width:0;margin-top:16px}
+.studio-result:has(#simcard[hidden]){display:none}
+#simcard{scroll-margin-top:90px}
 .studio-tabs,.sim-empty-note{display:none}
+.studio-probes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0;font-size:12px}
+.studio-probes button{border:1px solid var(--gline);border-radius:10px;padding:4px 8px;color:var(--ink);background:var(--surface);cursor:pointer}
 @media(max-width:719px){
- .phone-note{display:none}
+ .studio-title{display:none}
  .studio-app{display:block;margin-top:16px;max-width:100%;overflow-x:clip}
  .studio-app>*{min-width:0}
  .studio-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;position:sticky;top:8px;z-index:5;padding:4px;margin-bottom:12px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
  .studio-tabs button{min-height:40px;border:0;border-radius:999px;background:none;color:var(--sub);font:600 14px/1 var(--sans);cursor:pointer}
  .studio-tabs button[aria-selected=true]{background:var(--hot);color:var(--on)}
- .studio-app:not([data-view=schematic]) .studio-right{display:none}
+ .studio-app[data-view=chat] .studio-right{display:none}
+ .studio-app[data-view=simulator] .studio-right>:not(.studio-result){display:none}
  .studio-app[data-view=schematic] .studio-left{display:none}
- .studio-app[data-view=simulator] .studio-ask{display:none}
- .studio-app:not([data-view=simulator]) #simcard{display:none}
+ .studio-app[data-view=simulator] .studio-left{display:none}
+ .studio-app:not([data-view=simulator]) .studio-result{display:none}
+ .studio-app[data-view=simulator] .studio-result{display:block}
  .studio-app[data-view=simulator] #simcard[hidden]~.sim-empty-note{display:block;margin:0;padding:20px;border-radius:22px;border:1px solid var(--gline);background:var(--glass);color:var(--sub);font-size:14px}
  .studio-app .studio-ask{padding:16px;border-radius:22px}
  .studio-app .studio-right,.studio-app .panel,.studio-app .schem-pane{max-width:100%;min-width:0}

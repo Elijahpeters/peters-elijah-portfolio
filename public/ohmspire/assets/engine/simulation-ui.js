@@ -97,7 +97,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
         engine_sha256:data.engineHash, engine_version:data.version,
         sample_count:data.points.length
       });
-      report(job.row,'completed',provenance);
+      report(job.row,'completed',provenance,{points:data.points,unit:(job.profile.view??studioSimulationDisplay(data.profileId)).unit.endsWith('V')?'V':'A',probe:data.probe??null,probes:job.profile.probes??null});
       render(data,job.profile);
     };
   }
@@ -115,7 +115,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     if(!visitor&&startupError){status.textContent=startupError;report(row,'startup_failed');tell('simulation:unavailable');return;}
     if(!visitor&&!ready){startupAttempt=row;tell('simulation:loading');status.textContent='The browser simulator is still loading. Try again in a moment.';return;}
     const job={row,id:++sequence,deckHash:null,started:false};
-    phase=job;update();clearResult();report(row,'running');
+    phase=job;update();clearResult();tell('simulation:started');report(row,'running');
     status.textContent='Checking the schematic revision and running ngspice…';
     if(ready)void execute(job);else start();
   }

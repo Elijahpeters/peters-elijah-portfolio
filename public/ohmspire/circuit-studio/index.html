@@ -49,7 +49,6 @@
  </div>
 </dialog>
 <main id="main" class="shell">
-<section class="phone-note" aria-label="Open on a larger screen"><div class="eyebrow"><span class="dot"></span> Circuit Studio</div><h2>Open Circuit Studio on a PC or tablet.</h2><p>Designing and simulating a circuit needs a bigger screen. Open this page on a laptop, desktop or tablet to use it.</p><a class="btn outline" href="../">Back to Home</a></section>
 <section class="workspace studio-app" aria-label="Circuit Studio">
  <div class="studio-tabs" role="tablist" aria-label="Circuit Studio views"><button type="button" role="tab" data-view="chat" aria-selected="true">Chat</button><button type="button" role="tab" data-view="schematic" aria-selected="false">Schematic</button><button type="button" role="tab" data-view="simulator" aria-selected="false">Simulator</button></div>
  <div class="studio-left">
@@ -58,39 +57,42 @@
    <p class="studio-input-choice"><label for="studio-input-mode">Input</label> <select id="studio-input-mode"><option value="description">Describe a circuit</option><option value="netlist">Paste a SPICE netlist</option><option value="graph">Import circuit graph (JSON)</option></select></p>
    <div class="studio-askbox"><textarea id="studio-ask" rows="3" maxlength="2000" placeholder="For example, build a series RL circuit" autocomplete="off"></textarea><button type="button" id="studio-ask-go" class="studio-ask-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
    <p id="studio-netlist-hint" class="studio-input-hint" hidden>Looks like SPICE. <button type="button" id="studio-use-netlist" class="sp-more">Use netlist mode</button></p>
-   <details class="studio-examples"><summary>Try an example</summary><div class="studio-chips" aria-label="Examples"><button type="button" data-ask="series RL circuit">Series RL circuit</button><button type="button" data-netlist="rc">RC low-pass netlist</button><button type="button" data-netlist="rlc">Series RLC netlist</button></div></details>
+   <details class="studio-examples"><summary>Try an example</summary><div class="studio-chips" aria-label="Examples"><button type="button" data-ask="series RL circuit">Series RL circuit</button><button type="button" data-netlist="rc">RC low-pass netlist</button><button type="button" data-netlist="rlc">Series RLC netlist</button><button type="button" data-graph-example>JSON divider graph</button></div></details>
    <div id="studio-ask-out" role="log" aria-label="Circuit chat" aria-live="polite"></div>
-   <details class="studio-info"><summary>About this chat</summary><p class="studio-ask-note">The AI assistant isn’t live yet: this chat matches keywords to circuits Ohmspire already has. You can also choose an import mode for a circuit you already have. Review and approve before drawing. Simulate unlocks after the schematic passes its checks.</p></details>
+   <details class="studio-info"><summary>About this chat</summary><p class="studio-ask-note">Describe a circuit or use one of the import modes. If the assistant is unavailable, this chat matches keywords to circuits Ohmspire already has. Review and approve before drawing. Simulate unlocks after the schematic passes its checks.</p></details>
   </div>
-  <div class="simcard" id="simcard" hidden aria-label="Simulator">
-   <div class="sim-top"><div><h3>Simulator</h3><p id="sim-sub">ngspice 47 · in this browser</p></div><span class="sim-state" id="sim-state">Idle</span></div>
-   <div class="sim-pick" id="sim-pick" hidden><p id="sim-pick-name"></p><div class="sim-pick-modes" id="sim-pick-modes" role="group" aria-label="Waveform to show"></div></div>
-   <svg class="sim-chart" id="sim-chart" viewBox="0 0 400 150" role="img" aria-label="Inductor current over time"><path class="sim-grid" d="M30 10H392M30 45H392M30 80H392M30 115H392"/><path class="sim-axis" d="M30 10V135H392"/><text x="4" y="14">160</text><text x="4" y="139">0</text><text x="392" y="148" text-anchor="end">100 µs</text><polyline id="sim-line" class="sim-line" points=""/></svg>
-   <div class="sim-nums"><div><span>Time</span><p class="v"><strong id="sim-t">0.0</strong><small>µs</small></p></div><div><span>Current</span><p class="v"><strong id="sim-i">0.000</strong><small>mA</small></p></div><div><span>Samples</span><p class="v"><strong id="sim-n">0</strong><small id="sim-of">/ 0</small></p></div></div>
-   <p class="sim-msg" id="sim-msg">Press Simulate to run the circuit.</p>
-   <div class="sim-parts" id="sim-parts" role="group" aria-label="Show a part’s waveform" hidden></div>
-   <div hidden><p id="series-status"></p><p id="series-results"></p><figure id="series-waveform" hidden></figure></div>
-  </div>
-  <p class="sim-empty-note">Approve a circuit, then press Simulate on the Schematic tab. Waveforms show here.</p>
+
  </div>
  <div class="studio-right">
   <div class="panel" id="panel" data-stage="empty">
    <div class="panel-top"><div class="panel-name"><span class="panel-kicker">Schematic</span><b id="circuit-name"></b></div>
-    <div class="panel-actions"><a class="ghost" id="edit-schematic" href="editor/"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg> Edit schematic</a>
+    <div class="panel-actions"><a class="ghost" id="edit-schematic" href="editor/"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg> Manual editor · Coming Later</a>
      <details id="fixture-export" hidden><summary class="button primary export-trigger"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> Export</summary>
      <div class="export-items"><p>Schematic Export</p>
      <button type="button" data-export="svg"><span aria-hidden="true">◇</span> Vector schematic <small>.svg</small></button>
      <button type="button" data-export="png"><span aria-hidden="true">▧</span> Schematic image <small>.png</small></button>
      <button type="button" data-export="json"><span aria-hidden="true">{ }</span> Circuit project <small>.json</small></button>
-     <p>Simulation Export</p><p class="muted">No simulation results for this example.</p></div></details></div></div>
+     <p>Simulation Export</p><button type="button" data-export="waveform" disabled>Waveform data <small>.json</small></button><p class="muted">No simulation results for this example.</p></div></details></div></div>
    <div class="panel-stage"><div class="panel-empty" id="panel-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l2-5 4 10 2-5h8"/></svg><p id="panel-empty-text">Describe a circuit on the left and Ohmspire will draw it here.</p></div>
     <section class="schem-pane" id="schematic" aria-label="Circuit schematic"></section></div>
   </div>
   <div class="simrow" aria-label="Simulation">
    <button id="series-run" type="button" class="button primary sim-go" aria-describedby="series-unavailable" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg> Simulate</button>
+   <button type="button" id="studio-revise" class="button" hidden>Edit parts or timing</button>
    <p id="series-unavailable" class="studio-ask-note">Generate a circuit first</p>
    <button id="series-cancel" type="button" class="button" hidden>Cancel</button>
   </div>
+ <div class="studio-result">  <div class="simcard" id="simcard" hidden aria-label="Simulator results" tabindex="-1">
+   <div class="sim-top"><div><h3>Simulator</h3><p id="sim-sub">ngspice 47 · in this browser</p></div><span class="sim-state" id="sim-state" role="status">Idle</span></div>
+   <div class="sim-pick" id="sim-pick" hidden><p id="sim-pick-name"></p><div class="sim-pick-modes" id="sim-pick-modes" role="group" aria-label="Waveform to show"></div></div>
+   <svg class="sim-chart" id="sim-chart" viewBox="0 0 400 150" role="img" aria-label="Waveform"><path class="sim-grid" d="M55 10H392M55 45H392M55 80H392M55 115H392"/><path class="sim-axis" d="M55 10V135H392"/><text x="4" y="14"></text><text x="4" y="139"></text><text x="392" y="148" text-anchor="end"></text><polyline id="sim-line" class="sim-line" points=""/></svg>
+   <div class="sim-nums"><div><span>Time</span><p class="v"><strong id="sim-t">0.0</strong><small>µs</small></p></div><div><span>Value</span><p class="v"><strong id="sim-i">0.000</strong><small>mA</small></p></div><div><span>Samples</span><p class="v"><strong id="sim-n">0</strong><small id="sim-of">/ 0</small></p></div></div>
+   <p class="sim-msg" id="sim-msg" aria-live="polite">Press Simulate to run the circuit.</p>
+   <div class="sim-parts" id="sim-parts" role="group" aria-label="Show a part’s waveform" hidden></div>
+   <div hidden><p id="series-status"></p><p id="series-results"></p><figure id="series-waveform" hidden></figure></div>
+  </div>
+  <p class="sim-empty-note">Approve a circuit, then press Simulate on the Schematic tab. Waveforms show here.</p>
+ </div>
  </div>
 
 </section>
