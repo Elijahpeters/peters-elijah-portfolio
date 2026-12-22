@@ -237,3 +237,18 @@ test('batch 4: push buttons, SPDT and DPDT change state more than once in ngspic
   assert.ok(across(0.001) > 4.99 && across(0.005) < -4.99, 'DPDT reverses the load');
   t.diagnostic(`DPDT: load ${across(0.001).toFixed(3)} V before 3 ms, ${across(0.005).toFixed(3)} V after`);
 });
+
+test('live controls: a push button can be held for the whole run', () => {
+  const sim = vm.createContext({ crypto, TextEncoder });
+  for (const f of ['series-rl.js', 'simulation-profile.js']) vm.runInContext(file(f).toString(), sim);
+  const graph = value => ({ schema: 1, title: 'Held', mode: 'schematic-only', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'S1', type: 'pbno', value, pins: { one: 'VIN', two: 'VOUT' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } },
+    { ref: 'GND', type: 'ground', value: '0 V', pins: { REF: '0' } }] });
+  const held = sim.resolveStudioSimulation(graph('Held'));
+  assert.ok(held, 'Held is a valid push button value');
+  assert.match(held.makeDeck(), /VCS1 XCS1 0 DC 1/);
+  assert.match(sim.resolveStudioSimulation(graph('Released')).makeDeck(), /VCS1 XCS1 0 DC 0/);
+  assert.equal(sim.resolveStudioSimulation(graph('Held for a bit')), null);
+});

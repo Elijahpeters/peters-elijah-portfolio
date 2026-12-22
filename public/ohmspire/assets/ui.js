@@ -624,7 +624,7 @@ if(app&&card&&runBtn){
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  // Simulator card: opens on Simulate and replays the samples ngspice really computed.
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
- let anim=0;
+ let anim=0,liveRun=false;
  function cardState(s,label,text){card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
  function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='—';I.textContent='—';N.textContent='0';OF.textContent='';
   $('sim-chart').querySelectorAll('text').forEach(a=>a.textContent='');
@@ -659,7 +659,7 @@ if(app&&card&&runBtn){
   const xy=([t,i])=>(55+337*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
   card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
-  const dur=still?0:2400,t0=performance.now();
+  const dur=still||liveRun?0:2400,t0=performance.now();liveRun=false;
   const step=now=>{
    if(!isCurrent())return;
    const k=dur?Math.min(total,Math.max(1,Math.round(total*(now-t0)/dur))):total;
@@ -760,6 +760,53 @@ if(app&&card&&runBtn){
   if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
   lastRun={revision:out.revision,runId:out.runId,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
   picked=null;pickBox.hidden=true;listParts();
+  if(keepPick){const k=keepPick;keepPick=null;showPick(k);}
+  if(liveNoteText.startsWith('Running'))liveNote('Updated. The graph shows the new run.');
+ });
+
+ // Live controls: flip a switch or move a potentiometer and the circuit runs
+ // again. Each change is redrawn and checked before it is simulated.
+ const liveBox=$('sim-live');
+ let liveParts=null,keepPick=null,liveNoteText='';
+ const choices={switch:['Closed','Open'],pbno:['Released','Held'],pbnc:['Released','Held'],spdt:['At A','At B'],dpdt:['At A','At B']};
+ function liveNote(text){liveNoteText=text;const el=liveBox?.querySelector('.sim-live-msg');if(el)el.textContent=text;}
+ function ask(event,ref,value){if(event.isTrusted)app.dispatchEvent(new CustomEvent('studio:retune-request',{detail:{ref,value}}));}
+ function renderLive(){
+  if(!liveBox)return;
+  liveBox.replaceChildren();
+  if(!liveParts){liveBox.hidden=true;return;}
+  const head=document.createElement('p');head.className='sim-live-head';head.textContent='Change a part and the circuit runs again';
+  liveBox.append(head);
+  for(const part of liveParts){
+   const row=document.createElement('div');row.className='sim-live-row';
+   const name=document.createElement('span');name.className='sim-live-name';name.textContent=part.ref;
+   if(part.type==='pot'){
+    const m=/^(.+) at (\d{1,3})%$/.exec(part.value);if(!m)continue;
+    const slider=document.createElement('input');slider.type='range';slider.min='0';slider.max='100';slider.step='1';slider.value=m[2];
+    slider.id='sim-live-'+part.ref;slider.setAttribute('aria-label',part.ref+' wiper position in percent');
+    const out=document.createElement('output');out.htmlFor=slider.id;out.textContent=m[2]+'%';
+    slider.addEventListener('input',()=>{out.textContent=slider.value+'%';});
+    slider.addEventListener('change',e=>{if(slider.value!==m[2])ask(e,part.ref,m[1]+' at '+slider.value+'%');});
+    row.append(name,slider,out);
+   }else{
+    const group=document.createElement('div');group.className='sim-live-seg';group.setAttribute('role','group');group.setAttribute('aria-label',part.ref+' position');
+    for(const v of choices[part.type]){
+     const b=document.createElement('button');b.type='button';b.textContent=v;b.setAttribute('aria-pressed',String(part.value===v));
+     b.addEventListener('click',e=>{if(part.value!==v)ask(e,part.ref,v);});group.append(b);
+    }
+    row.append(name,group);
+    if(!choices[part.type].includes(part.value)){const now=document.createElement('small');now.textContent='Now: '+part.value;row.append(now);}
+   }
+   liveBox.append(row);
+  }
+  const msgEl=document.createElement('p');msgEl.className='sim-live-msg';msgEl.setAttribute('aria-live','polite');msgEl.textContent=liveNoteText;
+  liveBox.append(msgEl);liveBox.hidden=false;
+ }
+ app.addEventListener('studio:admitted',e=>{liveParts=e.detail?.parts??null;if(!liveParts)liveNoteText='';renderLive();});
+ app.addEventListener('studio:retune',({detail:d})=>{
+  if(d.phase==='drawing'){keepPick=picked??keepPick;liveNote('Redrawing with '+d.ref+' at '+d.value+'…');}
+  else if(d.phase==='simulating'){liveRun=true;liveNote('Running the circuit again…');}
+  else if(d.phase==='failed'){liveRun=false;keepPick=null;liveNote(d.message);}
  });
  function discardTrace(){
   lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();
@@ -779,9 +826,10 @@ if(app&&card&&runBtn){
  if(!pill)app.addEventListener('studio:simulation-state',event=>{
   const {phase,message}=event.detail;
   if(phase==='running'&&card.dataset.state!=='running'){
-   reset();card.hidden=false;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
+   reset();card.hidden=false;
+   if(!liveRun){card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');}
    cardState('running','Running','Simulation running, please wait…');
-   revealResult();
+   if(!liveRun)revealResult();
   }
   if(phase==='failed'||phase==='startup_failed'){reset();card.hidden=false;cardState('failed','Failed',message);}
   if(phase==='not_run'){reset();card.hidden=false;cardState('idle','Cancelled',message);}

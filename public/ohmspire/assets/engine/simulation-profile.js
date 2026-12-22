@@ -103,6 +103,7 @@ function switchSchedule(t,v){
   }else if(t==='pbno'||t==='pbnc'){
     const rest=t==='pbno'?0:1;
     if(v==='Released')start=rest;
+    else if(v==='Held')start=1-rest;
     else if((m=new RegExp('^Held '+ms+'-'+ms+' ms$').exec(v))){start=rest;edges=[+m[1],+m[2]];}
   }else{
     if(v==='At A'||v==='At B')start=v==='At B'?1:0;
@@ -479,7 +480,7 @@ function compileGeneric(graph,reject){
         lines.push('VC'+name+'B '+controlSource('XC'+name+'B',amount),'VC'+name+'A '+controlSource('XC'+name+'A',amount,true));
         const poles=t==='spdt'?[['',p.COM,p.A,p.B]]:[['1',p.COM1,p.A1,p.B1],['2',p.COM2,p.A2,p.B2]];
         for(const [k,com,a,b] of poles){contact('A'+k,com,a,'XC'+name+'A');contact('B'+k,com,b,'XC'+name+'B');}
-        notes.add(name+': '+r.value.toLowerCase().replace(/\b(a|b)\b/g,c=>c.toUpperCase())+' (starts at A otherwise); 0.01 Ω closed, 1 GΩ open');
+        notes.add(name+': '+r.value.toLowerCase().replace(/\b(a|b)\b/g,c=>c.toUpperCase())+(amount.edges.length?' (starts at A otherwise)':'')+'; 0.01 Ω closed, 1 GΩ open');
       }else{
         lines.push('VC'+name+' '+controlSource('XC'+name,amount));
         contact('',p.one,p.two,'XC'+name);

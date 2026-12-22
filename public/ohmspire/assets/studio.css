@@ -255,3 +255,16 @@ section.graph-generator[aria-label]>.button{margin:0}
 #studio-ask-out:empty{display:none}
 .studio-chat-latest[hidden]{display:none}
 .studio-chat-latest:not([hidden]){position:absolute;inset:4px 10px auto auto;z-index:1;background:var(--surface)}
+
+.sim-live{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.sim-live-head{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink)}
+.sim-live-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 0}
+.sim-live-name{min-width:3.2em;font:600 14px/1.2 var(--sans);color:var(--ink)}
+.sim-live-seg{display:inline-flex;border:1px solid var(--gline);border-radius:999px;padding:3px;gap:3px}
+.sim-live-seg button{min-height:40px;min-width:74px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--sub);font:600 14px/1 var(--sans);cursor:pointer}
+.sim-live-seg button[aria-pressed=true]{background:var(--hot);color:var(--on)}
+.sim-live-seg button:focus-visible,.sim-live-row input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.sim-live-row input[type=range]{flex:1 1 140px;min-width:120px;height:40px;accent-color:var(--hot);margin:0}
+.sim-live-row output{min-width:3em;font:600 14px/1 var(--sans);color:var(--ink);text-align:right}
+.sim-live-row small{flex-basis:100%;font-size:12px;color:var(--sub)}
+.sim-live-msg{margin:6px 0 0;font-size:12.5px;color:var(--sub);min-height:1.2em}

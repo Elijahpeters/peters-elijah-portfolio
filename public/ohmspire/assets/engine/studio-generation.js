@@ -26,7 +26,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
   const menu=get('fixture-export'), reason=get('series-unavailable');
-  let gate, job, admitted, run, epoch=0, stop=[];
+  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null;
   let resetSimulation=()=>{};
   const waveButton=menu.querySelector('[data-export=waveform]');
   const waveNotice=menu.querySelector('.export-items .muted');
@@ -35,7 +35,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(waveNotice)waveNotice.textContent=note??({completed:'Waveform data is ready for this schematic.',running:'Simulation running…',failed:'No waveform was produced.',startup_failed:'No waveform was produced.'}[phase]??'Run Simulate to export waveform data.');
   }
   const checkedText='Schematic valid.';
-  mountSeriesSimulation({
+  const sim=mountSeriesSimulation({
     visitor:true,
     current:()=>app.dataset.integrity==='valid'?admitted:null,
     changed:fn=>{resetSimulation=fn;},
@@ -54,7 +54,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
-    ++epoch;job?.abort();job=null;admitted=null;run=null;updateWaveExport('not_run');
+    ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
+    app.dispatchEvent(new CustomEvent('studio:admitted',{detail:null}));
     delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
@@ -119,7 +120,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   app.addEventListener('studio:pick-mark',({detail})=>mark(detail));
 
-  function show(row){
+  function show(row,quiet=false){
     schematic.innerHTML='<div class="paper"><div class="paperbar"><b>Electrical schematic</b><span>VALIDATED CONNECTIVITY</span></div><div class="drawing"></div><div class="paperfoot"><span>ORTHOGONAL ROUTING</span></div></div><details class="enlarge"><summary>Enlarge schematic</summary><div class="zoom-stage" aria-label="Expanded schematic detail"></div></details>';
     const diagram=document.importNode(row.root,true), zoomed=document.importNode(row.root,true);
     stop.push(mountSchematicCanvas(schematic.querySelector('.drawing'),diagram));
@@ -127,7 +128,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
       host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
     drawings=[diagram,zoomed];
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    if(!quiet&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       diagram.classList.add('drawing-reveal');
       setTimeout(()=>diagram.classList.remove('drawing-reveal'),1600);
     }
@@ -225,6 +226,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
       updateWaveExport('not_run',canSimulate?undefined:unavailable);
+      announce();
       // Simulate becomes clickable only now, after the strict gate passed.
     }catch(err){
       if(!current())return;
@@ -242,6 +244,73 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       }
     }finally{if(current())job=null;}
   }
+
+  // Live controls: switches and potentiometers. A change makes a new graph with
+  // only that part's value different, redraws it on the same placement and sends
+  // it through the same gate as any other drawing. Only a passing drawing is
+  // shown and simulated; otherwise the circuit on screen stays as it was.
+  const liveKinds=new Set(['switch','pbno','pbnc','spdt','dpdt','pot']);
+  function announce(){
+    const graph=admitted?.canSimulate?admitted.project.design_inputs:null;
+    const parts=graph?graph.components.filter(p=>liveKinds.has(p.type)).map(p=>({ref:p.ref,type:p.type,value:p.value})):[];
+    app.dispatchEvent(new CustomEvent('studio:admitted',{detail:parts.length?{parts}:null}));
+  }
+  const tell=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:retune',{detail:{phase,...detail}}));
+  async function retune(ref,value){
+    const row=admitted;
+    if(!row||!row.canSimulate||app.dataset.integrity!=='valid')return;
+    if(tuning){queued={ref,value};return;}
+    const graph=structuredClone(row.project.design_inputs);
+    const part=graph.components.find(p=>p.ref===ref);
+    if(!part||!liveKinds.has(part.type)||part.value===value)return;
+    part.value=value;
+    const id=epoch, live=()=>id===epoch&&admitted===row;
+    const controller=tuning=new AbortController();
+    tell('drawing',{ref,value});
+    try{
+      gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
+      const fixed={graph,layout:row.project.layout};
+      let result=null;
+      try{
+        const candidate=await globalThis.compilePrivateSchematic(JSON.stringify(fixed),controller.signal,false);
+        if(!live())return;
+        result=await gate.verify(candidate,structuredClone(fixed));
+      }catch(err){if(err?.name==='AbortError'||!live())throw err;}
+      if(!result){
+        // The new label doesn't fit the old placement: lay the circuit out again.
+        const offers=await globalThis.compilePrivateSchematic(JSON.stringify(graph),controller.signal,true);
+        for(const candidate of offers){
+          if(!live())return;
+          try{result=await gate.verify(candidate,{graph:structuredClone(graph),layout:candidate?.project?.layout});break;}catch{}
+        }
+      }
+      if(!live())return;
+      if(!result)throw new Error('Studio couldn’t draw '+ref+' at '+value+' in a way that passes its check, so the circuit stays as it was');
+      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs);
+      if(!selected)throw new Error(ref+' at '+value+' can’t be simulated, so the circuit stays as it was');
+      for(const dispose of stop)dispose();
+      stop=[];
+      show(result,true);
+      admitted={...result,example:row.example,status:row.status,canSimulate:true,analysisNote:selected.note??''};
+      app.dataset.revision=result.revision;
+      resetSimulation();
+      reason.textContent='Ready to simulate';
+      row.status.textContent=checkedText+(admitted.analysisNote?' '+admitted.analysisNote:'');
+      updateWaveExport('not_run');
+      announce();
+      tell('simulating',{ref,value});
+      sim.run();
+    }catch(err){
+      if(!live())return;
+      tell('failed',{ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||'That change didn’t work').replace(/\.?$/,'.')});
+      announce();
+    }finally{
+      if(tuning===controller)tuning=null;
+      const next=queued;queued=null;
+      if(next&&live())void retune(next.ref,next.value);
+    }
+  }
+  app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
 
   function download(blob,filename){
     const url=URL.createObjectURL(blob);

@@ -23,7 +23,7 @@ const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-cha
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
 const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
   switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms|(?:Closed|Open) ${num}-${num} ms)`,
-  pbno:`(?:Released|Held ${num}-${num} ms)`,pbnc:`(?:Released|Held ${num}-${num} ms)`,
+  pbno:`(?:Released|Held|Held ${num}-${num} ms)`,pbnc:`(?:Released|Held|Held ${num}-${num} ms)`,
   spdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,dpdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`,xfmr:`${num}:${num}`};
 const aliases={IN:'VIN',OUT:'VOUT'};
 const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
