@@ -30,7 +30,7 @@ const partKey=/^[A-Za-z][A-Za-z0-9_]{0,31}(?![\s\S])/;
 const keyword=/^[A-Z][A-Z0-9_]{0,31}(?![\s\S])/;
 const pins={vdc:['P','N'],vac:['P','N'],resistor:['one','two'],inductor:['one','two'],
   capacitor:['one','two'],diode:['A','K'],ground:['REF']};
-const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',battery:'V',ecap:'C',lamp:'R'};
+const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',battery:'V',ecap:'C',lamp:'R',relay:'K'};
 const bridgeId='bridge-rectifier-transient-v1';
 function referenceMembers(graph){
   if(graph?.schema!==1||!Array.isArray(graph.components)||![4,8].includes(graph.components.length))return null;
@@ -89,7 +89,8 @@ const supported={
   switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
   njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
   pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
-  battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N']
+  battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],
+  relay:['COIL1','COIL2','COM','NO','NC']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -227,6 +228,7 @@ function probeSet(graph,nodeOf,elemOf){
     if(['resistor','capacitor','ecap','lamp'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
     else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');current('@d'+p.ref.toLowerCase()+'c[id]','Current, − to AC1');current('@d'+p.ref.toLowerCase()+'d[id]','Current, − to AC2');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
+    else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
     else if(['switch','pbno','pbnc'].includes(p.type)){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
@@ -283,7 +285,8 @@ function compileGeneric(graph,reject){
     const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B||
       r.type==='opamp'&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)||
       r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2||
-      r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2;
+      r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2||
+      r.type==='relay'&&r.pins.COIL1!==r.pins.COIL2&&new Set([r.pins.COM,r.pins.NO,r.pins.NC]).size===3&&[r.pins.NO,r.pins.NC].every(n=>n!==r.pins.COIL1&&n!==r.pins.COIL2);
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     // A battery runs as an ideal DC source and an electrolytic as an ideal capacitor.
@@ -299,7 +302,11 @@ function compileGeneric(graph,reject){
     if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
     for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
-    if(t==='lamp'){
+    if(t==='relay'){
+      const m=/^([0-9]{1,2}(?:\.[0-9]{1,2})?) V relay$/.exec(r.value);
+      if(!m||+m[1]<3||+m[1]>48)return reject(r.ref+' needs a coil rating from 3 to 48 V, written like "5 V relay"');
+      amount=+m[1];
+    }else if(t==='lamp'){
       // A filament lamp at its rated point: R = V² / P, held fixed (hot resistance).
       const m=/^([0-9]{1,3}(?:\.[0-9]{1,3})?) V ([0-9]{1,3}(?:\.[0-9]{1,3})?) W$/.exec(r.value);
       if(!m||+m[1]<1||+m[1]>48||+m[2]<0.05||+m[2]>100)return reject(r.ref+' needs a rating from 1 to 48 V and 0.05 to 100 W');
@@ -559,6 +566,21 @@ function compileGeneric(graph,reject){
         lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
+    }else if(t==='relay'){
+      // Generic small signal relay: a 0.36 W coil (R = V²/0.36) with a 2 ms L/R time constant.
+      // A latch follows the coil current: it pulls in at 75% of the rated coil voltage and
+      // drops out below 10%, with no mechanical delay. Contacts as in the switches: 0.01 Ω / 1 GΩ.
+      const rc=amount*amount/0.36, k='XK'+name;
+      models.set('SWOHM',['.model SWOHM SW(RON=0.01 ROFF=1e9 VT=0.5 VH=0)']);
+      models.set('RLY'+name,['.model RLY'+name+' SW(RON=1 ROFF=1e9 VT='+sf(0.425*amount)+' VH='+sf(0.325*amount)+')']);
+      lines.push('R'+name+'C '+node(p.COIL1)+' '+k+'C '+sf(rc),'L'+name+'C '+k+'C '+node(p.COIL2)+' '+sf(rc*0.002),
+        'B'+name+'A '+k+'A 0 V=abs(v('+node(p.COIL1)+','+k+'C))','R'+name+'A '+k+'A 0 1e6',
+        'V'+name+'P '+k+'P 0 1','R'+name+'P '+k+'P '+k+'S 1k','S'+name+'L '+k+'S 0 '+k+'A 0 RLY'+name,
+        'B'+name+'N '+k+'N 0 V=1-v('+k+'S)','R'+name+'N '+k+'N 0 1e6',
+        'VS'+name+'NO '+node(p.COM)+' XS'+name+'NO 0','S'+name+'NO XS'+name+'NO '+node(p.NO)+' '+k+'N 0 SWOHM',
+        'VS'+name+'NC '+node(p.COM)+' XS'+name+'NC 0','S'+name+'NC XS'+name+'NC '+node(p.NC)+' '+k+'S 0 SWOHM');
+      for(const net of [p.NO,p.NC])if(net!=='0')lines.push('R'+name+'G'+(net===p.NO?'O':'C')+' '+node(net)+' 0 1e9');
+      notes.add(name+': generic '+r.value+', coil '+Number(rc.toPrecision(3))+' Ω, pulls in at '+Number((0.75*amount).toPrecision(3))+' V and drops out below '+Number((0.1*amount).toPrecision(3))+' V, no mechanical delay');
     }else if(t==='lamp'){
       lines.push('R'+name+' '+ports.map(node).join(' ')+' '+sf(amount));
       notes.add(name+': lamp as its hot resistance, '+Number(amount.toPrecision(4))+' Ω');

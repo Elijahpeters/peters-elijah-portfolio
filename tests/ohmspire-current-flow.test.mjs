@@ -76,6 +76,16 @@ test('current flow follows the simulated currents', { timeout: 60000 }, async ()
   const ac = runs.find(r => r.net === 'AC1');
   assert.ok(ac.flow.some(x => x > 1e-3) && ac.flow.some(x => x < -1e-3), 'AC current reverses');
 
+  // A relay's coil and contacts both carry dots; the lamp's 1/6 A flows through NO.
+  runs = await flows({ title: 'Relay', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'K1', type: 'relay', value: '12 V relay', pins: { COIL1: 'VCC', COIL2: '0', COM: 'VCC', NO: 'L', NC: 'N' } },
+    { ref: 'LP1', type: 'lamp', value: '12 V 2 W', pins: { one: 'L', two: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'N', two: '0' } }, ground] });
+  assert.deepEqual([...new Set(runs.map(r => r.net))].sort(), ['0', 'L', 'N', 'VCC']);
+  const lamp = Math.max(...runs.filter(r => r.net === 'L').map(r => Math.abs(r.flow.at(-1))));
+  assert.ok(Math.abs(lamp - 2 / 12) < 2e-3, 'lamp current ' + lamp);
+
   // An op-amp's output current alone doesn't fix its supply currents, so nets
   // that touch it get no dots rather than a guess.
   runs = await flows({ title: 'Follower', components: [

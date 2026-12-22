@@ -291,3 +291,49 @@ test('batch 5: lamp values outside the stated form or rating are refused', { tim
     { ref: 'LP1', type: 'lamp', value: v, pins: { one: 'VIN', two: '0' } }, ground] });
   for (const bad of ['12 V', '6 W', '60 V 6 W', '12 V 0.01 W']) await assert.rejects(check(lamp(bad)), bad);
 });
+
+test('batch 6: a relay pulls in at 75% of its coil rating and drops out after release', { timeout: 60000 }, async t => {
+  const check = await boot();
+  let r = await check({ title: 'Relay switches a lamp', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'S1', type: 'switch', value: 'Closes at 2 ms', pins: { one: 'VCC', two: 'C' } },
+    { ref: 'K1', type: 'relay', value: '12 V relay', pins: { COIL1: 'C', COIL2: '0', COM: 'VCC', NO: 'L', NC: 'N' } },
+    { ref: 'D1', type: 'diode', value: 'Silicon diode', pins: { A: '0', K: 'C' } },
+    { ref: 'LP1', type: 'lamp', value: '12 V 2 W', pins: { one: 'L', two: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'N', two: '0' } }, ground] });
+  let L = r.net('L'), N = r.net('N');
+  const at = s => r.time.findIndex(x => x >= s);
+  assert.ok(L[at(0.001)] < 0.1 && N[at(0.001)] > 11.9, 'released: NC closed, NO open');
+  assert.ok(L.at(-1) > 11.9 && N.at(-1) < 0.1, 'energised: NO closed, NC open');
+  // 400 Ω coil with a 2 ms time constant reaches 9 V across it 2·ln 4 ms after the switch closes.
+  const pull = r.time[L.findIndex(v => v > 6)];
+  assert.ok(pull > 0.0045 && pull < 0.0051, 'pull-in at ' + pull);
+  assert.match(r.profile.note, /generic 12 V relay, coil 400 Ω/);
+  t.diagnostic(`12 V relay: pulls in at ${(pull * 1e3).toFixed(2)} ms, coil ${(r.cur('K1').at(-1) * 1e3).toFixed(1)} mA at the end`);
+
+  r = await check({ title: 'Relay release', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'Q1', type: 'npn', value: 'NPN BJT', pins: { C: 'C', B: 'B', E: '0' } },
+    { ref: 'V2', type: 'vdc', value: '5 V', pins: { P: 'D', N: '0' } },
+    { ref: 'S1', type: 'switch', value: 'Closed 1-4 ms', pins: { one: 'D', two: 'X' } },
+    { ref: 'RB', type: 'resistor', value: '1 kΩ', pins: { one: 'X', two: 'B' } },
+    { ref: 'RBE', type: 'resistor', value: '10 kΩ', pins: { one: 'B', two: '0' } },
+    { ref: 'K1', type: 'relay', value: '5 V relay', pins: { COIL1: 'VCC', COIL2: 'C', COM: 'VCC', NO: 'L', NC: 'N' } },
+    { ref: 'D1', type: 'diode', value: 'Silicon diode', pins: { A: 'C', K: 'VCC' } },
+    { ref: 'R1', type: 'resistor', value: '100 Ω', pins: { one: 'L', two: '0' } },
+    { ref: 'R2', type: 'resistor', value: '100 Ω', pins: { one: 'N', two: '0' } }, ground] });
+  L = r.net('L');
+  const on = r.time[L.findIndex(v => v > 2.5)], off = r.time[L.findLastIndex(v => v > 2.5)];
+  assert.ok(on > 0.001 && on < 0.005 && off > 0.006 && off < 0.0099, 'NO closed ' + on + ' to ' + off);
+  t.diagnostic(`5 V relay from a transistor: NO closed ${(on * 1e3).toFixed(2)} to ${(off * 1e3).toFixed(2)} ms`);
+});
+
+test('batch 6: relay ratings outside 3 to 48 V or in another form are refused', { timeout: 60000 }, async () => {
+  const check = await boot();
+  for (const value of ['2 V relay', '60 V relay', '12 V', 'relay'])
+    await assert.rejects(check({ title: 'Bad relay', components: [
+      { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VCC', N: '0' } },
+      { ref: 'K1', type: 'relay', value, pins: { COIL1: 'VCC', COIL2: '0', COM: 'VCC', NO: 'L', NC: 'N' } },
+      { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'L', two: '0' } },
+      { ref: 'R2', type: 'resistor', value: '1 kΩ', pins: { one: 'N', two: '0' } }, ground] }), value);
+});

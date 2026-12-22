@@ -41,6 +41,10 @@ function pinCurrents(part, col) {
     const [a1, b1, a2, b2] = [c(0), c(1), c(2), c(3)]; if (!a1 || !b1 || !a2 || !b2) return null;
     return { COM1: add(a1, b1), A1: neg(a1), B1: neg(b1), COM2: add(a2, b2), A2: neg(a2), B2: neg(b2) };
   }
+  if (t === 'relay') {
+    const [a, b, d] = [c(0), c(1), c(2)]; if (!a || !b || !d) return null;
+    return { COIL1: a, COIL2: neg(a), COM: add(b, d), NO: neg(b), NC: neg(d) };
+  }
   if (t === 'bridge') {
     const [a, b, d, e] = [c(0), c(1), c(2), c(3)]; if (!a || !b || !d || !e) return null;
     return { AC1: a.map((x, i) => x - d[i]), AC2: b.map((x, i) => x - e[i]), P: neg(add(a, b)), N: add(d, e) };
