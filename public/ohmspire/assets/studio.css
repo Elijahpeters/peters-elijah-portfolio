@@ -302,3 +302,14 @@ section.graph-generator[aria-label]>.button{margin:0}
 #flow-schematic.is-on{background:color-mix(in srgb,var(--hot) 14%,transparent);color:var(--hot);border-color:color-mix(in srgb,var(--hot) 40%,transparent)}
 #flow-schematic:disabled{opacity:.6}
 @media (max-width:700px){#flow-schematic span{display:none}}
+/* Finishing touches: same layout, smoother feel on phones. */
+.studio-app button,.studio-app summary,.studio-app [role=tab]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.studio-app button:not(:disabled):active,.studio-app summary:active{transform:scale(.97)}
+.panel-actions .ghost,.edit-btn,.schematic-toolbar button,.sim-live button{transition:background .2s,color .2s,border-color .2s,transform .15s,box-shadow .2s}
+.studio-app :is(button,summary,input,select,textarea,a):focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.studio-app input[type=range]{accent-color:var(--hot)}
+.studio-app .ss-wires line,.studio-app .ss-wires path{stroke-linejoin:round}
+.simcard,.schem-edit{transition:box-shadow .25s}
+.simcard:focus-within{box-shadow:var(--shadow),0 0 0 1px color-mix(in srgb,var(--hot) 30%,transparent)}
+.sim-live-msg,.edit-msg{transition:color .2s}
+@media(max-width:700px){.panel-actions{gap:6px}.panel-actions .ghost{min-height:44px;padding:0 14px}}
