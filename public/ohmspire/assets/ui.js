@@ -585,13 +585,23 @@ if(box&&go&&out&&app){
   chooseMode('graph');box.focus();
  });
  // A small circuit with a switch and a potentiometer, to try the live controls.
- document.querySelector('[data-live-example]')?.addEventListener('click',()=>{
-  box.value=JSON.stringify({schema:1,title:'Switch and potentiometer',components:[
+ const liveExamples={
+  'switch-pot':{schema:1,title:'Switch and potentiometer',components:[
    {ref:'V1',type:'vdc',value:'12 V',pins:{P:'VIN',N:'0'}},
    {ref:'S1',type:'switch',value:'Closed',pins:{one:'VIN',two:'A'}},
    {ref:'RV1',type:'pot',value:'10 kΩ at 50%',pins:{one:'A',W:'VOUT',two:'0'}},
    {ref:'RL',type:'resistor',value:'10 kΩ',pins:{one:'VOUT',two:'0'}},
-  ]},null,2);
+  ]},
+  'bridge-lamp':{schema:1,title:'Bridge supply and lamp',components:[
+   {ref:'V1',type:'vac',value:'12 V peak',pins:{P:'AC1',N:'AC2'}},
+   {ref:'D1',type:'bridge',value:'Bridge rectifier',pins:{AC1:'AC1',AC2:'AC2',P:'VDC',N:'0'}},
+   {ref:'C1',type:'ecap',value:'1000 µF',pins:{one:'VDC',two:'0'}},
+   {ref:'S1',type:'switch',value:'Closed',pins:{one:'VDC',two:'VL'}},
+   {ref:'LP1',type:'lamp',value:'12 V 2 W',pins:{one:'VL',two:'0'}},
+  ]}};
+ for(const chip of document.querySelectorAll('[data-live-example]'))chip.addEventListener('click',()=>{
+  const graph=liveExamples[chip.dataset.liveExample];if(!graph)return;
+  box.value=JSON.stringify(graph,null,2);
   chooseMode('graph');if(examples)examples.open=false;send({keepInput:true,mode:'graph'});box.focus();
  });
  for(const chip of document.querySelectorAll('.studio-chips [data-netlist]'))chip.addEventListener('click',()=>{
