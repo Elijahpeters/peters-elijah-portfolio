@@ -120,6 +120,8 @@ if(box&&go&&out&&app){
   }
   return null;
  }
+ // The drawing editor (a later block) names parts and reads values the same way.
+ globalThis.ohmspireStudioText=Object.freeze({partName,editValue});
  function makeMatch(text,mode){
   if(mode==='graph'){
    let value;
@@ -776,7 +778,8 @@ if(app&&card&&runBtn){
  // On phones the waveform lives on the Simulator tab.
  const toSimulator=()=>{if(matchMedia('(max-width:719px)').matches)document.querySelector('.studio-tabs [data-view=simulator]')?.click();};
  runBtn.addEventListener('click',()=>{if(!runBtn.disabled)toSimulator();});
- app.addEventListener('studio:pick',e=>{showPick(e.detail);revealResult();});
+ // While editing the drawing, a tap selects the part to edit and the page stays put.
+ app.addEventListener('studio:pick',e=>{if(editing)return;showPick(e.detail);revealResult();});
  document.addEventListener('simulation:completed',e=>{
   const out=e.detail;
   if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
@@ -826,6 +829,116 @@ if(app&&card&&runBtn){
  }
  app.addEventListener('studio:simulation-state',({detail})=>{if(['failed','startup_failed','not_run'].includes(detail.phase)&&liveNoteText.startsWith('Running'))liveNote('That run didn’t finish, so the graph is empty. The simulator shows why.');});
  app.addEventListener('studio:admitted',e=>{liveParts=e.detail?.parts??null;if(!liveParts)liveNoteText='';renderLive();});
+ // Editing the drawn circuit. Every change is redrawn and re-checked by Studio
+ // before it shows; a change that doesn't pass leaves the circuit as it was.
+ const editToggle=$('edit-schematic'), editBox=$('schem-edit');
+ let drawnParts=null, editing=false, editRef=null, editBusy=false, editNote='', canUndo=false, canRedo=false;
+ const editAsk=(event,detail)=>{if(event.isTrusted&&!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail}));};
+ const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+ function editButton(label,svg,onClick,{text='',disabled=false,cls=''}={}){
+  const b=document.createElement('button');b.type='button';b.className='edit-btn'+(cls?' '+cls:'');b.setAttribute('aria-label',label);b.title=label;
+  b.innerHTML=svg+(text?'<span>'+text+'</span>':'');b.disabled=disabled||editBusy;b.addEventListener('click',onClick);return b;
+ }
+ function renderEdit(){
+  if(!editToggle||!editBox)return;
+  editToggle.hidden=!drawnParts;
+  if(!drawnParts){editing=false;editRef=null;}
+  editToggle.setAttribute('aria-pressed',String(editing));
+  editToggle.classList.toggle('is-on',editing);
+  editBox.hidden=!editing;
+  if(!editing){editBox.replaceChildren();return;}
+  const part=drawnParts.find(p=>p.ref===editRef)??null;
+  if(!part)editRef=null;
+  editBox.replaceChildren();
+  const head=document.createElement('div');head.className='edit-head';
+  const title=document.createElement('p');title.className='edit-title';
+  title.textContent=part?'Editing '+part.ref+' · '+(globalThis.ohmspireStudioText?.partName[part.type]??part.type):'Tap a part on the drawing to edit it';
+  const history=document.createElement('div');history.className='edit-history';
+  history.append(
+   editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
+   editButton('Redo',icon('m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3'),e=>editAsk(e,{op:'redo'}),{disabled:!canRedo}),
+   editButton('Finish editing',icon('M5 12l4 4 10-10'),()=>{editing=false;renderEdit();},{text:'Done',cls:'edit-done'}));
+  head.append(title,history);editBox.append(head);
+  if(part){
+   const tools=document.createElement('div');tools.className='edit-tools';
+   const pad=document.createElement('div');pad.className='edit-pad';pad.setAttribute('role','group');pad.setAttribute('aria-label','Move '+part.ref);
+   for(const [label,d,dx,dy] of [['Move left','M15 6l-6 6 6 6',-1,0],['Move up','M6 15l6-6 6 6',0,-1],['Move down','M6 9l6 6 6-6',0,1],['Move right','M9 6l6 6-6 6',1,0]])
+    pad.append(editButton(label+' '+part.ref,icon(d),e=>editAsk(e,{op:'move',ref:part.ref,dx,dy})));
+   tools.append(pad,
+    editButton('Rotate '+part.ref,icon('M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'),e=>editAsk(e,{op:'rotate',ref:part.ref}),{text:'Rotate'}),
+    editButton('Copy '+part.ref+' in parallel',icon('M9 9h11v11H9zM5 15H4V4h11v1'),e=>editAsk(e,{op:'duplicate',ref:part.ref}),{text:'Copy'}),
+    editButton('Delete '+part.ref,icon('M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3'),e=>editAsk(e,{op:'delete',ref:part.ref}),{text:'Delete',cls:'edit-danger'}));
+   editBox.append(tools);
+   // Connections: each pin's node, changeable to any node already in the circuit.
+   const wires=document.createElement('div');wires.className='edit-wires';
+   const nets=drawnNets();
+   for(const [pin,net] of Object.entries(part.pins??{})){
+    const id='edit-pin-'+part.ref+'-'+pin;
+    const row=document.createElement('label');row.className='edit-wire';row.htmlFor=id;
+    const name=document.createElement('span');name.textContent=pinName(part.type,pin);
+    const pick=document.createElement('select');pick.id=id;pick.disabled=editBusy;
+    for(const n of nets){const o=document.createElement('option');o.value=n;o.textContent=n==='0'?'0 (ground)':n;o.selected=n===net;pick.append(o);}
+    pick.addEventListener('change',e=>editAsk(e,{op:'connect',ref:part.ref,pin,net:pick.value}));
+    row.append(name,pick);wires.append(row);
+   }
+   if(wires.children.length)editBox.append(wires);
+   if(!['bridge','opamp','diode','schottky','led','npn','pnp','nmos','pmos','njfet','pjfet','ground'].includes(part.type)){
+    const form=document.createElement('form');form.className='edit-value';
+    const id='edit-value-'+part.ref;
+    const lab=document.createElement('label');lab.htmlFor=id;lab.textContent='Value';
+    const input=document.createElement('input');input.id=id;input.value=part.value;input.autocomplete='off';input.spellcheck=false;input.maxLength=24;input.disabled=editBusy;
+    const set=document.createElement('button');set.type='submit';set.className='edit-btn edit-set';set.textContent='Set';set.disabled=editBusy;
+    form.addEventListener('submit',e=>{e.preventDefault();const v=globalThis.ohmspireStudioText?.editValue(part,input.value)??null;if(v===null){editNote='That value isn’t in a form Studio reads. Keep the unit, for example '+part.value+'.';renderEdit();return;}editAsk(e,{op:'value',ref:part.ref,value:v});});
+    form.append(lab,input,set);editBox.append(form);
+   }
+  }
+  if(!part){
+   const form=document.createElement('form');form.className='edit-add';
+   const types=[['resistor','Resistor','1 kΩ'],['capacitor','Capacitor','10 µF'],['ecap','Electrolytic capacitor','100 µF'],['inductor','Inductor','1 mH'],
+    ['diode','Diode',''],['led','LED',''],['switch','Switch','Closed'],['lamp','Lamp','12 V 5 W'],['battery','Battery','9 V']];
+   const nets=drawnNets();
+   const sel=(id,items,label)=>{const l=document.createElement('label');l.htmlFor=id;l.textContent=label;const s=document.createElement('select');s.id=id;s.disabled=editBusy;
+    for(const [v,t] of items){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}return [l,s];};
+   const [tl,ts]=sel('edit-add-type',types.map(([v,t])=>[v,t]),'Add a part');
+   const vl=document.createElement('label');vl.htmlFor='edit-add-value';vl.textContent='Value';
+   const vi=document.createElement('input');vi.id='edit-add-value';vi.value=types[0][2];vi.maxLength=24;vi.autocomplete='off';vi.disabled=editBusy;
+   ts.addEventListener('change',()=>{const t=types.find(x=>x[0]===ts.value);vi.value=t?.[2]??'';vi.disabled=editBusy||!t?.[2];});
+   const netItems=nets.map(n=>[n,n==='0'?'0 (ground)':n]);
+   const [al,as]=sel('edit-add-from',netItems,'From'),[bl,bs]=sel('edit-add-to',netItems,'To');
+   if(bs.options.length>1)bs.selectedIndex=bs.options.length-1;
+   const add=document.createElement('button');add.type='submit';add.className='edit-btn edit-set';add.textContent='Add';add.disabled=editBusy;
+   form.addEventListener('submit',e=>{e.preventDefault();editAsk(e,{op:'add',type:ts.value,value:vi.value,nets:[as.value,bs.value]});});
+   const pair=(...xs)=>{const d=document.createElement('div');d.className='edit-field';d.append(...xs);return d;};
+   form.append(pair(tl,ts),pair(vl,vi),pair(al,as),pair(bl,bs),add);
+   editBox.append(form);
+  }
+  const msg=document.createElement('p');msg.className='edit-msg';msg.setAttribute('aria-live','polite');msg.textContent=editNote;editBox.append(msg);
+ }
+ function drawnNets(){
+  const nets=[...new Set((drawnParts??[]).flatMap(p=>Object.values(p.pins??{})))];
+  return ['0',...nets.filter(n=>n!=='0').sort()];
+ }
+ const pinNames={one:'Pin 1',two:'Pin 2',P:'+',N:'−',A:'Anode',K:'Cathode',C:'Collector',B:'Base',E:'Emitter',D:'Drain',G:'Gate',S:'Source',W:'Wiper',
+  INP:'+ input',INN:'− input',OUT:'Output',COM:'Common',AC1:'AC 1',AC2:'AC 2',P1:'Primary 1',P2:'Primary 2',S1:'Secondary 1',S2:'Secondary 2',VCC:'Supply',GND:'Ground',Y:'Output'};
+ function pinName(type,pin){
+  if(type==='pot'&&pin==='two')return 'Pin 3';
+  if((type==='spdt'||type==='dpdt')&&/^[AB]\d?$/.test(pin))return 'Throw '+pin;
+  if(type==='bridge'&&(pin==='P'||pin==='N'))return pin==='P'?'+ output':'− output';
+  return pinNames[pin]??pin;
+ }
+ editToggle?.addEventListener('click',()=>{editing=!editing;editRef=null;editNote=editing?'Tap a part to move, turn, rewire or delete it. Tap it again to let go. Every change is checked before it shows.':'';renderEdit();});
+ app.addEventListener('studio:drawn',e=>{drawnParts=e.detail?.parts??null;if(editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));renderEdit();});
+ app.addEventListener('studio:pick',e=>{if(editing&&e.detail?.kind==='part'){editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
+  if(!editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
+ app.addEventListener('studio:edit',e=>{
+  const {phase,message,op}=e.detail??{};
+  canUndo=!!e.detail?.canUndo;canRedo=!!e.detail?.canRedo;
+  editBusy=phase==='drawing';
+  editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
+   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
+  if(phase==='done'&&op==='delete')editRef=null;
+  renderEdit();
+ });
  app.addEventListener('studio:retune',({detail:d})=>{
   if(d.phase==='drawing'){keepPick=picked??keepPick;liveNote('Redrawing with '+d.ref+' at '+d.value+'…');}
   else if(d.phase==='simulating'){liveRun=true;liveNote('Running the circuit again…');}

@@ -117,7 +117,7 @@ test('approved landing and validation remain; the Studio advertises only the sup
   const studio = read('circuit-studio/index.html');
   assert.doesNotMatch(studio, /What you can try today/);
   assert.match(studio, /What do you want to build\?/);
-  assert.match(studio, /href="editor\/"/);
+  assert.match(studio, /<button type="button" class="ghost" id="edit-schematic"/);
   assert.match(studio, /simulation-ui\.js/);
   assert.doesNotMatch(studio, /series-worker\.js/);
   assert.doesNotMatch(studio, /Generate from circuit graph|Circuit example|Component values/);
@@ -147,7 +147,7 @@ test('validation points at the corrected run and availability is clear before cl
   assert.match(validation,/href="\.\.\/#featured-startup-waveform">View the corrected startup waveform/);
   assert.match(about,/Interactive Circuit Studio and recorded benchmarks/);
   assert.match(home,/PCB Studio · Coming Later/);
-  assert.match(studio,/Manual editor · Coming Later/);
+  assert.match(studio,/id="edit-schematic"[^>]*>[\s\S]*?Edit drawing<\/button>/);
   assert.match(studio,/data-graph-example>JSON divider graph/);
 });
 

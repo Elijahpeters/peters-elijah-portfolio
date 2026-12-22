@@ -268,3 +268,31 @@ section.graph-generator[aria-label]>.button{margin:0}
 .sim-live-row output{min-width:3em;font:600 14px/1 var(--sans);color:var(--ink);text-align:right}
 .sim-live-row small{flex-basis:100%;font-size:12px;color:var(--sub)}
 .sim-live-msg{margin:6px 0 0;font-size:12.5px;color:var(--sub);min-height:1.2em}
+/* Drawing editor: a compact bar under the schematic, sized for thumbs. */
+#edit-schematic.is-on{background:var(--hot);color:var(--on);border-color:transparent}
+.schem-edit{margin:10px 0 0;padding:12px 14px;border-radius:18px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 78%,transparent);display:grid;gap:10px}
+.edit-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.edit-title{margin:0;font:600 14px/1.3 var(--sans);color:var(--ink)}
+.edit-history,.edit-tools,.edit-pad{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.edit-tools{gap:8px}
+.edit-pad{padding:3px;border:1px solid var(--gline);border-radius:999px}
+.edit-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--gline);border-radius:999px;background:transparent;color:var(--ink);font:600 14px/1 var(--sans);cursor:pointer;transition:background .15s,color .15s,transform .1s}
+.edit-pad .edit-btn{border-color:transparent;padding:0}
+.edit-btn:hover:not(:disabled){background:color-mix(in srgb,var(--hot) 12%,transparent)}
+.edit-btn:active:not(:disabled){transform:scale(.96)}
+.edit-btn:disabled{opacity:.4;cursor:default}
+.edit-btn:focus-visible,.edit-value input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.edit-done{background:var(--hot);color:var(--on);border-color:transparent}
+.edit-done:hover:not(:disabled){background:var(--hot);filter:brightness(1.08)}
+.edit-danger{color:var(--bad)}
+.edit-value{display:flex;align-items:center;gap:8px}
+.edit-value label{font:600 13px/1 var(--sans);color:var(--sub)}
+.edit-value input{flex:1 1 120px;min-width:0;min-height:44px;padding:0 14px;border:1px solid var(--gline);border-radius:12px;background:var(--surface);color:var(--ink);font:500 15px/1 var(--sans)}
+.edit-set{background:var(--hot);color:var(--on);border-color:transparent}
+.edit-msg{margin:0;font-size:12.5px;color:var(--sub);min-height:1.2em}
+@media (max-width:640px){.edit-tools .edit-btn span{display:none}.edit-tools{justify-content:space-between}}
+.edit-wires{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.edit-wire,.edit-field{display:grid;gap:4px;font:600 12.5px/1.2 var(--sans);color:var(--sub)}
+.edit-wire select,.edit-field select,.edit-field input{min-height:44px;padding:0 12px;border:1px solid var(--gline);border-radius:12px;background:var(--surface);color:var(--ink);font:500 15px/1 var(--sans);min-width:0}
+.edit-add{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}
+.edit-add .edit-set{min-height:44px}

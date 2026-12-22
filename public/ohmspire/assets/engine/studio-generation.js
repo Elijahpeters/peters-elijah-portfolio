@@ -26,7 +26,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
   const menu=get('fixture-export'), reason=get('series-unavailable');
-  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null;
+  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[];
   let resetSimulation=()=>{};
   const waveButton=menu.querySelector('[data-export=waveform]');
   const waveNotice=menu.querySelector('.export-items .muted');
@@ -54,8 +54,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
+    history=[];future=[];
     ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:null}));
+    app.dispatchEvent(new CustomEvent('studio:drawn',{detail:null}));
     delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
@@ -254,63 +256,203 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const graph=admitted?.canSimulate?admitted.project.design_inputs:null;
     const parts=graph?graph.components.filter(p=>liveKinds.has(p.type)).map(p=>({ref:p.ref,type:p.type,value:p.value})):[];
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:parts.length?{parts}:null}));
+    const all=admitted?admitted.project.design_inputs.components.filter(p=>p.type!=='ground').map(p=>({ref:p.ref,type:p.type,value:p.value,pins:{...p.pins}})):null;
+    app.dispatchEvent(new CustomEvent('studio:drawn',{detail:all?{parts:all}:null}));
   }
   const tell=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:retune',{detail:{phase,...detail}}));
+  // Every change to a drawn circuit, from a live control or the editor, goes
+  // through the same compiler and integrity gate as a new circuit. A change that
+  // doesn't pass leaves the circuit exactly as it was.
+  const snapshot=row=>({graph:structuredClone(row.project.design_inputs),layout:structuredClone(row.project.layout)});
+  const editState=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:edit',{detail:{phase,canUndo:history.length>0,canRedo:future.length>0,...detail}}));
+  async function apply(row,{graph,layout,relayout,rerun,fail,record=true}){
+    const id=epoch, live=()=>id===epoch&&admitted===row;
+    const controller=tuning=new AbortController();
+    try{
+      gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
+      let result=null;
+      if(layout)try{
+        const fixed={graph,layout};
+        const candidate=await globalThis.compilePrivateSchematic(JSON.stringify(fixed),controller.signal,false);
+        if(!live())return null;
+        result=await gate.verify(candidate,structuredClone(fixed));
+      }catch(err){if(err?.name==='AbortError'||!live())throw err;}
+      if(!result&&relayout){
+        // The change doesn't fit the old placement: lay the circuit out again.
+        const offers=await globalThis.compilePrivateSchematic(JSON.stringify(graph),controller.signal,true);
+        for(const candidate of offers){
+          if(!live())return null;
+          try{result=await gate.verify(candidate,{graph:structuredClone(graph),layout:candidate?.project?.layout});break;}catch{}
+        }
+      }
+      if(!live())return null;
+      if(!result)throw new Error(fail);
+      let blocker;
+      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs,text=>{blocker=text;});
+      if(rerun==='always'&&!selected)throw new Error(fail);
+      const ran=run?.row===row&&run.phase==='completed';
+      if(record){history.push(snapshot(row));if(history.length>40)history.shift();future=[];}
+      for(const dispose of stop)dispose();
+      stop=[];
+      show(result,true);
+      admitted={...result,example:row.example,status:row.status,canSimulate:Boolean(selected),analysisNote:selected?.note??''};
+      app.dataset.revision=result.revision;
+      resetSimulation();
+      const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
+      reason.textContent=selected?'Ready to simulate':unavailable;
+      row.status.textContent=checkedText+(selected?(admitted.analysisNote?' '+admitted.analysisNote:''):' '+unavailable);
+      updateWaveExport('not_run',selected?undefined:unavailable);
+      announce();
+      if(selected&&(rerun==='always'||rerun==='if-ran'&&ran))sim.run();
+      return result;
+    }finally{
+      if(tuning===controller)tuning=null;
+    }
+  }
   async function retune(ref,value){
     const row=admitted;
     if(!row||!row.canSimulate||app.dataset.integrity!=='valid')return;
-    if(tuning){queued={ref,value};return;}
+    if(tuning){queued={kind:'retune',ref,value};return;}
     const graph=structuredClone(row.project.design_inputs);
     const part=graph.components.find(p=>p.ref===ref);
     if(!part||!liveKinds.has(part.type)||part.value===value)return;
     part.value=value;
-    const id=epoch, live=()=>id===epoch&&admitted===row;
-    const controller=tuning=new AbortController();
     tell('drawing',{ref,value});
+    let done=null;
     try{
-      gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy);
-      const fixed={graph,layout:row.project.layout};
-      let result=null;
-      try{
-        const candidate=await globalThis.compilePrivateSchematic(JSON.stringify(fixed),controller.signal,false);
-        if(!live())return;
-        result=await gate.verify(candidate,structuredClone(fixed));
-      }catch(err){if(err?.name==='AbortError'||!live())throw err;}
-      if(!result){
-        // The new label doesn't fit the old placement: lay the circuit out again.
-        const offers=await globalThis.compilePrivateSchematic(JSON.stringify(graph),controller.signal,true);
-        for(const candidate of offers){
-          if(!live())return;
-          try{result=await gate.verify(candidate,{graph:structuredClone(graph),layout:candidate?.project?.layout});break;}catch{}
-        }
-      }
-      if(!live())return;
-      if(!result)throw new Error('Studio couldn’t draw '+ref+' at '+value+' in a way that passes its check, so the circuit stays as it was');
-      const selected=globalThis.resolveStudioSimulation(result.project.design_inputs);
-      if(!selected)throw new Error(ref+' at '+value+' can’t be simulated, so the circuit stays as it was');
-      for(const dispose of stop)dispose();
-      stop=[];
-      show(result,true);
-      admitted={...result,example:row.example,status:row.status,canSimulate:true,analysisNote:selected.note??''};
-      app.dataset.revision=result.revision;
-      resetSimulation();
-      reason.textContent='Ready to simulate';
-      row.status.textContent=checkedText+(admitted.analysisNote?' '+admitted.analysisNote:'');
-      updateWaveExport('not_run');
-      announce();
+      done=await apply(row,{graph,layout:row.project.layout,relayout:true,rerun:'always',
+        fail:'Studio couldn’t draw '+ref+' at '+value+' in a way that passes its check and simulates, so the circuit stays as it was'});
+      if(!done)return;
+      editState('done');
       tell('simulating',{ref,value});
-      sim.run();
     }catch(err){
-      if(!live())return;
+      if(admitted!==row)return;
       tell('failed',{ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||'That change didn’t work').replace(/\.?$/,'.')});
       announce();
-    }finally{
-      if(tuning===controller)tuning=null;
-      const next=queued;queued=null;
-      if(next&&live())void retune(next.ref,next.value);
+    }finally{drain();}
+  }
+  function drain(){
+    const next=queued;queued=null;
+    if(!next||!admitted)return;
+    if(next.kind==='retune')void retune(next.ref,next.value);else void edit(next);
+  }
+  // Editor operations on the drawn circuit. Positions are on the 50-unit grid.
+  const turn=a=>((a%360)+360)%360;
+  async function edit(request){
+    const row=admitted;
+    if(!row||app.dataset.integrity!=='valid')return;
+    if(tuning){queued={kind:'edit',...request};return;}
+    const {op,ref}=request;
+    let graph=structuredClone(row.project.design_inputs), layout=structuredClone(row.project.layout);
+    let relayout=false, fail, record=true, done;
+    const part=graph.components.find(p=>p.ref===ref), place=layout?.placements?.[ref];
+    if(op==='undo'||op==='redo'){
+      const from=op==='undo'?history:future, to=op==='undo'?future:history;
+      const step=from.at(-1);
+      if(!step)return;
+      ({graph,layout}=step);record=false;
+      fail='Studio couldn’t restore that step';
+      try{
+        done=await apply(row,{graph:structuredClone(graph),layout:structuredClone(layout),relayout:true,rerun:'if-ran',fail,record:false});
+        if(done){from.pop();to.push(snapshot(row));editState('done',{op});}
+      }catch(err){editState('failed',{op,message:String(err?.message||fail).replace(/\.?$/,'.')});}
+      finally{drain();}
+      return;
     }
+    if(!part&&op!=='add')return;
+    if(op==='move'){
+      const dx=Math.sign(request.dx||0)*50, dy=Math.sign(request.dy||0)*50;
+      if(!place||(!dx&&!dy))return;
+      place[0]+=dx;place[1]+=dy;
+      const label=layout.label_at?.[ref];if(label){label[0]+=dx;label[1]+=dy;}
+      fail='There’s no room to move '+ref+' that way without touching another part or wire';
+    }else if(op==='rotate'){
+      if(!place)return;
+      place[2]=turn(place[2]+90);
+      // Try the label where it was, then on each side of the part.
+      relayout=false;
+      fail=ref+' doesn’t fit turned that way; try moving it first';
+      const tries=[layout.label_at?.[ref]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y])).filter(Boolean);
+      editState('drawing',{op,ref});
+      try{
+        for(const at of tries){
+          const attempt=structuredClone(layout);
+          if(attempt.label_at?.[ref])attempt.label_at[ref]=[...at];
+          try{done=await apply(row,{graph,layout:attempt,relayout:false,rerun:'if-ran',fail});}
+          catch(err){if(err?.name==='AbortError')throw err;continue;}
+          if(done||admitted!==row)break;
+        }
+        if(admitted===row)throw new Error(fail);
+        editState('done',{op,ref});
+      }catch(err){if(admitted===row)editState('failed',{op,ref,message:String(err?.message||fail).replace(/\.?$/,'.')});}
+      finally{drain();}
+      return;
+    }else if(op==='delete'){
+      if(part.type==='ground')return editState('failed',{op,ref,message:'The ground symbol stays; every circuit needs one.'});
+      const nets=Object.values(part.pins);
+      graph.components=graph.components.filter(p=>p.ref!==ref);
+      delete layout.placements?.[ref];delete layout.label_at?.[ref];
+      const loose=nets.filter(n=>n!=='0'&&graph.components.reduce((k,p)=>k+Object.values(p.pins).filter(x=>x===n).length,0)===1);
+      if(loose.length)return editState('failed',{op,ref,message:'Removing '+ref+' would leave '+loose.join(' and ')+' connected to only one part. Rewire it first, or remove the part on the other end too.'});
+      if(graph.components.filter(p=>p.type!=='ground').length<2)return editState('failed',{op,ref,message:'A circuit needs at least two parts.'});
+      fail='Studio couldn’t draw the circuit without '+ref;
+    }else if(op==='connect'){
+      const {pin,net}=request;
+      if(!Object.hasOwn(part.pins,pin)||typeof net!=='string'||!/^(?:0|[A-Z][A-Z0-9_]{0,15})$/.test(net)||part.pins[pin]===net)return;
+      const old=part.pins[pin];part.pins[pin]=net;
+      if(new Set(Object.values(part.pins)).size<Object.keys(part.pins).length)return editState('failed',{op,ref,message:'That would join two pins of '+ref+' to the same node.'});
+      const count=n=>graph.components.reduce((k,p)=>k+Object.values(p.pins).filter(x=>x===n).length,0);
+      if(old!=='0'&&count(old)===1)return editState('failed',{op,ref,message:old+' would be left connected to only one part. Connect another part to '+old+' first.'});
+      if(net!=='0'&&count(net)===1)return editState('failed',{op,ref,message:net+' is a new node with only this pin on it. Connect a second part to it in the same step by adding or copying a part.'});
+      fail='Studio couldn’t draw '+ref+' with that connection';
+    }else if(op==='duplicate'||op==='add'){
+      let fresh;
+      if(op==='duplicate'){
+        if(part.type==='ground')return;
+        fresh=structuredClone(part);
+      }else{
+        const kinds={resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],ecap:['one','two'],lamp:['one','two'],switch:['one','two'],
+          diode:['A','K'],led:['A','K'],schottky:['A','K'],battery:['P','N'],vdc:['P','N']};
+        const pins=kinds[request.type],nets=request.nets;
+        if(!pins||!Array.isArray(nets)||nets.length!==2||nets[0]===nets[1]||!nets.every(n=>typeof n==='string'&&/^(?:0|[A-Z][A-Z0-9_]{0,15})$/.test(n)))
+          return editState('failed',{op,message:'Pick two different nodes for the new part.'});
+        fresh={ref:'',type:request.type,value:String(request.value??'').trim(),pins:{[pins[0]]:nets[0],[pins[1]]:nets[1]}};
+        const fixed={diode:'Silicon diode',led:'LED',schottky:'Schottky'}[request.type];
+        if(fixed)fresh.value=fixed;
+        if(!fresh.value)return editState('failed',{op,message:'Give the new part a value, for example 1 kΩ.'});
+      }
+      // Next free name with the part's own letter.
+      const stem=(op==='duplicate'?part.ref.match(/^[A-Za-z]+/)?.[0]:{resistor:'R',capacitor:'C',inductor:'L',ecap:'C',lamp:'LP',switch:'S',diode:'D',led:'D',schottky:'D',battery:'BT',vdc:'V'}[fresh.type])??'X';
+      const taken=new Set(graph.components.map(p=>p.ref.toUpperCase()));
+      let k=1;while(taken.has((stem+k).toUpperCase()))k++;
+      fresh.ref=stem+k;delete fresh.modelPart;
+      graph.components.push(fresh);
+      // Put it to the right of the drawing; if that doesn't pass, lay it all out again.
+      const xs=Object.values(layout.placements??{}).map(p=>p[0]),ys=Object.values(layout.placements??{}).map(p=>p[1]);
+      const x=Math.ceil((Math.max(0,...xs)+400)/50)*50,y=Math.round((Math.min(...ys,300))/50)*50;
+      if(layout.placements){layout.placements[fresh.ref]=[x,y,0];layout.label_at[fresh.ref]=[x+140,y-20];layout.sheet=[Math.max(layout.sheet[0],x+600),layout.sheet[1]];}
+      relayout=true;
+      fail='Studio couldn’t draw the circuit with '+fresh.ref+' added';
+    }else if(op==='value'){
+      const value=String(request.value??'').trim();
+      if(!value||value===part.value)return;
+      part.value=value;relayout=true;
+      fail=ref+' can’t be '+value+'. Use the same form as now, for example '+row.project.design_inputs.components.find(p=>p.ref===ref).value;
+    }else return;
+    editState('drawing',{op,ref});
+    try{
+      done=await apply(row,{graph,layout,relayout,rerun:'if-ran',fail,record});
+      if(done)editState('done',{op,ref});
+    }catch(err){
+      if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
+    }finally{drain();}
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
+  app.addEventListener('studio:edit-request',({detail})=>{
+    if(!detail||!['move','rotate','delete','value','connect','duplicate','add','undo','redo'].includes(detail.op))return;
+    if(!['undo','redo','add'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    void edit(detail);
+  });
 
   function download(blob,filename){
     const url=URL.createObjectURL(blob);
