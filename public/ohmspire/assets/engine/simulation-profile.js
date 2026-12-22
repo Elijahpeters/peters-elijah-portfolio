@@ -196,48 +196,48 @@ const blocks={
   and:['SN74LVC1G08','FUNCAND',[
     '.subckt FUNCAND A B Y VP VN',
     'Bdrive SRC VN V={v(VP,VN)*0.25*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCAND'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCAND'
   ]],
   or:['SN74LVC1G32','FUNCOR',[
     '.subckt FUNCOR A B Y VP VN',
     'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
     'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
     'Bdrive SRC VN V={v(VP,VN)*(1-(1-v(HA,VN))*(1-v(HB,VN)))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCOR'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCOR'
   ]],
   nand:['SN74LVC1G00','FUNCNAND',[
     '.subckt FUNCNAND A B Y VP VN',
     'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
     'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
     'Bdrive SRC VN V={v(VP,VN)*(1-v(HA,VN)*v(HB,VN))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNAND'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCNAND'
   ]],
   nor:['SN74LVC1G02','FUNCNOR',[
     '.subckt FUNCNOR A B Y VP VN',
     'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
     'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
     'Bdrive SRC VN V={v(VP,VN)*((1-v(HA,VN))*(1-v(HB,VN)))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNOR'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCNOR'
   ]],
   xor:['SN74LVC1G86','FUNCXOR',[
     '.subckt FUNCXOR A B Y VP VN',
     'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
     'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
     'Bdrive SRC VN V={v(VP,VN)*(v(HA,VN)+v(HB,VN)-2*v(HA,VN)*v(HB,VN))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCXOR'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCXOR'
   ]],
   not:['SN74LVC1G04','FUNCNOT',[
     '.subckt FUNCNOT A Y VP VN',
     'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
     'Bdrive SRC VN V={v(VP,VN)*(1-v(HA,VN))}',
-    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNOT'
+    'Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCNOT'
   ]],
   schmitt:['SN74LVC1G14','FUNCSCH',[
     '.subckt FUNCSCH A Y VP VN',
     'Bctl CTRL VN V={v(A,VN)/max(v(VP,VN),0.1)}',
-    'Rstate VP ST 10k','Sstate ST VN CTRL VN HYS off','Cstate ST VN 100p',
+    'Rstate VPI ST 10k','Sstate ST VN CTRL VN HYS off','Cstate ST VN 100p',
     '.model HYS SW(RON=1 ROFF=1e12 VT=0.5 VH=0.15)',
-    'Bdrive SRC VN V={v(ST,VN)}','Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCSCH'
+    'Bdrive SRC VN V={v(ST,VN)}','Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCSCH'
   ]],
   // Idealised op-amp: open-loop gain 100,000 with one pole at 100 Hz (10 MHz
   // gain-bandwidth), no supply pins, output limited smoothly to ±14 V.
@@ -290,7 +290,8 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
     else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');}
-    else row.across=pins.Y?[pins.Y,pins.GND]:null;
+    else if(pins.Y){row.across=[pins.Y,pins.GND];current('i(v.'+e.toLowerCase()+'.vsy)','Output current');current('i(v.'+e.toLowerCase()+'.vsp)','Supply current');}
+    else row.across=null;
     parts[p.ref]=row;
   }
   return list.length>probeLimit?null:{list,parts,nets};

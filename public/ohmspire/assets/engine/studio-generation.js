@@ -73,7 +73,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     toggle.disabled=flowOn&&count===0;
     toggle.classList.toggle('is-on',live);
     if(label)label.textContent=flowOn&&count===0?'No current flow to show':'Current flow';
-    toggle.title=flowOn&&count===0?'This run did not record the current of every part on any wire.':'Dots move the way the simulated current flows, faster for more current. Relay contacts move as the simulated coil pulls in and drops out.';
+    toggle.title=flowOn&&count===0?'This run did not record the current of every part on any wire.':'Dots follow the simulated current: they move its way, ten times the current moves twice as fast, and they stop where none flows. Relay contacts move as the simulated coil pulls in and drops out.';
     if(pause){pause.hidden=!live;const playing=flowStop[0]?.playing?.()??false;pause.setAttribute('aria-pressed',String(!playing));pause.querySelector('span').textContent=playing?'Pause':'Play';pause.title=playing?'Pause the playback of this run':'Play this run again';pause.querySelector('path')?.setAttribute('d',playing?'M9 6v12M15 6v12':'M8 5l11 7-11 7z');}
     if(clock)clock.hidden=!live;
   }

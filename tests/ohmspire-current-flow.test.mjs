@@ -38,7 +38,7 @@ async function boot() {
   assert.equal(inbox.shift()?.ready, true);
   for (const f of ['netlist-input.js', 'compiler-symbols.js', 'browser-compiler.js', 'auto-layout.js', 'fixture-policy.js', 'current-flow.js'])
     vm.runInContext(file(f).toString(), scope, { filename: f });
-  return async function flows(raw) {
+  return Object.assign(async function flows(raw) {
     const graph = scope.ohmspireCircuitInput.parseGraph(raw);
     const candidate = scope.ohmspireAutoLayout(graph, scope.ohmspireCompilerSymbols, scope.ohmspireCompile, performance.now() + 8000, 1500, 1)[0];
     assert.ok(candidate, raw.title + ': a layout fits');
@@ -49,7 +49,7 @@ async function boot() {
     assert.equal(out.error, undefined, raw.title);
     assert.equal(out.version, 'ngspice-47');
     return scope.studioCurrentFlowRuns(fakeSvg(candidate.svg), graph, scope.reviewPolicy.symbols, profile.probes, out.probe);
-  };
+  }, { scope });
 }
 
 test('current flow follows the simulated currents', { timeout: 60000 }, async () => {
@@ -86,11 +86,47 @@ test('current flow follows the simulated currents', { timeout: 60000 }, async ()
   const lamp = Math.max(...runs.filter(r => r.net === 'L').map(r => Math.abs(r.flow.at(-1))));
   assert.ok(Math.abs(lamp - 2 / 12) < 2e-3, 'lamp current ' + lamp);
 
-  // An op-amp's output current alone doesn't fix its supply currents, so nets
-  // that touch it get no dots rather than a guess.
+  // The idealised op-amp has no supply pins: its inputs draw nothing and its
+  // output current returns through ground inside the model, so the ground
+  // symbol takes it back.
   runs = await flows({ title: 'Follower', components: [
     { ref: 'V1', type: 'vdc', value: '2 V', pins: { P: 'VIN', N: '0' } },
     { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: 'VIN', INN: 'OUT', OUT: 'OUT' } },
     { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'OUT', two: '0' } }, ground] });
-  assert.deepEqual([...new Set(runs.map(r => r.net))], ['0']);
+  assert.deepEqual([...new Set(runs.map(r => r.net))].sort(), ['0', 'OUT', 'VIN']);
+  const out = Math.max(...runs.filter(r => r.net === 'OUT').map(r => Math.abs(r.flow.at(-1))));
+  assert.ok(Math.abs(out - 0.002) < 1e-5, 'output feeds 2 mA into R1: ' + out);
+  assert.ok(runs.filter(r => r.net === 'VIN').every(r => Math.abs(r.flow.at(-1)) < 1e-9), 'the + input draws nothing');
+  // Speed depends on the current alone: ten times the current moves twice as fast.
+  assert.ok(Math.abs(flows.scope.studioFlowSpeed(0.01) / flows.scope.studioFlowSpeed(0.001) - 2) < 0.01);
+  assert.equal(flows.scope.studioFlowSpeed(-0.001), flows.scope.studioFlowSpeed(0.001));
+});
+
+test('current flow reaches motors and logic gates, and follows each current on its own scale', { timeout: 60000 }, async () => {
+  const flows = await boot();
+  // A NOT gate lighting an LED: while its output is high the current comes in on VCC;
+  // once the input goes high the output is low and nothing flows.
+  let runs = await flows({ title: 'NOT gate LED', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'V2', type: 'pulse', value: '0 to 5 V', pins: { P: 'IN', N: '0' } },
+    { ref: 'U1', type: 'not', value: 'SN74LVC1G04', pins: { A: 'IN', GND: '0', Y: 'Y', VCC: 'VCC' } },
+    { ref: 'R1', type: 'resistor', value: '330 Ω', pins: { one: 'Y', two: 'L' } },
+    { ref: 'D1', type: 'led', value: 'LED', pins: { A: 'L', K: '0' } }, ground] });
+  assert.deepEqual([...new Set(runs.map(r => r.net))].sort(), ['0', 'IN', 'L', 'VCC', 'Y']);
+  const vcc = runs.filter(r => r.net === 'VCC'), y = runs.filter(r => r.net === 'Y');
+  const lit = Math.max(...y.map(r => Math.abs(r.flow[50]))), dark = Math.max(...y.map(r => Math.abs(r.flow.at(-1))));
+  assert.ok(lit > 5e-3 && dark < 1e-6, 'LED current ' + lit + ' then ' + dark);
+  assert.ok(Math.abs(Math.max(...vcc.map(r => Math.abs(r.flow[50]))) - lit) < 1e-5, 'a high output draws its current from VCC');
+  assert.ok(runs.filter(r => r.net === 'IN').every(r => r.flow.every(x => Math.abs(x) < 1e-9)), 'the input draws nothing');
+  runs = await flows({ title: 'Motor run', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'A', N: '0' } },
+    { ref: 'M1', type: 'motor', value: '12 V motor', pins: { P: 'A', N: '0' } }, ground] });
+  assert.deepEqual([...new Set(runs.map(r => r.net))].sort(), ['0', 'A']);
+  // Same circuit, ten times the resistance: the current is a tenth, so the dots move at half speed.
+  const speed = async r => { const rs = await flows({ title: 'Lamp ' + r, components: [
+    { ref: 'V1', type: 'vdc', value: '10 V', pins: { P: 'A', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: r, pins: { one: 'A', two: '0' } }, ground] });
+    return flows.scope.studioFlowSpeed(Math.max(...rs.map(x => Math.abs(x.flow.at(-1))))); };
+  const [s1, s10] = [await speed('1 kΩ'), await speed('10 kΩ')];
+  assert.ok(Math.abs(s1 / s10 - 2) < 0.01, `1 kΩ ${s1}/s against 10 kΩ ${s10}/s`);
 });

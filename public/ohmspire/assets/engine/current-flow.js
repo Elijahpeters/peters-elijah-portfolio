@@ -14,7 +14,17 @@ function pinCurrents(part, col) {
   const neg = a => a && a.map(x => -x), add = (a, b) => a && b && a.map((x, i) => x + b[i]);
   const two = (a, b, i) => { if (!i) return null; out[a] = i; out[b] = neg(i); return out; };
   if (['resistor', 'capacitor', 'ecap', 'lamp', 'ldr', 'ntc', 'inductor', 'switch', 'pbno', 'pbnc'].includes(t)) return two('one', 'two', c(0));
-  if (t === 'buzzer') return two('P', 'N', c(0));
+  if (t === 'buzzer' || t === 'motor') return two('P', 'N', c(0));
+  // Ideal op-amp: inputs draw nothing; its output is referenced to ground inside the model, so the
+  // output current returns through the ground symbol (see the ground balance in flowRuns).
+  if (t === 'opamp') { const o = c(0); return o && { INP: o.map(() => 0), INN: o.map(() => 0), OUT: neg(o) }; }
+  // Logic gates: inputs draw nothing, a high output sources from VCC, a low output sinks to GND.
+  if (['and', 'or', 'nand', 'nor', 'xor', 'not', 'schmitt'].includes(t)) {
+    const [o, v] = [c(0), c(1)]; if (!o || !v) return null;
+    const zero = o.map(() => 0), r = { Y: neg(o), VCC: v, GND: o.map((x, i) => x - v[i]), A: zero };
+    if ('B' in part.pins) r.B = zero;
+    return r;
+  }
   if (['vdc', 'vac', 'pulse', 'battery'].includes(t)) return two('P', 'N', c(0));
   if (['diode', 'schottky', 'led', 'zener'].includes(t)) return two('A', 'K', c(0));
   if (t === 'isrc') { const i = c(0); return i && { P: neg(i), N: i }; }
@@ -108,18 +118,25 @@ function flowRuns(svg, graph, symbols, probes, probe) {
   const runs = [];
   for (const [net, edges] of byNet) {
     // Current entering the node at each terminal point.
-    const inject = new Map(); let known = true;
+    const inject = new Map(); let known = true, earth = null;
     for (const part of graph.components) for (const [pin, where] of Object.entries(part.pins)) {
       if (where !== net) continue;
       const into = currents.get(part.ref), place = at.get(part.ref), pos = symbols[part.type]?.pins?.[pin]?.at;
       if (!into || !(pin in into) || !place || !pos) { known = false; break; }
-      if (into[pin] === null) continue;
       const key = place(pos[0], pos[1]);
+      if (into[pin] === null) { earth ??= key; continue; }
       const sum = inject.get(key) ?? new Float64Array(n);
       for (let i = 0; i < n; i++) sum[i] -= into[pin][i];
       inject.set(key, sum);
     }
     if (!known) continue;
+    if (earth !== null) {
+      const rest = new Float64Array(n);
+      for (const a of inject.values()) for (let i = 0; i < n; i++) rest[i] -= a[i];
+      const sum = inject.get(earth) ?? new Float64Array(n);
+      for (let i = 0; i < n; i++) sum[i] += rest[i];
+      inject.set(earth, sum);
+    }
     const adj = new Map();
     for (const [a, b] of edges) {
       if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []);
@@ -182,6 +199,14 @@ function relayContacts(svg, graph, probes, probe) {
   return out;
 }
 
+// Dot speed in drawing units per second for a current in amps. It depends on the current alone,
+// not on the rest of the circuit, so a bigger resistor always means slower dots. Currents span
+// too many decades for speed to be strictly proportional, so it follows the 0.3 power: ten times
+// the current moves twice as fast (1 mA = 200/s, 10 mA = 400/s, 0.1 mA = 100/s), and under 10 nA
+// nothing moves.
+const flowSpeed = amps => Math.min(600, Math.max(6, 200 * Math.pow(Math.abs(amps) / 1e-3, 0.3)));
+globalThis.studioFlowSpeed = flowSpeed; // for tests
+
 // Mount dots on one drawing. Returns a dispose function with count (wire runs
 // that carry dots) and control: pause(on), playing(), and an onTime callback.
 // With reduced motion the run is shown still, at its end, until Play is pressed.
@@ -191,7 +216,7 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
   const runs = flowRuns(svg, graph, symbols, probes, probe), contacts = relayContacts(svg, graph, probes, probe);
   let peak = 0;
   for (const r of runs) for (const x of r.flow) peak = Math.max(peak, Math.abs(x));
-  const dots = runs.length && peak > 1e-12;
+  const floor = Math.max(1e-8, peak * 1e-6), dots = runs.length && peak > 1e-8;
   if (!dots && !contacts.length) return none(0);
   const layer = svg.ownerDocument.createElementNS(NS, 'g');
   layer.setAttribute('class', 'ss-flow'); layer.setAttribute('aria-hidden', 'true');
@@ -213,10 +238,10 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
     while (i < n - 1 && time[i + 1] <= want) i++;
     if (time[i] > want) { i = 0; while (i < n - 1 && time[i + 1] <= want) i++; }
     for (const p of paths) {
-      const r = p.flow[i] / peak, mag = Math.abs(r);
-      if (mag < 0.02) { p.el.style.opacity = '0'; continue; }
+      const x = p.flow[i];
+      if (Math.abs(x) < floor) { p.el.style.opacity = '0'; continue; }
       p.el.style.opacity = '1';
-      p.offset -= Math.sign(r) * (30 + 230 * mag) * dt;
+      p.offset -= Math.sign(x) * flowSpeed(x) * dt;
       p.el.setAttribute('stroke-dashoffset', (p.offset % 70).toFixed(1));
     }
     for (const c of contacts) c.blade.setAttribute('points', c.state[i] < 0.5 ? relayBlade.pulled : relayBlade.released);
