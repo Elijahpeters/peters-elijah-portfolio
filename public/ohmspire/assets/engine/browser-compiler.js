@@ -19,12 +19,12 @@ const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
-const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier'};
+const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317'};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
 const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
   switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms|(?:Closed|Open) ${num}-${num} ms)`,
   pbno:`(?:Released|Held|Held ${num}-${num} ms)`,pbnc:`(?:Released|Held|Held ${num}-${num} ms)`,
-  spdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,dpdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`,xfmr:`${num}:${num}`,lamp:`${num} V ${num} W`,relay:`${num} V relay`};
+  spdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,dpdt:`At (?:A|B|B from ${num} ms|B ${num}-${num} ms)`,pot:`${num} [kM]?Ω at \\p{Nd}{1,3}%`,xfmr:`${num}:${num}`,lamp:`${num} V ${num} W`,relay:`${num} V relay`,vreg:'78(?:05|09|12|15)'};
 const aliases={IN:'VIN',OUT:'VOUT'};
 const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
 class FloatToken {constructor(value){this.value=value;}}

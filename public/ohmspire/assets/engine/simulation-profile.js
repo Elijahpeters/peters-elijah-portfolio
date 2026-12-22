@@ -90,7 +90,7 @@ const supported={
   njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
   pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],
-  relay:['COIL1','COIL2','COM','NO','NC']
+  relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -228,6 +228,7 @@ function probeSet(graph,nodeOf,elemOf){
     if(['resistor','capacitor','ecap','lamp'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
     else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');current('@d'+p.ref.toLowerCase()+'c[id]','Current, − to AC1');current('@d'+p.ref.toLowerCase()+'d[id]','Current, − to AC2');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
+    else if(p.type==='vreg'||p.type==='lm317'){row.across=[pins.OUT,p.type==='vreg'?pins.GND:'0'];current('i(VR'+p.ref+'O)','Output current');current('i(VR'+p.ref+'I)','Input current');}
     else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
@@ -302,7 +303,12 @@ function compileGeneric(graph,reject){
     if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
     for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
-    if(t==='relay'){
+    if(t==='vreg'){
+      if(!/^78(?:05|09|12|15)$/.test(r.value))return reject(r.ref+' needs a 7805, 7809, 7812 or 7815');
+      amount=+r.value.slice(2);
+    }else if(t==='lm317'){
+      if(r.value!=='LM317')return reject('unsupported value for '+r.ref);
+    }else if(t==='relay'){
       const m=/^([0-9]{1,2}(?:\.[0-9]{1,2})?) V relay$/.exec(r.value);
       if(!m||+m[1]<3||+m[1]>48)return reject(r.ref+' needs a coil rating from 3 to 48 V, written like "5 V relay"');
       amount=+m[1];
@@ -566,6 +572,18 @@ function compileGeneric(graph,reject){
         lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
+    }else if(t==='vreg'||t==='lm317'){
+      // Behavioural linear regulator. The output follows its set point until the input is
+      // within 2 V of it, and the input supplies the output current (plus 5 mA quiescent
+      // for the 78xx, or the 50 µA adjust current for the LM317). No current limit, no
+      // thermal shutdown and no minimum load.
+      const x='XR'+name, gnd=t==='vreg'?node(p.GND):'0';
+      const target=t==='vreg'?sf(amount):'v('+node(p.ADJ)+')+1.25';
+      lines.push('VR'+name+'I '+node(p.IN)+' '+x+'I 0','F'+name+' '+x+'I '+gnd+' VR'+name+'O 1',
+        'B'+name+'O '+x+'O '+gnd+' V=max(0,min('+target+',v('+x+'I'+(t==='vreg'?','+gnd:'')+')-2))','VR'+name+'O '+x+'O '+node(p.OUT)+' 0');
+      if(t==='vreg')lines.push('B'+name+'Q '+x+'I '+gnd+' I=5m*min(1,max(0,v('+x+'I,'+gnd+')/3))');
+      else lines.push('I'+name+'A '+x+'I '+node(p.ADJ)+' 50u');
+      notes.add(name+': '+(t==='vreg'?r.value+', '+amount+' V':'LM317, 1.25 V above ADJ, 50 µA out of ADJ')+', 2 V dropout, no current limit or thermal shutdown');
     }else if(t==='relay'){
       // Generic small signal relay: a 0.36 W coil (R = V²/0.36) with a 2 ms L/R time constant.
       // A latch follows the coil current: it pulls in at 75% of the rated coil voltage and

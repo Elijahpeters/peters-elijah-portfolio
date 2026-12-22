@@ -337,3 +337,38 @@ test('batch 6: relay ratings outside 3 to 48 V or in another form are refused', 
       { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'L', two: '0' } },
       { ref: 'R2', type: 'resistor', value: '1 kΩ', pins: { one: 'N', two: '0' } }, ground] }), value);
 });
+
+test('batch 7: 7805 and LM317 regulators hold their outputs and draw their current from the input', { timeout: 60000 }, async t => {
+  const check = await boot();
+  let r = await check({ title: '7805 from 9 V', components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'U1', type: 'vreg', value: '7805', pins: { IN: 'VIN', GND: '0', OUT: 'VOUT' } },
+    { ref: 'C1', type: 'capacitor', value: '100 nF', pins: { one: 'VOUT', two: '0' } },
+    { ref: 'RL', type: 'resistor', value: '50 Ω', pins: { one: 'VOUT', two: '0' } }, ground] });
+  const vo = r.net('VOUT').at(-1), iout = r.cur('U1', 0).at(-1), iin = r.cur('U1', 1).at(-1);
+  assert.ok(Math.abs(vo - 5) < 1e-3, '7805 out ' + vo);
+  assert.ok(Math.abs(iin - iout - 5e-3) < 2e-4, 'input = output + 5 mA quiescent: ' + iin + ' vs ' + iout);
+  assert.ok(Math.abs(-r.cur('V1').at(-1) - iin) < 1e-6, 'the source supplies the input current');
+  t.diagnostic(`7805 from 9 V into 50 Ω: ${vo.toFixed(4)} V, ${(iin * 1e3).toFixed(2)} mA in`);
+
+  r = await check({ title: '7805 in dropout', components: [
+    { ref: 'V1', type: 'vdc', value: '6 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'U1', type: 'vreg', value: '7805', pins: { IN: 'VIN', GND: '0', OUT: 'VOUT' } },
+    { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'VOUT', two: '0' } }, ground] });
+  assert.ok(Math.abs(r.net('VOUT').at(-1) - 4) < 1e-3, 'dropout: 6 V in gives 4 V out');
+
+  r = await check({ title: 'LM317 at 5 V', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'U1', type: 'lm317', value: 'LM317', pins: { IN: 'VIN', ADJ: 'ADJ', OUT: 'VOUT' } },
+    { ref: 'R1', type: 'resistor', value: '240 Ω', pins: { one: 'VOUT', two: 'ADJ' } },
+    { ref: 'R2', type: 'resistor', value: '720 Ω', pins: { one: 'ADJ', two: '0' } },
+    { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'VOUT', two: '0' } }, ground] });
+  // 1.25 V × (1 + 720/240) plus 50 µA of adjust current through 720 Ω.
+  const v317 = r.net('VOUT').at(-1);
+  assert.ok(Math.abs(v317 - 5.036) < 2e-3, 'LM317 out ' + v317);
+  t.diagnostic(`LM317 with 240 Ω and 720 Ω: ${v317.toFixed(4)} V`);
+  await assert.rejects(check({ title: 'Bad regulator', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'U1', type: 'vreg', value: '7806', pins: { IN: 'VIN', GND: '0', OUT: 'VOUT' } },
+    { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'VOUT', two: '0' } }, ground] }));
+});
