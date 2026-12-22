@@ -26,7 +26,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
   const menu=get('fixture-export'), reason=get('series-unavailable');
-  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[], flowOn=true, flowStop=[];
+  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[], flowOn=true, flowPaused=false, flowStop=[];
   let resetSimulation=()=>{};
   const waveButton=menu.querySelector('[data-export=waveform]');
   const waveNotice=menu.querySelector('.export-items .muted');
@@ -56,25 +56,38 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const stopFlow=()=>{for(const f of flowStop.splice(0))f();};
   function startFlow(){
     stopFlow();
-    const toggle=get('flow-schematic'), label=toggle?.querySelector('span');
+    const toggle=get('flow-schematic'), label=toggle?.querySelector('span'), pause=get('flow-pause'), clock=get('flow-time');
     const ready=run?.row===admitted&&run.phase==='completed'&&run.waveforms?.probe&&typeof mountCurrentFlow==='function';
-    if(toggle)toggle.hidden=!ready;
+    for(const el of [toggle,pause,clock])if(el)el.hidden=!ready;
     if(!ready)return;
     let count=0;
-    if(flowOn)for(const svg of drawings){const f=mountCurrentFlow(svg,{graph:admitted.project.design_inputs,symbols:globalThis.reviewPolicy?.symbols??{},probes:run.waveforms.probes,probe:run.waveforms.probe});flowStop.push(f);count=Math.max(count,f.count);}
+    const ms=t=>(t*1e3).toPrecision(3)+' ms';
+    if(flowOn)drawings.forEach((svg,k)=>{
+      const f=mountCurrentFlow(svg,{graph:admitted.project.design_inputs,symbols:globalThis.reviewPolicy?.symbols??{},probes:run.waveforms.probes,probe:run.waveforms.probe,
+        startPaused:flowPaused,onTime:k===0&&clock?t=>{clock.textContent='t = '+ms(t);}:undefined});
+      flowStop.push(f);count=Math.max(count,f.count);
+    });
     if(!toggle)return;
-    if(count<0){toggle.hidden=true;return;}
+    const live=flowOn&&count>0;
     toggle.setAttribute('aria-pressed',String(flowOn));
     toggle.disabled=flowOn&&count===0;
-    toggle.classList.toggle('is-on',flowOn&&count>0);
+    toggle.classList.toggle('is-on',live);
     if(label)label.textContent=flowOn&&count===0?'No current flow to show':'Current flow';
-    toggle.title=flowOn&&count===0?'This run did not record the current of every part on any wire.':'Dots move the way the simulated current flows, faster for more current.';
+    toggle.title=flowOn&&count===0?'This run did not record the current of every part on any wire.':'Dots move the way the simulated current flows, faster for more current. Relay contacts move as the simulated coil pulls in and drops out.';
+    if(pause){pause.hidden=!live;const playing=flowStop[0]?.playing?.()??false;pause.setAttribute('aria-pressed',String(!playing));pause.querySelector('span').textContent=playing?'Pause':'Play';pause.title=playing?'Pause the playback of this run':'Play this run again';pause.querySelector('path')?.setAttribute('d',playing?'M9 6v12M15 6v12':'M8 5l11 7-11 7z');}
+    if(clock)clock.hidden=!live;
   }
   get('flow-schematic')?.addEventListener('click',e=>{if(!e.isTrusted)return;flowOn=!flowOn;startFlow();});
+  get('flow-pause')?.addEventListener('click',e=>{
+    if(!e.isTrusted||!flowStop.length)return;
+    flowPaused=flowStop[0].playing();
+    for(const f of flowStop)f.pause?.(flowPaused);
+    const b=get('flow-pause');b.setAttribute('aria-pressed',String(flowPaused));b.querySelector('span').textContent=flowPaused?'Play':'Pause';b.title=flowPaused?'Play this run again':'Pause the playback of this run';b.querySelector('path')?.setAttribute('d',flowPaused?'M8 5l11 7-11 7z':'M9 6v12M15 6v12');
+  });
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
-    history=[];future=[];stopFlow();{const ft=get("flow-schematic");if(ft)ft.hidden=true;}
+    history=[];future=[];stopFlow();for(const id of ["flow-schematic","flow-pause","flow-time"]){const el=get(id);if(el)el.hidden=true;}
     ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:null}));
     app.dispatchEvent(new CustomEvent('studio:drawn',{detail:null}));

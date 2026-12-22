@@ -42,7 +42,7 @@ async function boot() {
     assert.equal(out.version, 'ngspice-47');
     return {
       profile,
-      time: out.probe.time,
+      time: out.probe.time, out,
       net: n => out.probe.columns['s' + profile.probes.nets[n]],
       cur: (ref, i = 0) => out.probe.columns['s' + profile.probes.parts[ref].currents[i]],
     };
@@ -309,6 +309,9 @@ test('batch 6: a relay pulls in at 75% of its coil rating and drops out after re
   const pull = r.time[L.findIndex(v => v > 6)];
   assert.ok(pull > 0.0045 && pull < 0.0051, 'pull-in at ' + pull);
   assert.match(r.profile.note, /generic 12 V relay, coil 400 Ω/);
+  // The latch is probed so the drawing can follow it: 1 while released, 0 once pulled in.
+  const state = r.profile.probes.parts.K1.state, latch = r.out.probe.columns['s' + state];
+  assert.ok(latch[at(0.001)] > 0.9 && latch.at(-1) < 0.1, 'latch probe follows the contact');
   t.diagnostic(`12 V relay: pulls in at ${(pull * 1e3).toFixed(2)} ms, coil ${(r.cur('K1').at(-1) * 1e3).toFixed(1)} mA at the end`);
 
   r = await check({ title: 'Relay release', components: [

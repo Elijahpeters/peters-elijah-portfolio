@@ -301,7 +301,9 @@ section.graph-generator[aria-label]>.button{margin:0}
 .ss-flow polyline{stroke:var(--hot);opacity:0;transition:opacity .3s}
 #flow-schematic.is-on{background:color-mix(in srgb,var(--hot) 14%,transparent);color:var(--hot);border-color:color-mix(in srgb,var(--hot) 40%,transparent)}
 #flow-schematic:disabled{opacity:.6}
-@media (max-width:700px){#flow-schematic span{display:none}}
+#flow-pause[aria-pressed=true]{color:var(--hot)}
+.flow-time{font:500 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--sub);min-width:6.5em;text-align:right}
+@media (max-width:700px){#flow-schematic span,#flow-pause span{display:none}.flow-time{min-width:5.5em}}
 /* Finishing touches: same layout, smoother feel on phones. */
 .studio-app button,.studio-app summary,.studio-app [role=tab]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .studio-app button:not(:disabled):active,.studio-app summary:active{transform:scale(.97)}

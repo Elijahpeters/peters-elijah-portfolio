@@ -168,17 +168,34 @@ function flowRuns(svg, graph, symbols, probes, probe) {
   return runs;
 }
 
-// Mount dots on one drawing. Returns a dispose function.
-globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, probes, probe }) {
-  const none = count => Object.assign(() => {}, { count });
-  if (!svg || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return none(-1);
-  const runs = flowRuns(svg, graph, symbols, probes, probe);
+// Relay contacts on the drawing follow the simulated latch: 1 is released (NC), 0 pulled in (NO).
+const relayBlade = { released: '50,38 8,-40', pulled: '50,38 92,-40' };
+function relayContacts(svg, graph, probes, probe) {
+  const n = probe?.time?.length ?? 0, out = [];
+  for (const part of graph.components) {
+    if (part.type !== 'relay') continue;
+    const k = probes?.parts?.[part.ref]?.state, col = k === undefined ? null : probe.columns['s' + k];
+    const blade = [...svg.querySelectorAll('.ss-symbols > g[data-ref]')].find(g => g.dataset.ref === part.ref)
+      ?.querySelector('polyline[points="' + relayBlade.released + '"]');
+    if (col?.length === n && blade) out.push({ blade, state: col });
+  }
+  return out;
+}
+
+// Mount dots on one drawing. Returns a dispose function with count (wire runs
+// that carry dots) and control: pause(on), playing(), and an onTime callback.
+// With reduced motion the run is shown still, at its end, until Play is pressed.
+globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, probes, probe, onTime = () => {}, startPaused = false }) {
+  const none = count => Object.assign(() => {}, { count, pause() {}, playing: () => false });
+  if (!svg || !probe?.time?.length) return none(0);
+  const runs = flowRuns(svg, graph, symbols, probes, probe), contacts = relayContacts(svg, graph, probes, probe);
   let peak = 0;
   for (const r of runs) for (const x of r.flow) peak = Math.max(peak, Math.abs(x));
-  if (!runs.length || !(peak > 1e-12)) return none(0);
+  const dots = runs.length && peak > 1e-12;
+  if (!dots && !contacts.length) return none(0);
   const layer = svg.ownerDocument.createElementNS(NS, 'g');
   layer.setAttribute('class', 'ss-flow'); layer.setAttribute('aria-hidden', 'true');
-  const paths = runs.map(r => {
+  const paths = (dots ? runs : []).map(r => {
     const el = svg.ownerDocument.createElementNS(NS, 'polyline');
     el.setAttribute('points', r.points.map(p => p.replace(',', ' ')).join(' '));
     el.setAttribute('fill', 'none'); el.setAttribute('stroke-width', '22'); el.setAttribute('stroke-linecap', 'round');
@@ -186,17 +203,13 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
     layer.append(el);
     return { el, flow: r.flow, offset: 0 };
   });
-  const wires = svg.querySelector('.ss-wires');
-  wires?.after(layer);
-  const time = probe.time, n = time.length, t0 = time[0], span = time[n - 1] - t0, loop = 4000;
-  let last = null, frame = 0, i = 0;
-  const step = now => {
-    if (!layer.isConnected) return;
-    frame = requestAnimationFrame(step);
-    if (svg.ownerDocument.hidden) { last = now; return; }
-    const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000); last = now;
-    // The run plays back over four seconds, then again.
-    const want = t0 + ((now % loop) / loop) * span;
+  svg.querySelector('.ss-wires')?.after(layer);
+  const time = probe.time, n = time.length, t0 = time[0], span = time[n - 1] - t0, loop = 4;
+  const still = startPaused || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // The run plays back over four seconds, then again; the playhead stops while paused.
+  let last = null, frame = 0, i = 0, head = still ? loop * 0.999 : 0, paused = still;
+  const draw = dt => {
+    const want = t0 + (head % loop) / loop * span;
     while (i < n - 1 && time[i + 1] <= want) i++;
     if (time[i] > want) { i = 0; while (i < n - 1 && time[i + 1] <= want) i++; }
     for (const p of paths) {
@@ -206,9 +219,24 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
       p.offset -= Math.sign(r) * (30 + 230 * mag) * dt;
       p.el.setAttribute('stroke-dashoffset', (p.offset % 70).toFixed(1));
     }
+    for (const c of contacts) c.blade.setAttribute('points', c.state[i] < 0.5 ? relayBlade.pulled : relayBlade.released);
+    onTime(time[i]);
   };
+  const step = now => {
+    if (!layer.isConnected) return;
+    frame = requestAnimationFrame(step);
+    if (svg.ownerDocument.hidden) { last = now; return; }
+    const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000); last = now;
+    if (paused) return;
+    head += dt;
+    draw(dt);
+  };
+  draw(0);
   frame = requestAnimationFrame(step);
-  return Object.assign(() => { cancelAnimationFrame(frame); layer.remove(); }, { count: runs.length });
+  return Object.assign(() => {
+    cancelAnimationFrame(frame); layer.remove();
+    for (const c of contacts) c.blade.setAttribute('points', relayBlade.released);
+  }, { count: paths.length + contacts.length, pause(on) { paused = on; last = null; }, playing: () => !paused });
 };
 globalThis.studioCurrentFlowRuns = flowRuns; // for tests
 })();

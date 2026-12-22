@@ -273,7 +273,7 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(p.type==='vreg'||p.type==='lm317'){row.across=[pins.OUT,p.type==='vreg'?pins.GND:'0'];current('i(VR'+p.ref+'O)','Output current');current('i(VR'+p.ref+'I)','Input current');}
     else if(p.type==='ne555'){row.across=[pins.OUT,pins.GND];current('i(VQ'+p.ref+'O)','Output current');current('i(VQ'+p.ref+'V)','Supply current');current('i(VQ'+p.ref+'D)','Discharge current');current('i(VQ'+p.ref+'C)','Control current');}
-    else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');}
+    else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');row.state=add('v(XK'+p.ref+'S)',{kind:'state',ref:p.ref,label:'Contact: 1 released (NC), 0 pulled in (NO)',unit:'',sign:1});}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(p.type==='zener'&&p.modelPart){row.across=[pins.A,pins.K];current('i(VZ'+p.ref+')','Forward current');}
     else if(p.type==='lm358'||p.type==='tl072'){row.across=[pins.OUT,'0'];current('i(VA'+p.ref+'O)','Output current');current('i(VA'+p.ref+'V)','Positive supply current');current('i(VA'+p.ref+'E)','Negative supply current');current('i(VA'+p.ref+'P)','+ input current');current('i(VA'+p.ref+'N)','− input current');}
