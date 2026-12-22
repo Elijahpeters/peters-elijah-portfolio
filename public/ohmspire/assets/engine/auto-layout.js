@@ -7,7 +7,7 @@
 const sources = new Set(['vdc', 'vac', 'pulse', 'isrc', 'battery']);
 const twoPin = {resistor: ['one', 'two'], capacitor: ['one', 'two'], inductor: ['one', 'two'],
   diode: ['A', 'K'], schottky: ['A', 'K'], led: ['A', 'K'], zener: ['A', 'K'], switch: ['one', 'two'], pbno: ['one', 'two'], pbnc: ['one', 'two'],
-  ecap: ['one', 'two'], lamp: ['one', 'two']};
+  ecap: ['one', 'two'], lamp: ['one', 'two'], ldr: ['one', 'two'], ntc: ['one', 'two'], buzzer: ['P', 'N']};
 const diodeLike = new Set(['diode', 'schottky', 'led', 'zener']);
 const snap = n => Math.round(n / 50) * 50;
 const GROUND = '0';

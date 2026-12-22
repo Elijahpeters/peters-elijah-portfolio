@@ -84,7 +84,7 @@ if(box&&go&&out&&app){
   diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',or:'OR gate',nand:'NAND gate',nor:'NOR gate',xor:'XOR gate',not:'NOT gate (inverter)',schmitt:'Schmitt inverter',
   led:'LED',zener:'Zener diode',pnp:'PNP transistor',switch:'switch',pot:'potentiometer',isrc:'current source',
   njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'op-amp',xfmr:'transformer',
-  battery:'battery',ecap:'electrolytic capacitor',lamp:'lamp',bridge:'bridge rectifier',relay:'relay',vreg:'78xx regulator',lm317:'LM317 regulator',ne555:'555 timer',lm358:'LM358 op-amp',tl072:'TL072 op-amp',
+  battery:'battery',ecap:'electrolytic capacitor',lamp:'lamp',bridge:'bridge rectifier',relay:'relay',vreg:'78xx regulator',lm317:'LM317 regulator',ne555:'555 timer',lm358:'LM358 op-amp',tl072:'TL072 op-amp',ldr:'light-dependent resistor',ntc:'NTC thermistor',buzzer:'buzzer',
   pbno:'push button, normally open',pbnc:'push button, normally closed',spdt:'SPDT switch',dpdt:'DPDT switch'};
  // Loaded after this file, so look it up when a message is sent.
  const reader=()=>globalThis.ohmspireCircuitInput;
@@ -93,7 +93,7 @@ if(box&&go&&out&&app){
   return {example:'circuit-project',name:graph.title,structured:JSON.stringify(graph),autoLayout:true,notes,source:{graph},
    parts:graph.components.filter(p=>p.type!=='ground').map(({ref,type,value})=>({ref,type,kind:partName[type],value}))};
  }
- const refPrefix={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I',njfet:'J',pjfet:'J',opamp:'U',xfmr:'T',battery:'B',ecap:'C',lamp:'L',bridge:'D',relay:'K',vreg:'U',lm317:'U',ne555:'U',lm358:'U',tl072:'U',pbno:'S',pbnc:'S',spdt:'S',dpdt:'S'};
+ const refPrefix={vdc:'V',vac:'V',pulse:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I',njfet:'J',pjfet:'J',opamp:'U',xfmr:'T',battery:'B',ecap:'C',lamp:'L',bridge:'D',relay:'K',vreg:'U',lm317:'U',ne555:'U',lm358:'U',tl072:'U',ldr:'R',ntc:'RT',buzzer:'BZ',pbno:'S',pbnc:'S',spdt:'S',dpdt:'S'};
  const validRef=(part,name)=>/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(name)&&name[0].toUpperCase()===(refPrefix[part.type]??part.ref[0].toUpperCase())&&!['SCHEMATIC_RETURN','CONSTRUCTOR'].includes(name.toUpperCase());
  const units={vdc:'V',resistor:'Ω',capacitor:'F',inductor:'H',battery:'V',ecap:'F'};
  const sampleValue={vdc:'31 V',resistor:'39 Ω',capacitor:'10 µF',inductor:'470 µH',vac:'9 V RMS',pulse:'0 to 5 V'};
@@ -114,6 +114,9 @@ if(box&&go&&out&&app){
    return new RegExp(String.raw`^-?\d+(?:\.\d+)? [kmµn]?`+units[part.type]+'$').test(value)?value:null;
   }
   if(part.type==='vac')return /^-?\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
+  if(part.type==='ldr')return /^LDR at \d{1,5}(?:\.\d{1,2})? lux$/.test(value)?value:null;
+  if(part.type==='ntc')return /^\d{1,4}(?:\.\d{1,3})? [kM]?Ω NTC at -?\d{1,3}(?:\.\d)? degC$/.test(value)?value:null;
+  if(part.type==='buzzer')return /^\d{1,2}(?:\.\d{1,2})? V \d{1,3}(?:\.\d)? mA buzzer$/.test(value)?value:null;
   if(part.type==='relay')return /^\d{1,2}(?:\.\d{1,2})? V relay$/.test(value)?value:null;
   if(part.type==='lamp')return /^\d{1,3}(?:\.\d{1,3})? V \d{1,3}(?:\.\d{1,3})? W$/.test(value)?value:null;
   if(part.type==='pulse'){
@@ -708,7 +711,7 @@ if(app&&card&&runBtn){
   diode:'anode to cathode',schottky:'anode to cathode',npn:'collector to emitter',nmos:'drain to source',pmos:'drain to source',motor:'+ to −',and:'output',or:'output',nand:'output',nor:'output',xor:'output',not:'output',schmitt:'output',
   led:'anode to cathode',zener:'anode to cathode',pnp:'emitter to collector',switch:'pin 1 to pin 2',pot:'pin 1 to pin 3',isrc:'+ to −',
   njfet:'drain to source',pjfet:'drain to source',opamp:'output to ground',xfmr:'primary',
-  battery:'+ to −',ecap:'+ to −',lamp:'pin 1 to pin 2',bridge:'+ to −',relay:'coil',vreg:'output to ground',lm317:'output',ne555:'output to ground',lm358:'output',tl072:'output',
+  battery:'+ to −',ecap:'+ to −',lamp:'pin 1 to pin 2',bridge:'+ to −',relay:'coil',vreg:'output to ground',lm317:'output',ne555:'output to ground',lm358:'output',tl072:'output',ldr:'pin 1 to pin 2',ntc:'pin 1 to pin 2',buzzer:'+ to −',
   pbno:'pin 1 to pin 2',pbnc:'pin 1 to pin 2',spdt:'A to B',dpdt:'A1 to B1'};
  function traces(hit){
   const {probe,probes}=lastRun, col=i=>probe.columns[probes.list[i].name], zero=probe.time.map(()=>0);

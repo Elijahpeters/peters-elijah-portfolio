@@ -13,7 +13,8 @@ function pinCurrents(part, col) {
   const c = i => col(i), t = part.type, out = {};
   const neg = a => a && a.map(x => -x), add = (a, b) => a && b && a.map((x, i) => x + b[i]);
   const two = (a, b, i) => { if (!i) return null; out[a] = i; out[b] = neg(i); return out; };
-  if (['resistor', 'capacitor', 'ecap', 'lamp', 'inductor', 'switch', 'pbno', 'pbnc'].includes(t)) return two('one', 'two', c(0));
+  if (['resistor', 'capacitor', 'ecap', 'lamp', 'ldr', 'ntc', 'inductor', 'switch', 'pbno', 'pbnc'].includes(t)) return two('one', 'two', c(0));
+  if (t === 'buzzer') return two('P', 'N', c(0));
   if (['vdc', 'vac', 'pulse', 'battery'].includes(t)) return two('P', 'N', c(0));
   if (['diode', 'schottky', 'led', 'zener'].includes(t)) return two('A', 'K', c(0));
   if (t === 'isrc') { const i = c(0); return i && { P: neg(i), N: i }; }

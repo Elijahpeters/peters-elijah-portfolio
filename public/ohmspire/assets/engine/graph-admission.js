@@ -21,7 +21,10 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     xfmr:/^\d{1,9}(?:\.\d{1,8})?:\d{1,9}(?:\.\d{1,8})?$/,
     lamp:/^\d{1,9}(?:\.\d{1,8})? V \d{1,9}(?:\.\d{1,8})? W$/,
     relay:/^\d{1,9}(?:\.\d{1,8})? V relay$/,
-    vreg:/^78(?:05|09|12|15)$/};
+    vreg:/^78(?:05|09|12|15)$/,
+    ldr:/^LDR at \d{1,9}(?:\.\d{1,8})? lux$/,
+    ntc:/^\d{1,9}(?:\.\d{1,8})? [kM]?Ω NTC at -?\d{1,9}(?:\.\d{1,8})? degC$/,
+    buzzer:/^\d{1,9}(?:\.\d{1,8})? V \d{1,9}(?:\.\d{1,8})? mA buzzer$/};
   const insist=(ok,reason)=>{if(!ok)throw new Error(reason)};
   const keys=(o,required,allowed=[])=>o&&typeof o==='object'&&!Array.isArray(o)&&
     required.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>required.includes(k)||allowed.includes(k));

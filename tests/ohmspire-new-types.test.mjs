@@ -456,3 +456,26 @@ test('batch 10: 1N4733A Zener and LM358 / TL072 op-amps run on openjellybean mod
     t.diagnostic(`${part}, ${vin} in, gain 11: ${vo.toFixed(4)} V`);
   }
 });
+
+test('batch 11: LDR, NTC thermistor and buzzer run at their stated light, temperature and rating', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const r = await check({ title: 'Sensors and buzzer', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'R1', type: 'ldr', value: 'LDR at 100 lux', pins: { one: 'VCC', two: 'L' } },
+    { ref: 'R2', type: 'resistor', value: '10 kΩ', pins: { one: 'L', two: '0' } },
+    { ref: 'RT1', type: 'ntc', value: '10 kΩ NTC at 50 degC', pins: { one: 'VCC', two: 'T' } },
+    { ref: 'R3', type: 'resistor', value: '10 kΩ', pins: { one: 'T', two: '0' } },
+    { ref: 'BZ1', type: 'buzzer', value: '5 V 30 mA buzzer', pins: { P: 'VCC', N: '0' } }, ground] });
+  // LDR: 10 kΩ · 10^-0.7 at 100 lux. NTC: B = 3950 K from 25 °C to 50 °C.
+  const rl = 1e4 * 10 ** -0.7, rt = 1e4 * Math.exp(3950 * (1 / 323.15 - 1 / 298.15));
+  assert.ok(Math.abs(r.net('L').at(-1) - 5e4 / (1e4 + rl)) < 1e-3, 'LDR divider');
+  assert.ok(Math.abs(r.net('T').at(-1) - 5e4 / (1e4 + rt)) < 1e-3, 'NTC divider');
+  assert.ok(Math.abs(r.cur('BZ1').at(-1) - 0.03) < 1e-5, 'buzzer draws its 30 mA');
+  assert.match(r.profile.note, /no sound or oscillation is modelled/);
+  t.diagnostic(`LDR ${rl.toFixed(0)} Ω at 100 lux, NTC ${rt.toFixed(0)} Ω at 50 °C, buzzer 30 mA`);
+  for (const [type, value, pins] of [['ldr', 'LDR at 50000 lux', { one: 'VCC', two: 'X' }], ['ntc', '10 kΩ NTC at 200 degC', { one: 'VCC', two: 'X' }], ['buzzer', '30 V 30 mA buzzer', { P: 'VCC', N: 'X' }]])
+    await assert.rejects(check({ title: 'Out of range', components: [
+      { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VCC', N: '0' } },
+      { ref: 'X1', type, value, pins },
+      { ref: 'R9', type: 'resistor', value: '1 kΩ', pins: { one: 'X', two: '0' } }, ground] }), value);
+});

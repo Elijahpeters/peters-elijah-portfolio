@@ -30,7 +30,7 @@ const partKey=/^[A-Za-z][A-Za-z0-9_]{0,31}(?![\s\S])/;
 const keyword=/^[A-Z][A-Z0-9_]{0,31}(?![\s\S])/;
 const pins={vdc:['P','N'],vac:['P','N'],resistor:['one','two'],inductor:['one','two'],
   capacitor:['one','two'],diode:['A','K'],ground:['REF']};
-const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',battery:'V',ecap:'C',lamp:'R',relay:'K'};
+const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',battery:'V',ecap:'C',lamp:'R',relay:'K',ldr:'R',ntc:'R',buzzer:'R'};
 const bridgeId='bridge-rectifier-transient-v1';
 function referenceMembers(graph){
   if(graph?.schema!==1||!Array.isArray(graph.components)||![4,8].includes(graph.components.length))return null;
@@ -92,7 +92,8 @@ const supported={
   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],
   relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],
   ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'],
-  lm358:['INP','INN','VCC','VEE','OUT'],tl072:['INP','INN','VCC','VEE','OUT']
+  lm358:['INP','INN','VCC','VEE','OUT'],tl072:['INP','INN','VCC','VEE','OUT'],
+  ldr:['one','two'],ntc:['one','two'],buzzer:['P','N']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -266,7 +267,8 @@ function probeSet(graph,nodeOf,elemOf){
     if(p.type==='ground')continue;
     const e=elemOf(p),pins=p.pins,row={type:p.type,pins:{...pins},current:null,currents:[]};
     const current=(expr,label,sign=1)=>{const i=add(expr,{kind:'current',ref:p.ref,label,unit:'A',sign});row.currents.push(i);row.current??=i;};
-    if(['resistor','capacitor','ecap','lamp'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
+    if(p.type==='buzzer'){row.across=[pins.P,pins.N];current('@'+e.toLowerCase()+'[i]','Current');}
+    else if(['resistor','capacitor','ecap','lamp','ldr','ntc'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
     else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');current('@d'+p.ref.toLowerCase()+'c[id]','Current, − to AC1');current('@d'+p.ref.toLowerCase()+'d[id]','Current, − to AC2');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(p.type==='vreg'||p.type==='lm317'){row.across=[pins.OUT,p.type==='vreg'?pins.GND:'0'];current('i(VR'+p.ref+'O)','Output current');current('i(VR'+p.ref+'I)','Input current');}
@@ -349,7 +351,23 @@ function compileGeneric(graph,reject){
     if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
     for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
-    if(t==='vreg'){
+    if(t==='ldr'){
+      // Generic GL5528-class LDR: 10 kΩ at 10 lux, gamma 0.7, so R = 10 kΩ · (lux / 10)^-0.7.
+      const m=/^LDR at ([0-9]{1,5}(?:\.[0-9]{1,2})?) lux$/.exec(r.value);
+      if(!m||+m[1]<0.1||+m[1]>10000)return reject(r.ref+' needs a light level from 0.1 to 10000 lux, written like "LDR at 100 lux"');
+      amount=Math.min(1e6,1e4*(+m[1]/10)**-0.7);
+    }else if(t==='ntc'){
+      // Beta model with B = 3950 K: R = R25 · exp(B · (1/T − 1/298.15 K)), no self-heating.
+      const m=/^([0-9]{1,4}(?:\.[0-9]{1,3})?) ([kM]?)Ω NTC at (-?[0-9]{1,3}(?:\.[0-9])?) degC$/.exec(r.value);
+      const r25=m?+m[1]*({'':1,k:1e3,M:1e6})[m[2]]:0;
+      if(!m||r25<100||r25>1e6||+m[3]<-40||+m[3]>125)return reject(r.ref+' needs 100 Ω to 1 MΩ at 25 °C and a temperature from -40 to 125 °C, written like "10 kΩ NTC at 50 degC"');
+      amount=r25*Math.exp(3950*(1/(+m[3]+273.15)-1/298.15));
+    }else if(t==='buzzer'){
+      // An active buzzer drawn as its rated current at its rated voltage: R = V / I.
+      const m=/^([0-9]{1,2}(?:\.[0-9]{1,2})?) V ([0-9]{1,3}(?:\.[0-9])?) mA buzzer$/.exec(r.value);
+      if(!m||+m[1]<1.5||+m[1]>24||+m[2]<1||+m[2]>100)return reject(r.ref+' needs a rating from 1.5 to 24 V and 1 to 100 mA, written like "5 V 30 mA buzzer"');
+      amount=+m[1]/(+m[2]/1000);
+    }else if(t==='vreg'){
       if(!/^78(?:05|09|12|15)$/.test(r.value))return reject(r.ref+' needs a 7805, 7809, 7812 or 7815');
       amount=+r.value.slice(2);
     }else if(t==='lm317'||t==='ne555'||t==='lm358'||t==='tl072'){
@@ -632,6 +650,11 @@ function compileGeneric(graph,reject){
         lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
+    }else if(t==='ldr'||t==='ntc'||t==='buzzer'){
+      lines.push('R'+name+' '+ports.map(node).join(' ')+' '+sf(amount));
+      const ohms=Number(amount.toPrecision(4));
+      notes.add(name+': '+(t==='ldr'?'generic LDR (10 kΩ at 10 lux, gamma 0.7), '+ohms+' Ω at this light level, no response time':
+        t==='ntc'?'NTC thermistor (B = 3950 K), '+ohms+' Ω at this temperature, no self-heating':'active buzzer as its rated current, '+ohms+' Ω; no sound or oscillation is modelled'));
     }else if(t==='vreg'||t==='lm317'){
       // Behavioural linear regulator. The output follows its set point until the input is
       // within 2 V of it, and the input supplies the output current (plus 5 mA quiescent
