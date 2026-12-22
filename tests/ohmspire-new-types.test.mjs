@@ -425,3 +425,34 @@ test('batch 9: OR, NAND, NOR, XOR and NOT gates follow their truth tables', { ti
   });
   t.diagnostic('AND, OR, NAND, NOR, XOR and NOT matched their truth tables over all four input rows');
 });
+
+test('batch 10: 1N4733A Zener and LM358 / TL072 op-amps run on openjellybean models', { timeout: 60000 }, async t => {
+  const check = await boot();
+  // 12 V through 150 Ω puts about 46 mA into the 1N4733A, close to its 49 mA test current.
+  let r = await check({ title: '1N4733A shunt', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '150 Ω', pins: { one: 'VIN', two: 'Z' } },
+    { ref: 'D1', type: 'zener', value: '5.1 V Zener', modelPart: '1N4733A', pins: { A: '0', K: 'Z' } }, ground] });
+  const vz = r.net('Z').at(-1), iz = -r.cur('D1').at(-1);
+  assert.ok(vz > 5.0 && vz < 5.15 && iz > 0.04 && iz < 0.05, '1N4733A ' + vz + ' V at ' + iz + ' A');
+  assert.match(r.profile.note, /1N4733A datasheet-fitted model/);
+  await assert.rejects(check({ title: 'Wrong voltage', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '150 Ω', pins: { one: 'VIN', two: 'Z' } },
+    { ref: 'D1', type: 'zener', value: '6.2 V Zener', modelPart: '1N4733A', pins: { A: '0', K: 'Z' } }, ground] }));
+  t.diagnostic(`1N4733A: ${vz.toFixed(3)} V at ${(iz * 1e3).toFixed(1)} mA`);
+  for (const [part, vin, want] of [['LM358', '100 mV', 1.1], ['TL072', '100 mV', 1.1], ['LM358', '2 V', 10.32]]) {
+    r = await check({ title: part + ' gain 11', components: [
+      { ref: 'VP', type: 'vdc', value: '12 V', pins: { P: 'VCC', N: '0' } },
+      { ref: 'VN', type: 'vdc', value: '12 V', pins: { P: '0', N: 'VEE' } },
+      { ref: 'VI', type: 'vdc', value: vin, pins: { P: 'IN', N: '0' } },
+      { ref: 'U1', type: part.toLowerCase(), value: part, pins: { INP: 'IN', INN: 'FB', VCC: 'VCC', VEE: 'VEE', OUT: 'OUT' } },
+      { ref: 'RF', type: 'resistor', value: '10 kΩ', pins: { one: 'OUT', two: 'FB' } },
+      { ref: 'RG', type: 'resistor', value: '1 kΩ', pins: { one: 'FB', two: '0' } },
+      { ref: 'RL', type: 'resistor', value: '10 kΩ', pins: { one: 'OUT', two: '0' } }, ground] });
+    const vo = r.net('OUT').at(-1);
+    // Gain 11 holds at 100 mV in; at 2 V in the LM358 saturates about 1.5 V below its 12 V rail.
+    assert.ok(Math.abs(vo - want) < 0.05, part + ' with ' + vin + ' in: ' + vo);
+    t.diagnostic(`${part}, ${vin} in, gain 11: ${vo.toFixed(4)} V`);
+  }
+});

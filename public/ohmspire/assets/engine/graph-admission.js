@@ -7,7 +7,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
   const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
   const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
-  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555'};
+  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/,
@@ -48,7 +48,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       insist(keys(p,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart'])&&refIdentity(p.ref)&&!foldedRefs.has(p.ref.toUpperCase())&&
         typeof p.type==='string'&&Object.hasOwn(bank,p.type)&&typeof p.value==='string'&&
         /^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%:-]{0,23}$/.test(p.value)&&p.value===p.value.trim(),'Invalid designator, symbol or component value');
-      insist(!Object.hasOwn(p,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet'}[p.modelPart]===p.type),'Unsupported part-specific simulation model');
+      insist(!Object.hasOwn(p,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet','1N4733A':'zener','1N4742A':'zener','BZX79C3V3':'zener','BZX79C4V7':'zener','BZX79C5V1':'zener','BZX79C5V6':'zener','BZX79C6V2':'zener','BZX79C9V1':'zener','BZX79C12':'zener','BZX79C15':'zener'}[p.modelPart]===p.type),'Unsupported part-specific simulation model');
       insist(!Object.hasOwn(descriptions,p.type)||p.value===descriptions[p.type],'Unverified part or mismatched symbol descriptor');
       insist(!Object.hasOwn(stimulus,p.type)||stimulus[p.type].test(p.value),'Unsupported stimulus or motor label');
       insist(!(Object.hasOwn(p,'pulsePeriodUs')&&(p.type!=='pulse'||p.heldStep===true||!Number.isInteger(p.pulsePeriodUs)||p.pulsePeriodUs<101||p.pulsePeriodUs>100000||(p.pulseHighUs??Math.floor(p.pulsePeriodUs/2))>= p.pulsePeriodUs)),'Invalid pulse period');
@@ -67,7 +67,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         p.type==='xfmr'&&p.pins.P1!==p.pins.P2&&p.pins.S1!==p.pins.S2||
       p.type==='dpdt'&&![p.pins.A1,p.pins.B1].includes(p.pins.COM1)&&![p.pins.A2,p.pins.B2].includes(p.pins.COM2)&&p.pins.COM1!==p.pins.COM2||
       p.type==='relay'&&p.pins.COIL1!==p.pins.COIL2&&new Set([p.pins.COM,p.pins.NO,p.pins.NC]).size===3&&[p.pins.NO,p.pins.NC].every(n=>n!==p.pins.COIL1&&n!==p.pins.COIL2)||
-      p.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||p.pins[a]!==p.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(p.pins));
+      p.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||p.pins[a]!==p.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(p.pins))||
+      ['lm358','tl072'].includes(p.type)&&p.pins.INP!==p.pins.INN&&(p.pins.OUT===p.pins.INN||p.pins.OUT===p.pins.INP)&&new Set([p.pins.INP,p.pins.INN,p.pins.VCC,p.pins.VEE]).size===4;
       insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||new Set(nets).size===nets.length),'Invalid net name or local pin short');
       if(p.type==='ground'){
         grounds++;insist(p.pins.REF==='0'&&p.value==='0 V','Invalid reference symbol');

@@ -45,6 +45,10 @@ function pinCurrents(part, col) {
     const [o, i] = [c(0), c(1)]; if (!o || !i) return null;
     return { IN: i, OUT: neg(o), [t === 'vreg' ? 'GND' : 'ADJ']: o.map((x, k) => x - i[k]) };
   }
+  if (t === 'lm358' || t === 'tl072') {
+    const [o, v, e, ip, im] = [0, 1, 2, 3, 4].map(c); if (![o, v, e, ip, im].every(Boolean)) return null;
+    return { OUT: neg(o), VCC: v, VEE: e, INP: ip, INN: im };
+  }
   if (t === 'ne555') {
     const [o, v, d, k] = [c(0), c(1), c(2), c(3)]; if (!o || !v || !d || !k) return null;
     const zero = o.map(() => 0);

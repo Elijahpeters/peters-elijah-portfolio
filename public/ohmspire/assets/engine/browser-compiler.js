@@ -19,7 +19,7 @@ const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
-const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555'};
+const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
 const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
   switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms|(?:Closed|Open) ${num}-${num} ms)`,
@@ -125,7 +125,7 @@ function validateElectricalGraph(graph,bank){
   require(Array.isArray(parts)&&parts.length>=2&&parts.length<=24,'Component budget exceeded');
   for(const item of parts){
     fields(item,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart']);
-    require(!Object.hasOwn(item,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet'}[item.modelPart]===item.type),'Unsupported part-specific simulation model');
+    require(!Object.hasOwn(item,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet','1N4733A':'zener','1N4742A':'zener','BZX79C3V3':'zener','BZX79C4V7':'zener','BZX79C5V1':'zener','BZX79C5V6':'zener','BZX79C6V2':'zener','BZX79C9V1':'zener','BZX79C12':'zener','BZX79C15':'zener'}[item.modelPart]===item.type),'Unsupported part-specific simulation model');
     for(const k of ['pulseRiseUs','pulseFallUs'])require(!Object.hasOwn(item,k)||(item.type==='pulse'&&(!item.heldStep||k!=='pulseFallUs')&&Number.isInteger(item[k])&&item[k]>=1&&item[k]<=100000),'Invalid pulse edge time');
     require(!(item.pulsePeriodUs!==undefined&&(item.pulseRiseUs!==undefined||item.pulseFallUs!==undefined)&&( item.pulseHighUs??Math.floor(item.pulsePeriodUs/2))+(item.pulseRiseUs??.1)+(item.pulseFallUs??.1)>=item.pulsePeriodUs),'Pulse high time plus both edges must fit the period');
     require(!Object.hasOwn(item,'pulseDelayUs')||!(item.type!=='pulse'||!Number.isInteger(item.pulseDelayUs)||item.pulseDelayUs<0||item.pulseDelayUs>100000||(!item.heldStep&&!Object.hasOwn(item,'pulseHighUs')&&!Object.hasOwn(item,'pulsePeriodUs'))),'Invalid pulse delay');
@@ -147,7 +147,8 @@ function validateElectricalGraph(graph,bank){
       type==='xfmr'&&pins.P1!==pins.P2&&pins.S1!==pins.S2||
       type==='dpdt'&&![pins.A1,pins.B1].includes(pins.COM1)&&![pins.A2,pins.B2].includes(pins.COM2)&&pins.COM1!==pins.COM2||
       type==='relay'&&pins.COIL1!==pins.COIL2&&new Set([pins.COM,pins.NO,pins.NC]).size===3&&[pins.NO,pins.NC].every(n=>n!==pins.COIL1&&n!==pins.COIL2)||
-      type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||pins[a]!==pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(pins));
+      type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||pins[a]!==pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(pins))||
+      ['lm358','tl072'].includes(type)&&pins.INP!==pins.INN&&(pins.OUT===pins.INN||pins.OUT===pins.INP)&&new Set([pins.INP,pins.INN,pins.VCC,pins.VEE]).size===4;
     if(!diodeConnected&&new Set(nets).size!==nets.length){
       const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
       const roles=Object.keys(pins).filter(role=>pins[role]===shared);

@@ -91,7 +91,8 @@ const supported={
   pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],
   relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],
-  ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC']
+  ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'],
+  lm358:['INP','INN','VCC','VEE','OUT'],tl072:['INP','INN','VCC','VEE','OUT']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -172,6 +173,11 @@ const zenerModel=v=>['DZ'+String(v).replace('.','V'),'.model DZ'+String(v).repla
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+// openjellybean 0.7.0 (MIT) zener and op-amp subcircuits, copied unchanged.
+const fittedZeners=Object.freeze({'1N4733A':[5.1,[".subckt 1N4733A_OJ a k", "X1 a k ZENER_OJ params: VZ=5.1 IZT=49m RZ=7 NK=2", ".ends"]],'1N4742A':[12,[".subckt 1N4742A_OJ a k", "X1 a k ZENER_OJ params: VZ=12 IZT=21m RZ=9 NK=1", ".ends"]],'BZX79C3V3':[3.3,[".subckt BZX79C3V3_OJ a k", "X1 a k ZENER_OJ params: VZ=3.3 IZT=5m RZ=85 NK=3", ".ends"]],'BZX79C4V7':[4.7,[".subckt BZX79C4V7_OJ a k", "X1 a k ZENER_OJ params: VZ=4.7 IZT=5m RZ=50 NK=2.5", ".ends"]],'BZX79C5V1':[5.1,[".subckt BZX79C5V1_OJ a k", "X1 a k ZENER_OJ params: VZ=5.1 IZT=5m RZ=40 NK=2", ".ends"]],'BZX79C5V6':[5.6,[".subckt BZX79C5V6_OJ a k", "X1 a k ZENER_OJ params: VZ=5.6 IZT=5m RZ=15 NK=1.5", ".ends"]],'BZX79C6V2':[6.2,[".subckt BZX79C6V2_OJ a k", "X1 a k ZENER_OJ params: VZ=6.2 IZT=5m RZ=6 NK=1", ".ends"]],'BZX79C9V1':[9.1,[".subckt BZX79C9V1_OJ a k", "X1 a k ZENER_OJ params: VZ=9.1 IZT=5m RZ=6 NK=1", ".ends"]],'BZX79C12':[12,[".subckt BZX79C12_OJ a k", "X1 a k ZENER_OJ params: VZ=12 IZT=5m RZ=10 NK=1", ".ends"]],'BZX79C15':[15,[".subckt BZX79C15_OJ a k", "X1 a k ZENER_OJ params: VZ=15 IZT=5m RZ=10 NK=1", ".ends"]]});
+const zenerBase=[".subckt ZENER_OJ a k params: VZ=5.1 IZT=5m RZ=40 NK=1.5", ".param RSER={max(RZ - NK*0.025865/IZT, 0.01)}", ".param VOFS={VZ - IZT*RSER - NK*0.025865*ln(IZT/1e-12)}", "Df  a k dfwd", "Vof k n1 {VOFS}", "Dbk n1 n2 dknee", "Rz  n2 a {RSER}", ".model dfwd  D(IS=3n N=1.8 RS=0.5 CJO=40p VJ=0.75 M=0.4 TT=50n)", ".model dknee D(IS=1e-12 N={NK})", ".ends ZENER_OJ"];
+const realOpamps=Object.freeze({"LM358": ["LM358_OJ", [".subckt LM358_OJ inp inn vcc vee out", "X1 inp inn vcc vee out OPAMP_OJ params: GBW=0.8e6 SR=0.3e6 AOL=100k IB=-20n", "+ RIN=10Meg CIN=3p ISC=30m IQ=0.35m VOH=1.5 VOL=0.02 ROUT=100 FP2=1.5e6", ".ends LM358_OJ"]], "TL072": ["TL07X_OJ", [".subckt TL07X_OJ inp inn vcc vee out", "X1 inp inn vcc vee out OPAMP_OJ params: GBW=3.5e6 SR=13e6 AOL=200k IB=30p", "+ RIN=1e12 CIN=3p ISC=30m IQ=1.4m VOH=1.5 VOL=1.5 ROUT=100 FP2=4.5e6", ".ends TL07X_OJ"]]});
+const opampBase=[".subckt OPAMP_OJ inp inn vcc vee out params: GBW=3e6 SR=13e6 AOL=200k", "+ VOS=0 IB=30p RIN=1e12 CIN=3p ISC=30m IQ=1.4m VOH=1.5 VOL=1.5 ROUT=100 FP2=4.5e6", ".param CC=1n", ".param IMAX={SR*CC}", ".param GM={6.2831853*GBW*CC}", ".param VLIN={IMAX/GM}", "Bmid mid 0 V={(V(vcc)+V(vee))/2}", "Iq   vcc vee {IQ}", "Vos  inp inp1 {VOS}", "Ibp  inp mid {IB}", "Ibn  inn mid {IB}", "Rin  inp1 inn {RIN}", "Cinp inp1 mid {CIN}", "Cinn inn mid {CIN}", "Bg   mid int I={IMAX}*tanh((V(inp1)-V(inn))/{VLIN})", "Cc   int mid {CC}", "Rint int mid {AOL/GM}", "Bhi  nhi 0 V=V(vcc)-{VOH}", "Blo  nlo 0 V=V(vee)+{VOL}", "Dhi  int nhi dclamp", "Dlo  nlo int dclamp", "E2   p2a 0 int 0 1", "Rp2  p2a p2 1k", "Cp2  p2 0 {1/(6.2831853*FP2*1k)}", "Bx   x 0 V=(V(p2)-V(out))/({ROUT}*{ISC})", "Bsrc vcc out I={ISC}*0.5*(abs(V(x))+V(x))/pwr(1+V(x)*V(x)*V(x)*V(x),0.25)", "Bsnk out vee I={ISC}*0.5*(abs(V(x))-V(x))/pwr(1+V(x)*V(x)*V(x)*V(x),0.25)", ".model dclamp D(IS=1e-15 N=0.02)", ".ends OPAMP_OJ"];
 const fittedModels=Object.freeze({
   '1N4148':['diode', '1N4148_OJ', [".model 1N4148_OJ D(IS=2.9n N=1.85 RS=0.9 BV=100 IBV=100u","+ CJO=2p VJ=0.5 M=0.33 TT=2.5n EG=1.11 XTI=3)"]],
   '1N5819':['schottky', '1N5819_OJ', [".model 1N5819_OJ D(IS=1.6u N=1.05 RS=0.057 BV=40 IBV=1m","+ CJO=300p VJ=0.5 M=0.45 TT=0 EG=0.69 XTI=2)"]],
@@ -267,6 +273,8 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='ne555'){row.across=[pins.OUT,pins.GND];current('i(VQ'+p.ref+'O)','Output current');current('i(VQ'+p.ref+'V)','Supply current');current('i(VQ'+p.ref+'D)','Discharge current');current('i(VQ'+p.ref+'C)','Control current');}
     else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
+    else if(p.type==='zener'&&p.modelPart){row.across=[pins.A,pins.K];current('i(VZ'+p.ref+')','Forward current');}
+    else if(p.type==='lm358'||p.type==='tl072'){row.across=[pins.OUT,'0'];current('i(VA'+p.ref+'O)','Output current');current('i(VA'+p.ref+'V)','Positive supply current');current('i(VA'+p.ref+'E)','Negative supply current');current('i(VA'+p.ref+'P)','+ input current');current('i(VA'+p.ref+'N)','− input current');}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
     else if(['switch','pbno','pbnc'].includes(p.type)){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
     else if(p.type==='spdt'){row.across=[pins.A,pins.B];current('i(VS'+p.ref+'A)','Current, common to A');current('i(VS'+p.ref+'B)','Current, common to B');}
@@ -324,7 +332,8 @@ function compileGeneric(graph,reject){
       r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2||
       r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2||
       r.type==='relay'&&r.pins.COIL1!==r.pins.COIL2&&new Set([r.pins.COM,r.pins.NO,r.pins.NC]).size===3&&[r.pins.NO,r.pins.NC].every(n=>n!==r.pins.COIL1&&n!==r.pins.COIL2)||
-      r.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||r.pins[a]!==r.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(r.pins));
+      r.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||r.pins[a]!==r.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(r.pins))||
+      ['lm358','tl072'].includes(r.type)&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)&&new Set([r.pins.INP,r.pins.INN,r.pins.VCC,r.pins.VEE]).size===4;
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     // A battery runs as an ideal DC source and an electrolytic as an ideal capacitor.
@@ -343,8 +352,8 @@ function compileGeneric(graph,reject){
     if(t==='vreg'){
       if(!/^78(?:05|09|12|15)$/.test(r.value))return reject(r.ref+' needs a 7805, 7809, 7812 or 7815');
       amount=+r.value.slice(2);
-    }else if(t==='lm317'||t==='ne555'){
-      if(r.value!==(t==='lm317'?'LM317':'NE555'))return reject('unsupported value for '+r.ref);
+    }else if(t==='lm317'||t==='ne555'||t==='lm358'||t==='tl072'){
+      if(r.value!==({lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'})[t])return reject('unsupported value for '+r.ref);
     }else if(t==='relay'){
       const m=/^([0-9]{1,2}(?:\.[0-9]{1,2})?) V relay$/.exec(r.value);
       if(!m||+m[1]<3||+m[1]>48)return reject(r.ref+' needs a coil rating from 3 to 48 V, written like "5 V relay"');
@@ -500,8 +509,8 @@ function compileGeneric(graph,reject){
   // the last grid point cannot put it beyond tstop and drop a whole sample.
   const outputIntervals=Math.ceil(end/tstep-1e-9);
   const outputStep=(end/outputIntervals*(1-4e-13)).toExponential(16);
-  const chosen=['and','or','nand','nor','xor','not','schmitt'].flatMap(byType)[0]??byType('motor')[0]??byType('opamp')[0]??byType('npn')[0]??half[0];
-  if(chosen?.t==='opamp'){observation='v('+node(chosen.r.pins.OUT)+')';quantity='Op-amp output';}
+  const chosen=['and','or','nand','nor','xor','not','schmitt'].flatMap(byType)[0]??byType('motor')[0]??['opamp','lm358','tl072'].flatMap(byType)[0]??byType('npn')[0]??half[0];
+  if(['opamp','lm358','tl072'].includes(chosen?.t)){observation='v('+node(chosen.r.pins.OUT)+')';quantity='Op-amp output';}
   else if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
   else if(['and','or','nand','nor','xor','not','schmitt'].includes(chosen?.t)){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
   else if(chosen?.t==='npn'){
@@ -563,11 +572,25 @@ function compileGeneric(graph,reject){
       // Current leaves P into the circuit; the 0 V source reads it back.
       lines.push('I'+name+' '+node(p.N)+' XI'+name+' DC '+sf(amount),'VI'+name+' XI'+name+' '+node(p.P)+' 0');
       notes.add('ideal DC current source');
+    }else if(t==='zener'&&r.modelPart){
+      const [vz,definition]=fittedZeners[r.modelPart];
+      if(vz!==amount)return reject(r.ref+' is a '+r.modelPart+', which is a '+vz+' V Zener');
+      models.set('ZENER_OJ',zenerBase);models.set(r.modelPart+'_OJ',definition);
+      lines.push('VZ'+name+' '+node(p.A)+' XZ'+name+' 0','X'+name+' XZ'+name+' '+node(p.K)+' '+r.modelPart+'_OJ');
+      notes.add(describeFit(r));
     }else if(t==='zener'){
       const [model,definition]=zenerModel(amount);
       models.set(model,[definition]);
       lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
       notes.add('generic Zener, breakdown at its labelled voltage at 5 mA');
+    }else if(t==='lm358'||t==='tl072'){
+      // One amplifier section; 0 V sources read every pin current.
+      const [model,definition]=realOpamps[r.value];
+      models.set('OPAMP_OJ',opampBase);models.set(model,definition);
+      const x='XA'+name;
+      lines.push('VA'+name+'P '+node(p.INP)+' '+x+'P 0','VA'+name+'N '+node(p.INN)+' '+x+'N 0','VA'+name+'V '+node(p.VCC)+' '+x+'V 0',
+        'VA'+name+'E '+node(p.VEE)+' '+x+'E 0','VA'+name+'O '+x+'O '+node(p.OUT)+' 0','X'+name+' '+[x+'P',x+'N',x+'V',x+'E',x+'O',model].join(' '));
+      notes.add(name+': '+r.value+' openjellybean model, one section (not a manufacturer model; no input common-mode limits)');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
       const ordered=t==='motor'||t==='opamp'?ports:['and','or','nand','nor','xor'].includes(t)?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
@@ -687,7 +710,7 @@ function compileGeneric(graph,reject){
 }
 function admit(graph,reject){
   const tagged=Array.isArray(graph?.components)?graph.components.filter(p=>p&&Object.hasOwn(p,'modelPart')):[];
-  if(tagged.some(p=>!fittedFor(p)))return reject('unsupported part-specific simulation model');
+  if(tagged.some(p=>!fittedFor(p)&&!(p.type==='zener'&&Object.hasOwn(fittedZeners,p.modelPart))))return reject('unsupported part-specific simulation model');
   const customized=graph?.components?.some?.(p=>p&&['sineHz','heldStep','pulseHighUs','pulsePeriodUs','pulseRiseUs','pulseFallUs'].some(k=>Object.hasOwn(p,k)));
   const reference=customized||graph?.transientStopUs!==undefined?null:resolve(graph);
   if(reference){

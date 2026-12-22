@@ -192,6 +192,9 @@ function parseNetlist(text, title = 'Pasted netlist') {
         const volts=Number(zener[1]+(zener[2]?'.'+zener[2]:''));
         if(volts<1.8||volts>30)throw Error(head+' needs a Zener voltage from 1.8 to 30 V');
         components.push({ref,type:'zener',value:volts+' V Zener',pins:{A:n(1),K:n(2)}});
+      }else if(Object.hasOwn(({'1n4733a':[5.1,'1N4733A'],'1n4742a':[12,'1N4742A'],'bzx79c3v3':[3.3,'BZX79C3V3'],'bzx79c4v7':[4.7,'BZX79C4V7'],'bzx79c5v1':[5.1,'BZX79C5V1'],'bzx79c5v6':[5.6,'BZX79C5V6'],'bzx79c6v2':[6.2,'BZX79C6V2'],'bzx79c9v1':[9.1,'BZX79C9V1'],'bzx79c12':[12,'BZX79C12'],'bzx79c15':[15,'BZX79C15']}),words[3].toLowerCase())&&!models.has(words[3].toLowerCase())){
+        const [volts,modelPart]=({'1n4733a':[5.1,'1N4733A'],'1n4742a':[12,'1N4742A'],'bzx79c3v3':[3.3,'BZX79C3V3'],'bzx79c4v7':[4.7,'BZX79C4V7'],'bzx79c5v1':[5.1,'BZX79C5V1'],'bzx79c5v6':[5.6,'BZX79C5V6'],'bzx79c6v2':[6.2,'BZX79C6V2'],'bzx79c9v1':[9.1,'BZX79C9V1'],'bzx79c12':[12,'BZX79C12'],'bzx79c15':[15,'BZX79C15']})[words[3].toLowerCase()];
+        components.push({ref,type:'zener',value:volts+' V Zener',pins:{A:n(1),K:n(2)},modelPart});
       }else{
       const [type,modelPart]=modelFor(head,words[3].toLowerCase(),['diode','schottky','led']);
       components.push({ref,type,value:type==='schottky'?'Schottky':type==='led'?'LED':'Silicon diode',pins:{A:n(1),K:n(2)},...(modelPart&&{modelPart})});
@@ -240,7 +243,7 @@ function parseGraph(value) {
    led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
    njfet:['D','G','S'],pjfet:['D','G','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
    pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
-   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC']};
+   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'],lm358:['INP','INN','VCC','VEE','OUT'],tl072:['INP','INN','VCC','VEE','OUT']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);
@@ -255,7 +258,7 @@ function parseGraph(value) {
       throw Error(p.ref+' needs a pins object with '+need.join(', ')+' mapped to node names. Use "0" for ground');
     const out={ref:p?.ref,type:p?.type,value:p?.value,pins:p?.pins};
     if(p&&Object.hasOwn(p,'modelPart')){
-      if(!({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet'}[p.modelPart]===p.type))throw Error('Unsupported part-specific simulation model');
+      if(!({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet','1N4733A':'zener','1N4742A':'zener','BZX79C3V3':'zener','BZX79C4V7':'zener','BZX79C5V1':'zener','BZX79C5V6':'zener','BZX79C6V2':'zener','BZX79C9V1':'zener','BZX79C12':'zener','BZX79C15':'zener'}[p.modelPart]===p.type))throw Error('Unsupported part-specific simulation model');
       out.modelPart=p.modelPart;
     }
     if(p&&Object.hasOwn(p,'pulseHighUs')){
