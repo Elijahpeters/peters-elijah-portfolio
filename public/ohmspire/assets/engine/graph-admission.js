@@ -45,7 +45,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       insist(keys(p,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart'])&&refIdentity(p.ref)&&!foldedRefs.has(p.ref.toUpperCase())&&
         typeof p.type==='string'&&Object.hasOwn(bank,p.type)&&typeof p.value==='string'&&
         /^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%:-]{0,23}$/.test(p.value)&&p.value===p.value.trim(),'Invalid designator, symbol or component value');
-      insist(!Object.hasOwn(p,'modelPart')||(p.type==='diode'&&p.modelPart==='1N4148'||p.type==='schottky'&&(p.modelPart==='1N5819'||p.modelPart==='BAT54')||p.type==='npn'&&(p.modelPart==='2N3904'||p.modelPart==='BC547B')),'Unsupported part-specific simulation model');
+      insist(!Object.hasOwn(p,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet'}[p.modelPart]===p.type),'Unsupported part-specific simulation model');
       insist(!Object.hasOwn(descriptions,p.type)||p.value===descriptions[p.type],'Unverified part or mismatched symbol descriptor');
       insist(!Object.hasOwn(stimulus,p.type)||stimulus[p.type].test(p.value),'Unsupported stimulus or motor label');
       insist(!(Object.hasOwn(p,'pulsePeriodUs')&&(p.type!=='pulse'||p.heldStep===true||!Number.isInteger(p.pulsePeriodUs)||p.pulsePeriodUs<101||p.pulsePeriodUs>100000||(p.pulseHighUs??Math.floor(p.pulsePeriodUs/2))>= p.pulsePeriodUs)),'Invalid pulse period');

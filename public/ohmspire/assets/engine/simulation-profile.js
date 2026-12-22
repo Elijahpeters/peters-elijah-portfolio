@@ -174,7 +174,11 @@ const fittedModels=Object.freeze({
   '1N5819':['schottky', '1N5819_OJ', [".model 1N5819_OJ D(IS=1.6u N=1.05 RS=0.057 BV=40 IBV=1m","+ CJO=300p VJ=0.5 M=0.45 TT=0 EG=0.69 XTI=2)"]],
   'BAT54':['schottky', 'BAT54_OJ', [".model BAT54_OJ D(IS=14n N=1 RS=1.1 BV=30 IBV=10u","+ CJO=13.5p VJ=0.3 M=0.39 TT=0 EG=0.69 XTI=2)"]],
   '2N3904':['npn', '2N3904_OJ', [".model 2N3904_OJ NPN(IS=1e-14 NF=1 BF=200 VAF=90 IKF=0.07 ISE=4e-14 NE=1.5","+ BR=4 NR=1 VAR=20 IKR=0.1 ISC=1e-13 NC=2","+ RB=10 RE=0.3 RC=1","+ CJE=6p VJE=0.7 MJE=0.33 CJC=5p VJC=0.6 MJC=0.33 FC=0.5","+ TF=0.4n XTF=2 VTF=10 ITF=0.1 TR=30n","+ EG=1.11 XTI=3 XTB=1.5)"]],
-  'BC547B':['npn', 'BC547B_OJ', [".model BC547B_OJ NPN(IS=1.8e-14 NF=1 BF=330 VAF=65 IKF=0.12 ISE=5e-14 NE=1.5","+ BR=4 NR=1 VAR=20 IKR=0.1 ISC=1e-13 NC=2","+ RB=40 RE=0.4 RC=1.2","+ CJE=10p VJE=0.7 MJE=0.33 CJC=4p VJC=0.6 MJC=0.33 FC=0.5","+ TF=0.45n XTF=2 VTF=10 ITF=0.1 TR=50n","+ EG=1.11 XTI=3 XTB=1.5)"]]
+  'BC547B':['npn', 'BC547B_OJ', [".model BC547B_OJ NPN(IS=1.8e-14 NF=1 BF=330 VAF=65 IKF=0.12 ISE=5e-14 NE=1.5","+ BR=4 NR=1 VAR=20 IKR=0.1 ISC=1e-13 NC=2","+ RB=40 RE=0.4 RC=1.2","+ CJE=10p VJE=0.7 MJE=0.33 CJC=4p VJC=0.6 MJC=0.33 FC=0.5","+ TF=0.45n XTF=2 VTF=10 ITF=0.1 TR=50n","+ EG=1.11 XTI=3 XTB=1.5)"]],
+  '2N3906':['pnp', '2N3906_OJ', [".model 2N3906_OJ PNP(IS=1e-14 NF=1 BF=200 VAF=35 IKF=0.08 ISE=4e-14 NE=1.5", "+ BR=4 NR=1 VAR=15 IKR=0.08 ISC=1e-13 NC=2", "+ RB=10 RE=0.4 RC=1.5", "+ CJE=8p VJE=0.7 MJE=0.33 CJC=6.5p VJC=0.6 MJC=0.33 FC=0.5", "+ TF=0.5n XTF=2 VTF=10 ITF=0.1 TR=40n", "+ EG=1.11 XTI=3 XTB=1.5)"]],
+  'BC557B':['pnp', 'BC557B_OJ', [".model BC557B_OJ PNP(IS=1.8e-14 NF=1 BF=330 VAF=40 IKF=0.1 ISE=5e-14 NE=1.5", "+ BR=6 NR=1 VAR=15 IKR=0.08 ISC=1e-13 NC=2", "+ RB=40 RE=0.6 RC=1.2", "+ CJE=12p VJE=0.7 MJE=0.33 CJC=7p VJC=0.6 MJC=0.33 FC=0.5", "+ TF=0.95n XTF=2 VTF=10 ITF=0.1 TR=60n", "+ EG=1.11 XTI=3 XTB=1.5)"]],
+  '2N5457':['njfet', '2N5457_OJ', [".model 2N5457_OJ NJF(VTO=-3.06 BETA=3.2e-4 LAMBDA=3.3e-3 RD=20 RS=20", "+ CGS=3.2p CGD=5.5p PB=1 IS=1e-14 FC=0.5)"]],
+  'J113':['njfet', 'J113_OJ', [".model J113_OJ NJF(VTO=-1.5 BETA=8.3e-3 LAMBDA=0.035 RD=12 RS=12", "+ CGS=13p CGD=9p PB=1.25 IS=1e-15 FC=0.5)"]]
 });
 const fittedFor=p=>typeof p?.modelPart==='string'&&Object.hasOwn(fittedModels,p.modelPart)&&fittedModels[p.modelPart][0]===p.type?fittedModels[p.modelPart]:null;
 const describeFit=p=>p.ref+': '+p.modelPart+' datasheet-fitted model (not a manufacturer SPICE model)';

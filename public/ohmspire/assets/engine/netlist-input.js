@@ -80,7 +80,8 @@ function parseNetlist(text, title = 'Pasted netlist') {
   const names = new Map(), used = new Set(), components = [], models = new Map();
   const notes = [];
   let tranUs;
-  const fitted={ '1n4148':['diode','1N4148'],'1n5819':['schottky','1N5819'],bat54:['schottky','BAT54'],'2n3904':['npn','2N3904'],bc547b:['npn','BC547B'] };
+  const fitted={ '1n4148':['diode','1N4148'],'1n5819':['schottky','1N5819'],bat54:['schottky','BAT54'],'2n3904':['npn','2N3904'],bc547b:['npn','BC547B'],
+    '2n3906':['pnp','2N3906'],bc557b:['pnp','BC557B'],'2n5457':['njfet','2N5457'],j113:['njfet','J113'] };
   function modelFor(ref,model,genericTypes){
     if(!model)throw Error(ref+' needs a model name');
     if(models.has(model))throw Error(ref+' uses a custom .model ('+model+'). Studio can’t simulate that model and won’t replace it with a generic one');
@@ -202,8 +203,8 @@ function parseNetlist(text, title = 'Pasted netlist') {
       components.push({ref,type,value:type==='pnp'?'PNP BJT':'NPN BJT',pins:{C:n(1),B:n(2),E:n(3)},...(modelPart&&{modelPart})});
     } else if (kind === 'j') {
       if(words.length!==5)throw Error(head+' has JFET settings Studio can’t preserve');
-      const [type]=modelFor(head,words[4].toLowerCase(),['njfet','pjfet']);
-      components.push({ref,type,value:type==='pjfet'?'P-channel JFET':'N-channel JFET',pins:{D:n(1),G:n(2),S:n(3)}});
+      const [type,modelPart]=modelFor(head,words[4].toLowerCase(),['njfet','pjfet']);
+      components.push({ref,type,value:type==='pjfet'?'P-channel JFET':'N-channel JFET',pins:{D:n(1),G:n(2),S:n(3)},...(modelPart&&{modelPart})});
     } else if (kind === 'm') {
       if(![5,6].includes(words.length))throw Error(head+' has MOSFET settings Studio can’t preserve');
       const model=words.at(-1).toLowerCase();
@@ -253,7 +254,7 @@ function parseGraph(value) {
       throw Error(p.ref+' needs a pins object with '+need.join(', ')+' mapped to node names. Use "0" for ground');
     const out={ref:p?.ref,type:p?.type,value:p?.value,pins:p?.pins};
     if(p&&Object.hasOwn(p,'modelPart')){
-      if(!(p.type==='diode'&&p.modelPart==='1N4148'||p.type==='schottky'&&(p.modelPart==='1N5819'||p.modelPart==='BAT54')||p.type==='npn'&&(p.modelPart==='2N3904'||p.modelPart==='BC547B')))throw Error('Unsupported part-specific simulation model');
+      if(!({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet'}[p.modelPart]===p.type))throw Error('Unsupported part-specific simulation model');
       out.modelPart=p.modelPart;
     }
     if(p&&Object.hasOwn(p,'pulseHighUs')){

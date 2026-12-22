@@ -307,7 +307,7 @@ test('checked graph translator runs diverse active and passive circuits', {timeo
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test('five allowlisted datasheet fits run in Studio ngspice WASM and differ from generic devices', {timeout:20000}, async t=>{
+test('allowlisted datasheet fits run in Studio ngspice WASM and differ from generic devices', {timeout:20000}, async t=>{
   const {scope,inbox}=await bootWorker();
   vm.runInContext(file('netlist-input.js').toString(),scope);
   vm.runInContext(file('compiler-symbols.js').toString(),scope);
@@ -377,6 +377,48 @@ test('five allowlisted datasheet fits run in Studio ngspice WASM and differ from
     assert.ok(ic>currentMin&&ic<currentMax,name+' Ic='+ic);
     assert.ok(ic/ib>betaMin&&ic/ib<betaMax,name+' beta='+ic/ib);
     t.diagnostic(name+' Ic='+(ic*1e3).toFixed(3)+' mA, beta='+(ic/ib).toFixed(1));
+  }
+  // PNP parts: emitter at 1 V, collector to ground, base pulled down through RBase.
+  for(const [name,baseR,betaMin,betaMax,currentMin,currentMax] of [
+    ['2N3906','6.8 kΩ',100,300,.005,.02],
+    ['BC557B','33 kΩ',200,450,.001,.006],
+  ]){
+    const graph=scope.ohmspireCircuitInput.parseGraph({title:name+' collector check',components:[
+      {ref:'VEmitter',type:'vdc',value:'1 V',pins:{P:'EM',N:'0'}},
+      {ref:'RBase',type:'resistor',value:baseR,pins:{one:'BASE',two:'0'}},
+      {ref:'QCheck',type:'pnp',value:'PNP BJT',pins:{C:'0',B:'BASE',E:'EM'},modelPart:name},
+      ground,
+    ]});
+    const profile=select(graph);
+    assert.match(profile.note,new RegExp(name+' datasheet-fitted model'));
+    assert.match(profile.makeDeck(),new RegExp('QQCheck [^ ]+ [^ ]+ [^ ]+ '+name+'_OJ'));
+    const out=await run(graph,profile);
+    const [ic,ib]=profile.probes.parts.QCheck.currents.map(idx=>Math.abs(out.probe.columns['s'+idx].at(-1)));
+    assert.ok(ic>currentMin&&ic<currentMax,name+' Ic='+ic);
+    assert.ok(ic/ib>betaMin&&ic/ib<betaMax,name+' beta='+ic/ib);
+    t.diagnostic(name+' Ic='+(ic*1e3).toFixed(3)+' mA, beta='+(ic/ib).toFixed(1));
+  }
+  // N-channel JFETs: drain current at VGS = 0 sits in the datasheet IDSS range,
+  // and the channel is off past the datasheet's most negative VGS(off).
+  for(const [name,idssMin,idssMax,offGate] of [
+    ['2N5457',.001,.005,'6 V'],
+    ['J113',.002,.06,'3 V'],
+  ]){
+    const make=gate=>scope.ohmspireCircuitInput.parseGraph({title:name+' drain check',components:[
+      {ref:'VDrain',type:'vdc',value:'10 V',pins:{P:'DR',N:'0'}},
+      gate?{ref:'VGate',type:'vdc',value:gate,pins:{P:'0',N:'GATE'}}:{ref:'RGate',type:'resistor',value:'1 MΩ',pins:{one:'GATE',two:'0'}},
+      {ref:'JCheck',type:'njfet',value:'N-channel JFET',pins:{D:'DR',G:'GATE',S:'0'},modelPart:name},
+      ground,
+    ]});
+    const on=make(null),pon=select(on);
+    assert.match(pon.note,new RegExp(name+' datasheet-fitted model'));
+    assert.match(pon.makeDeck(),new RegExp('JJCheck [^ ]+ [^ ]+ [^ ]+ '+name+'_OJ'));
+    const idss=Math.abs((await run(on,pon)).probe.columns['s'+pon.probes.parts.JCheck.currents[0]].at(-1));
+    assert.ok(idss>idssMin&&idss<idssMax,name+' IDSS='+idss);
+    const off=make(offGate),poff=select(off);
+    const leak=Math.abs((await run(off,poff)).probe.columns['s'+poff.probes.parts.JCheck.currents[0]].at(-1));
+    assert.ok(leak<1e-5,name+' off current='+leak);
+    t.diagnostic(name+' IDSS='+(idss*1e3).toFixed(3)+' mA, off at -'+offGate+': '+leak.toExponential(2)+' A');
   }
   const b=bridgeFixture(scope);
   b.components.filter(p=>p.type==='diode')[0].modelPart='1N4148';
