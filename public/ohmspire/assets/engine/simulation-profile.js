@@ -289,7 +289,7 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='pnp'){row.across=[pins.E,pins.C];current('@'+e.toLowerCase()+'[ic]','Current out of collector',-1);current('@'+e.toLowerCase()+'[ib]','Current out of base',-1);}
     else if(p.type==='npn'){row.across=[pins.C,pins.E];current('@'+e.toLowerCase()+'[ic]','Collector current');current('@'+e.toLowerCase()+'[ib]','Base current');}
     else if(p.type==='nmos'||p.type==='pmos'){row.across=[pins.D,pins.S];current('@'+e.toLowerCase()+'[id]','Drain current');}
-    else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');}
+    else if(p.type==='motor'){row.across=[pins.P,pins.N];current('i(v.'+e.toLowerCase()+'.vsense)','Armature current');row.speed=add('v('+e.toLowerCase()+'.speed)',{kind:'speed',ref:p.ref,label:'Shaft speed',unit:'rad/s',sign:1});}
     else if(pins.Y){row.across=[pins.Y,pins.GND];current('i(v.'+e.toLowerCase()+'.vsy)','Output current');current('i(v.'+e.toLowerCase()+'.vsp)','Supply current');}
     else row.across=null;
     parts[p.ref]=row;

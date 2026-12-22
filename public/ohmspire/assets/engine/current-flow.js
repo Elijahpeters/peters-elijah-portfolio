@@ -199,6 +199,40 @@ function relayContacts(svg, graph, probes, probe) {
   return out;
 }
 
+// Motors turn on the drawing by the shaft angle the simulation gives: the angle is the running
+// integral of the simulated speed, so the drawing ramps up, coasts, stops and reverses exactly as
+// the run does, in the same slow motion as the rest of the playback. Where that would still be too
+// fast to see (above about 1.2 turns a second on screen) the motor is slowed further, and the
+// factor is reported so the page can say how much slower than real it is drawn.
+const rotorTicks = ['0,-38 0,-58', '98,60 118,60', '0,158 0,178', '-98,60 -118,60'];
+function motorRotors(svg, graph, probes, probe, loop) {
+  const n = probe?.time?.length ?? 0, time = probe?.time, out = [];
+  if (!n) return out;
+  const span = time[n - 1] - time[0] || 1;
+  for (const part of graph.components) {
+    if (part.type !== 'motor') continue;
+    const k = probes?.parts?.[part.ref]?.speed, w = k === undefined ? null : probe.columns['s' + k];
+    const g = [...svg.querySelectorAll('.ss-symbols > g[data-ref]')].find(x => x.dataset.ref === part.ref);
+    if (w?.length !== n || !g) continue;
+    const angle = new Float64Array(n);
+    let top = 0;
+    for (let i = 1; i < n; i++) { angle[i] = angle[i - 1] + (w[i] + w[i - 1]) / 2 * (time[i] - time[i - 1]); }
+    for (const x of w) top = Math.max(top, Math.abs(x));
+    const onScreen = top / (2 * Math.PI) * span / loop; // turns per second at the playback rate
+    const extra = onScreen > 1.2 ? 1.2 / onScreen : 1;
+    const rotor = svg.ownerDocument.createElementNS(NS, 'g');
+    rotor.setAttribute('class', 'ss-rotor'); rotor.setAttribute('aria-hidden', 'true');
+    for (const pts of rotorTicks) {
+      const t = svg.ownerDocument.createElementNS(NS, 'polyline');
+      t.setAttribute('points', pts); t.setAttribute('fill', 'none'); t.setAttribute('stroke-width', '10');
+      rotor.append(t);
+    }
+    g.append(rotor);
+    out.push({ ref: part.ref, rotor, angle, w, extra, slower: loop / span / extra });
+  }
+  return out;
+}
+
 // Dot speed in drawing units per second for a current in amps. It depends on the current alone,
 // not on the rest of the circuit, so a bigger resistor always means slower dots. Currents span
 // too many decades for speed to be strictly proportional, so it follows the 0.3 power: ten times
@@ -213,11 +247,11 @@ globalThis.studioFlowSpeed = flowSpeed; // for tests
 globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, probes, probe, onTime = () => {}, startPaused = false }) {
   const none = count => Object.assign(() => {}, { count, pause() {}, playing: () => false });
   if (!svg || !probe?.time?.length) return none(0);
-  const runs = flowRuns(svg, graph, symbols, probes, probe), contacts = relayContacts(svg, graph, probes, probe);
+  const runs = flowRuns(svg, graph, symbols, probes, probe), contacts = relayContacts(svg, graph, probes, probe), motors = motorRotors(svg, graph, probes, probe, 4);
   let peak = 0;
   for (const r of runs) for (const x of r.flow) peak = Math.max(peak, Math.abs(x));
   const floor = Math.max(1e-8, peak * 1e-6), dots = runs.length && peak > 1e-8;
-  if (!dots && !contacts.length) return none(0);
+  if (!dots && !contacts.length && !motors.length) return none(0);
   const layer = svg.ownerDocument.createElementNS(NS, 'g');
   layer.setAttribute('class', 'ss-flow'); layer.setAttribute('aria-hidden', 'true');
   const paths = (dots ? runs : []).map(r => {
@@ -245,7 +279,8 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
       p.el.setAttribute('stroke-dashoffset', (p.offset % 70).toFixed(1));
     }
     for (const c of contacts) c.blade.setAttribute('points', c.state[i] < 0.5 ? relayBlade.pulled : relayBlade.released);
-    onTime(time[i]);
+    for (const m of motors) m.rotor.setAttribute('transform', 'rotate(' + (m.angle[i] * m.extra * 180 / Math.PI % 360).toFixed(1) + ' 0 60)');
+    onTime(time[i], motors.map(m => ({ ref: m.ref, rpm: m.w[i] * 60 / (2 * Math.PI), slower: m.slower })));
   };
   const step = now => {
     if (!layer.isConnected) return;
@@ -261,7 +296,8 @@ globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, p
   return Object.assign(() => {
     cancelAnimationFrame(frame); layer.remove();
     for (const c of contacts) c.blade.setAttribute('points', relayBlade.released);
-  }, { count: paths.length + contacts.length, pause(on) { paused = on; last = null; }, playing: () => !paused });
+    for (const m of motors) m.rotor.remove();
+  }, { count: paths.length + contacts.length + motors.length, pause(on) { paused = on; last = null; }, playing: () => !paused });
 };
 globalThis.studioCurrentFlowRuns = flowRuns; // for tests
 })();

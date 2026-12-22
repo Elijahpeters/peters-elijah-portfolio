@@ -498,3 +498,18 @@ test('batch 11: LDR, NTC thermistor and buzzer run at their stated light, temper
       { ref: 'X1', type, value, pins },
       { ref: 'R9', type: 'resistor', value: '1 kΩ', pins: { one: 'X', two: '0' } }, ground] }), value);
 });
+
+test('motor spin-up example: the simulated shaft speed ramps to about 2,860 rpm, coasts and stops', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const src = readFileSync(new URL('../public/ohmspire/assets/ui.js', import.meta.url), 'utf8');
+  const i = src.indexOf("'motor-spin':{"), j = src.indexOf(']}', i);
+  const example = vm.runInNewContext('({' + src.slice(i, j + 2) + '})')['motor-spin'];
+  const r = await check({ ...example, components: [...example.components, ground] });
+  const w = r.out.probe.columns['s' + r.profile.probes.parts.M1.speed], rpm = s => w[r.time.findIndex(x => x >= s)] * 60 / (2 * Math.PI);
+  assert.ok(Math.abs(rpm(0.04)) < 1, 'still before S1 closes');
+  assert.ok(rpm(0.15) > 1000 && rpm(0.15) < rpm(0.59), 'ramps up');
+  // Free-running speed of the generic motor: 12 V = 4 Ω × I + 0.02 V·s × ω with friction ω/10 kΩ = 0.02 × I, so ω = 300 rad/s.
+  assert.ok(Math.abs(rpm(0.59) - 2865) < 60, 'near free-running speed: ' + rpm(0.59));
+  assert.ok(rpm(0.99) < rpm(0.59) / 3, 'coasts down after S1 opens');
+  t.diagnostic(`motor: ${rpm(0.15).toFixed(0)} rpm at 150 ms, ${rpm(0.59).toFixed(0)} at 590 ms, ${rpm(0.99).toFixed(0)} at 990 ms`);
+});

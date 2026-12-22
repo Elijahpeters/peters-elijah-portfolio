@@ -64,7 +64,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const ms=t=>(t*1e3).toPrecision(3)+' ms';
     if(flowOn)drawings.forEach((svg,k)=>{
       const f=mountCurrentFlow(svg,{graph:admitted.project.design_inputs,symbols:globalThis.reviewPolicy?.symbols??{},probes:run.waveforms.probes,probe:run.waveforms.probe,
-        startPaused:flowPaused,onTime:k===0&&clock?t=>{clock.textContent='t = '+ms(t);}:undefined});
+        startPaused:flowPaused,onTime:k===0&&clock?(t,motors=[])=>{
+          clock.textContent='t = '+ms(t)+motors.map(m=>' · '+m.ref+' '+Math.round(m.rpm).toLocaleString('en-US').replace('-','−')+' rpm').join('');
+          clock.title=motors.length?'Shaft speed from the simulation. On the drawing the motor turns '+Math.round(motors[0].slower).toLocaleString('en-US')+'× slower than real, so it can be seen.':'';
+        }:undefined});
       flowStop.push(f);count=Math.max(count,f.count);
     });
     if(!toggle)return;

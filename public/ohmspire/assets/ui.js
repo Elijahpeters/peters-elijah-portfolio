@@ -615,6 +615,13 @@ if(box&&go&&out&&app){
    {ref:'V2',type:'vdc',value:'12 V',pins:{P:'VL',N:'0'}},
    {ref:'LP1',type:'lamp',value:'12 V 5 W',pins:{one:'LNO',two:'0'}},
    {ref:'LP2',type:'lamp',value:'12 V 5 W',pins:{one:'LNC',two:'0'}},
+  ]},
+  // A full second, so the motor has time to spin up, coast down after S1 opens, and stop.
+  'motor-spin':{schema:1,title:'Motor spin-up and coast',transientStopUs:1000000,components:[
+   {ref:'V1',type:'vdc',value:'12 V',pins:{P:'S',N:'0'}},
+   {ref:'S1',type:'switch',value:'Closed 50-600 ms',pins:{one:'S',two:'A'}},
+   {ref:'M1',type:'motor',value:'12 V motor',pins:{P:'A',N:'0'}},
+   {ref:'D1',type:'diode',value:'Silicon diode',pins:{A:'0',K:'A'}},
   ]}};
  for(const chip of document.querySelectorAll('[data-live-example]'))chip.addEventListener('click',()=>{
   const graph=liveExamples[chip.dataset.liveExample];if(!graph)return;
