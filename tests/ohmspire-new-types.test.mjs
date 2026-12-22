@@ -331,6 +331,22 @@ test('batch 6: a relay pulls in at 75% of its coil rating and drops out after re
   t.diagnostic(`5 V relay from a transistor: NO closed ${(on * 1e3).toFixed(2)} to ${(off * 1e3).toFixed(2)} ms`);
 });
 
+test('relay changeover example: the contact goes NC, NO, then NC again in one run', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const src = readFileSync(new URL('../public/ohmspire/assets/ui.js', import.meta.url), 'utf8');
+  const i = src.indexOf("'relay-changeover':{"), j = src.indexOf(']}', i);
+  const example = vm.runInNewContext('({' + src.slice(i, j + 2) + '})')['relay-changeover'];
+  const r = await check({ ...example, components: [...example.components, ground] });
+  const latch = r.out.probe.columns['s' + r.profile.probes.parts.K1.state], NO = r.net('LNO'), NC = r.net('LNC');
+  const at = s => r.time.findIndex(x => x >= s);
+  for (const [s, held] of [[0.0005, true], [0.005, false], [0.0095, true]]) {
+    assert.equal(latch[at(s)] > 0.5, held, 'latch at ' + s);
+    assert.ok(held ? NC[at(s)] > 11.9 && NO[at(s)] < 0.1 : NO[at(s)] > 11.9 && NC[at(s)] < 0.1, 'lamps at ' + s);
+  }
+  const on = r.time[NO.findIndex(v => v > 6)], off = r.time[NO.findLastIndex(v => v > 6)];
+  t.diagnostic(`relay changeover: NO lamp on ${(on * 1e3).toFixed(2)} to ${(off * 1e3).toFixed(2)} ms`);
+});
+
 test('batch 6: relay ratings outside 3 to 48 V or in another form are refused', { timeout: 60000 }, async () => {
   const check = await boot();
   for (const value of ['2 V relay', '60 V relay', '12 V', 'relay'])

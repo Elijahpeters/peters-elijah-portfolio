@@ -605,6 +605,16 @@ if(box&&go&&out&&app){
    {ref:'C1',type:'ecap',value:'1000 µF',pins:{one:'VDC',two:'0'}},
    {ref:'S1',type:'switch',value:'Closed',pins:{one:'VDC',two:'VL'}},
    {ref:'LP1',type:'lamp',value:'12 V 2 W',pins:{one:'VL',two:'0'}},
+  ]},
+  // S1 energises the coil from 1 to 4 ms: the contact moves from NC to NO, then back once the coil current decays.
+  'relay-changeover':{schema:1,title:'Relay changeover',components:[
+   {ref:'V1',type:'vdc',value:'12 V',pins:{P:'VCOIL',N:'0'}},
+   {ref:'S1',type:'switch',value:'Closed 1-4 ms',pins:{one:'VCOIL',two:'C'}},
+   {ref:'K1',type:'relay',value:'12 V relay',pins:{COIL1:'C',COIL2:'0',COM:'VL',NO:'LNO',NC:'LNC'}},
+   {ref:'D1',type:'diode',value:'Silicon diode',pins:{A:'0',K:'C'}},
+   {ref:'V2',type:'vdc',value:'12 V',pins:{P:'VL',N:'0'}},
+   {ref:'LP1',type:'lamp',value:'12 V 5 W',pins:{one:'LNO',two:'0'}},
+   {ref:'LP2',type:'lamp',value:'12 V 5 W',pins:{one:'LNC',two:'0'}},
   ]}};
  for(const chip of document.querySelectorAll('[data-live-example]'))chip.addEventListener('click',()=>{
   const graph=liveExamples[chip.dataset.liveExample];if(!graph)return;
