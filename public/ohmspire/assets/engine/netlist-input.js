@@ -240,7 +240,7 @@ function parseGraph(value) {
    led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
    njfet:['D','G','S'],pjfet:['D','G','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
    pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
-   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT']};
+   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC']};
   const refs=new Set();
   const components = graph.components.map((p,i) => {
     const item='Component '+(i+1);

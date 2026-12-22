@@ -42,6 +42,7 @@ const partKinds=Object.freeze({
  relay:{pins:['COIL1','COIL2','COM','NO','NC'],range:[3,48]},
  vreg:{pins:['IN','GND','OUT'],range:[5,15]},
  lm317:{pins:['IN','ADJ','OUT'],range:[0,0],text:'LM317'},
+ ne555:{pins:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'],range:[0,0],text:'NE555'},
 });
 const typesAllowed=Object.keys(partKinds);
 const netName=/^(?:0|[A-Z][A-Z0-9_]{0,15})$/;
@@ -76,6 +77,7 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect every terminal; common may share a node with one end of the coil.
 - vreg: 78xx fixed linear regulator, terminals [input, ground, output]; value is the output voltage: 5, 9, 12 or 15 (7805, 7809, 7812, 7815). It needs at least 2 V more at the input than its output.
 - lm317: LM317 adjustable regulator, terminals [input, adjust, output]; value 0. The output sits 1.25 V above adjust: use 240 Ω from output to adjust and a resistor R2 from adjust to ground for Vout = 1.25 V × (1 + R2/240 Ω). It needs at least 2 V more at the input than its output.
+- ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Every terminal must connect.
 - isrc: ideal DC current source, terminals [positive, negative]; the current leaves the positive terminal into the circuit; value in amperes, 0.000001 to 1. It counts as a source.
 - nmos or pmos: terminals [drain, gate, source]; value 0 (generic enhancement MOSFET, body tied to source). A high-side pmos switch has its source on a DC supply rail, and its gate drive is a pulse from the gate to ground (0) whose high level equals that supply, so the switch is off while the pulse is high.
 Include at least one vdc, pulse, vac or isrc source and at most four sources. Use 0 for ground. When the user names a node (for example IN, OUT, A or VC), keep that exact name and never rename it. Only for nodes the user did not name, use VIN for the main input, VOUT for a requested output and VCC or VDD for a supply rail. When the user states a target such as an output voltage, current, gain, cutoff frequency or time constant, choose values that meet it within about 5 percent and check the arithmetic before answering; if the request itself cannot meet the target, say so in message instead of drawing something else. Net names are capital letters, digits and underscores. Every net needs two or more connected terminals, all nets must connect to ground, no part may have two terminals on the same net except an NPN collector and base may share a net if its emitter is on a different net. For a diode-connected NPN, use the same net for collector and base; do not insert a resistor or other part to stand in for this wire, and two voltage sources must not sit directly across each other. Op-amps, PNP transistors, logic and timer ICs, transformers, current sources, switches, and any named part that is not a single diode, NPN transistor or MOSFET are not drawable yet. When a request needs one of them, do not draw a substitute: use kind unsupported, list each blocking part or feature exactly as the user wrote it in unsupported.items, set unsupported.why, and keep message to one plain sentence. You may name a drawable alternative in unsupported.alternative as a short title; it is only offered, never drawn. No model files, no code, no SPICE, no geometry, no claimed simulation. State assumptions without claiming verification or drawing. Approval and checks come later.
@@ -121,7 +123,7 @@ function valueText(type,v,low=0){
  const t=tidy(v/f);
  return /e/.test(t)?null:t+u;
 }
-const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I',njfet:'J',pjfet:'J',opamp:'U',xfmr:'T',pbno:'S',pbnc:'S',spdt:'S',dpdt:'S',battery:'BT',ecap:'C',lamp:'LP',bridge:'D',relay:'K',vreg:'U',lm317:'U'};
+const prefix={vdc:'V',pulse:'V',vac:'V',resistor:'R',capacitor:'C',inductor:'L',diode:'D',schottky:'D',npn:'Q',nmos:'M',pmos:'M',led:'D',zener:'D',pnp:'Q',switch:'S',pot:'R',isrc:'I',njfet:'J',pjfet:'J',opamp:'U',xfmr:'T',pbno:'S',pbnc:'S',spdt:'S',dpdt:'S',battery:'BT',ecap:'C',lamp:'LP',bridge:'D',relay:'K',vreg:'U',lm317:'U',ne555:'U'};
 // Gemini sometimes writes ground as GND, nets in lower case, a title with a
 // colon, or an extra key. Those slips are fixed here. Anything that changes the
 // circuit itself (range, pin count, a loose net) is rejected with the reason.
@@ -168,7 +170,10 @@ function checkProposal(value){
   const diodeConnected=type==='npn'&&terminals[0]===terminals[1]&&terminals[2]!==terminals[0]||
    type==='opamp'&&terminals[0]!==terminals[1]&&(terminals[2]===terminals[0]||terminals[2]===terminals[1])||
    type==='xfmr'&&terminals[0]!==terminals[1]&&terminals[2]!==terminals[3]||
-   type==='dpdt'&&![terminals[1],terminals[2]].includes(terminals[0])&&![terminals[4],terminals[5]].includes(terminals[3])&&terminals[0]!==terminals[3];
+   type==='dpdt'&&![terminals[1],terminals[2]].includes(terminals[0])&&![terminals[4],terminals[5]].includes(terminals[3])&&terminals[0]!==terminals[3]||
+   type==='relay'&&terminals[0]!==terminals[1]&&new Set(terminals.slice(2)).size===3&&terminals.slice(3).every(n=>n!==terminals[0]&&n!==terminals[1])||
+   // A 555 may tie trigger to threshold, reset to VCC, or threshold or trigger to discharge.
+   type==='ne555'&&terminals.every((a,i)=>terminals.every((b,j)=>j<=i||a!==b||['1|5','3|7','5|6','1|6'].includes(i+'|'+j)));
   if(!diodeConnected&&new Set(terminals).size!==terminals.length)return {error:name+' has an unsupported local pin short'};
   if(kind.source){if(type==='pulse'&&terminals[1]!=='0')return {error:name+' must have its negative terminal on ground (0)'};sources++;}
   for(const n of new Set(terminals))counts.set(n,(counts.get(n)||0)+1);
@@ -884,7 +889,7 @@ async function unsupportedReply(value,env,input){
  const why=['part','part_type','value_range','timing','feature'].includes(value.unsupported?.why)?value.unsupported.why:'feature';
  const raw=String((input?.userTurns??[]).join(' '));
  // A part's own name in the request ("L1 3.3 mH") or a type Studio draws is never the blocker.
- const drawable=/^(?:resistors?|capacitors?|inductors?|switch(?:es)?|push ?buttons?|buttons?|spdt|dpdt|changeover switch(?:es)?|potentiometers?|pots?|current sources?|transformers?|op[ -]?amps?|operational amplifiers?|jfets?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|electrolytic(?: capacitors?)?|lamps?|bulbs?|bridge rectifiers?|bridges?|relays?|regulators?|voltage regulators?|78(?:xx|05|09|12|15)|lm317|wires?|ground)$/i;
+ const drawable=/^(?:resistors?|capacitors?|inductors?|switch(?:es)?|push ?buttons?|buttons?|spdt|dpdt|changeover switch(?:es)?|potentiometers?|pots?|current sources?|transformers?|op[ -]?amps?|operational amplifiers?|jfets?|diodes?|leds?|light emitting diodes?|zeners?|zener diodes?|npn|pnp|nmos|pmos|mosfets?|transistors?|bjts?|sines?|pulses?|steps?|dc sources?|batter(?:y|ies)|electrolytic(?: capacitors?)?|lamps?|bulbs?|bridge rectifiers?|bridges?|relays?|regulators?|voltage regulators?|78(?:xx|05|09|12|15)|lm317|(?:ne)?555(?: timers?)?|timers?|wires?|ground)$/i;
  const designator=t=>/^[A-Za-z]{1,8}[0-9]{0,3}[A-Za-z_]*$/.test(t)&&new RegExp(String.raw`(?:^|[^A-Za-z0-9_])`+t.replace(/[.+]/g,'\\$&')+String.raw`\s*(?:is\s+|=\s*|:\s*|,\s*)?(?:an?\s+)?\d`).test(raw);
  const named=[...new Set((Array.isArray(value.unsupported?.items)?value.unsupported.items:[])
   .map(t=>String(t).replace(/[^A-Za-z0-9 ._+\-\/µΩ]/g,'').replace(/\s+/g,' ').trim().slice(0,40))

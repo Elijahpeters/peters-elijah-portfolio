@@ -7,7 +7,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
   const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
   const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
-  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317'};
+  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/,
@@ -66,7 +66,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         p.type==='opamp'&&p.pins.INP!==p.pins.INN&&(p.pins.OUT===p.pins.INN||p.pins.OUT===p.pins.INP)||
         p.type==='xfmr'&&p.pins.P1!==p.pins.P2&&p.pins.S1!==p.pins.S2||
       p.type==='dpdt'&&![p.pins.A1,p.pins.B1].includes(p.pins.COM1)&&![p.pins.A2,p.pins.B2].includes(p.pins.COM2)&&p.pins.COM1!==p.pins.COM2||
-      p.type==='relay'&&p.pins.COIL1!==p.pins.COIL2&&new Set([p.pins.COM,p.pins.NO,p.pins.NC]).size===3&&[p.pins.NO,p.pins.NC].every(n=>n!==p.pins.COIL1&&n!==p.pins.COIL2);
+      p.type==='relay'&&p.pins.COIL1!==p.pins.COIL2&&new Set([p.pins.COM,p.pins.NO,p.pins.NC]).size===3&&[p.pins.NO,p.pins.NC].every(n=>n!==p.pins.COIL1&&n!==p.pins.COIL2)||
+      p.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||p.pins[a]!==p.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(p.pins));
       insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||new Set(nets).size===nets.length),'Invalid net name or local pin short');
       if(p.type==='ground'){
         grounds++;insist(p.pins.REF==='0'&&p.value==='0 V','Invalid reference symbol');
@@ -114,7 +115,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
           typeof p.kind==='string'&&p.kind.length<=32&&p.model_parameters===null&&
           (p.part_number===null||typeof p.part_number==='string'&&p.part_number.length<=24)&&
           (p.value===null||keys(p.value,['magnitude','unit'])&&Number.isFinite(p.value.magnitude)&&
-            typeof p.value.unit==='string'&&p.value.unit.length<=10)&&Array.isArray(p.pins)&&p.pins.length<=6,
+            typeof p.value.unit==='string'&&p.value.unit.length<=10)&&Array.isArray(p.pins)&&p.pins.length<=8,
             'Graph differs from the canonical structural mapping');
         insist(p.pins.every(k=>keys(k,['pin_id','name','role','no_connect'])&&typeof k.pin_id==='string'&&k.pin_id.length<=4&&
           typeof k.name==='string'&&k.name.length<=8&&k.role===null&&typeof k.no_connect==='boolean'),'Invalid canonical pin');

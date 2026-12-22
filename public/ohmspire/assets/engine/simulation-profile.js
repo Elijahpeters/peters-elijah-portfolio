@@ -90,7 +90,8 @@ const supported={
   njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
   pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
   battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N'],
-  relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT']
+  relay:['COIL1','COIL2','COM','NO','NC'],vreg:['IN','GND','OUT'],lm317:['IN','ADJ','OUT'],
+  ne555:['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -229,6 +230,7 @@ function probeSet(graph,nodeOf,elemOf){
     else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');current('@d'+p.ref.toLowerCase()+'c[id]','Current, − to AC1');current('@d'+p.ref.toLowerCase()+'d[id]','Current, − to AC2');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(p.type==='vreg'||p.type==='lm317'){row.across=[pins.OUT,p.type==='vreg'?pins.GND:'0'];current('i(VR'+p.ref+'O)','Output current');current('i(VR'+p.ref+'I)','Input current');}
+    else if(p.type==='ne555'){row.across=[pins.OUT,pins.GND];current('i(VQ'+p.ref+'O)','Output current');current('i(VQ'+p.ref+'V)','Supply current');current('i(VQ'+p.ref+'D)','Discharge current');current('i(VQ'+p.ref+'C)','Control current');}
     else if(p.type==='relay'){row.across=[pins.COIL1,pins.COIL2];current('i(L'+p.ref+'C)','Coil current');current('i(VS'+p.ref+'NO)','Current, common to NO');current('i(VS'+p.ref+'NC)','Current, common to NC');}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
@@ -287,7 +289,8 @@ function compileGeneric(graph,reject){
       r.type==='opamp'&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)||
       r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2||
       r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2||
-      r.type==='relay'&&r.pins.COIL1!==r.pins.COIL2&&new Set([r.pins.COM,r.pins.NO,r.pins.NC]).size===3&&[r.pins.NO,r.pins.NC].every(n=>n!==r.pins.COIL1&&n!==r.pins.COIL2);
+      r.type==='relay'&&r.pins.COIL1!==r.pins.COIL2&&new Set([r.pins.COM,r.pins.NO,r.pins.NC]).size===3&&[r.pins.NO,r.pins.NC].every(n=>n!==r.pins.COIL1&&n!==r.pins.COIL2)||
+      r.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||r.pins[a]!==r.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(r.pins));
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     // A battery runs as an ideal DC source and an electrolytic as an ideal capacitor.
@@ -306,8 +309,8 @@ function compileGeneric(graph,reject){
     if(t==='vreg'){
       if(!/^78(?:05|09|12|15)$/.test(r.value))return reject(r.ref+' needs a 7805, 7809, 7812 or 7815');
       amount=+r.value.slice(2);
-    }else if(t==='lm317'){
-      if(r.value!=='LM317')return reject('unsupported value for '+r.ref);
+    }else if(t==='lm317'||t==='ne555'){
+      if(r.value!==(t==='lm317'?'LM317':'NE555'))return reject('unsupported value for '+r.ref);
     }else if(t==='relay'){
       const m=/^([0-9]{1,2}(?:\.[0-9]{1,2})?) V relay$/.exec(r.value);
       if(!m||+m[1]<3||+m[1]>48)return reject(r.ref+' needs a coil rating from 3 to 48 V, written like "5 V relay"');
@@ -584,6 +587,25 @@ function compileGeneric(graph,reject){
       if(t==='vreg')lines.push('B'+name+'Q '+x+'I '+gnd+' I=5m*min(1,max(0,v('+x+'I,'+gnd+')/3))');
       else lines.push('I'+name+'A '+x+'I '+node(p.ADJ)+' 50u');
       notes.add(name+': '+(t==='vreg'?r.value+', '+amount+' V':'LM317, 1.25 V above ADJ, 50 µA out of ADJ')+', 2 V dropout, no current limit or thermal shutdown');
+    }else if(t==='ne555'){
+      // Behavioural NE555: three 5 kΩ divider resistors set the 1/3 and 2/3 thresholds,
+      // two comparators set and reset a latch (trigger wins over threshold, RESET wins over
+      // both), the output swings from GND to VCC - 1.7 V through 10 Ω, and the discharge
+      // pin shorts to GND through 10 Ω while the output is low. Supply draws 0.6 mA per volt
+      // plus whatever the output sources. 0 V sense sources read the pin currents.
+      const x='X5'+name, g=node(p.GND), q=x+'Q';
+      models.set('SW555',['.model SW555 SW(RON=1 ROFF=1e9 VT=0.5 VH=0.1)','.model SWD555 SW(RON=10 ROFF=1e9 VT=0.5 VH=0.1)']);
+      lines.push('VQ'+name+'V '+node(p.VCC)+' '+x+'V 0','VQ'+name+'C '+node(p.CTRL)+' '+x+'C 0','VQ'+name+'D '+node(p.DIS)+' '+x+'D 0',
+        'R'+name+'A '+x+'V '+x+'C 5k','R'+name+'B '+x+'C '+x+'L 5k','R'+name+'C '+x+'L '+g+' 5k',
+        'B'+name+'S '+x+'S 0 V=u(v('+x+'L)-v('+node(p.TRIG)+'))*u(v('+node(p.RESET)+','+g+')-0.7)',
+        'B'+name+'R '+x+'R 0 V=max(u(v('+node(p.THR)+')-v('+x+'C))*(1-u(v('+x+'L)-v('+node(p.TRIG)+'))),u(0.7-v('+node(p.RESET)+','+g+')))',
+        'V'+name+'H '+x+'H 0 1','S'+name+'S '+q+' '+x+'H '+x+'S 0 SW555','S'+name+'R '+q+' 0 '+x+'R 0 SW555',
+        'C'+name+'Q '+q+' 0 1n','R'+name+'Q '+q+' 0 1e9',
+        'B'+name+'O '+x+'O '+g+' V=max(0,v('+x+'V,'+g+')-1.7)*u(v('+q+')-0.5)','R'+name+'O '+x+'O '+x+'P 10','VQ'+name+'O '+x+'P '+node(p.OUT)+' 0',
+        'B'+name+'F '+x+'V '+g+' I=max(0,i(VQ'+name+'O))+6e-4*max(0,v('+x+'V,'+g+'))',
+        'B'+name+'N '+x+'N 0 V=1-u(v('+q+')-0.5)','S'+name+'D '+x+'D '+g+' '+x+'N 0 SWD555');
+      [...new Set([p.TRIG,p.THR,p.RESET])].filter(n=>n!=='0').forEach((n,k)=>lines.push('R'+name+'L'+k+' '+node(n)+' 0 1e12'));
+      notes.add(name+': behavioural NE555, thresholds at 1/3 and 2/3 of VCC, output high at VCC - 1.7 V, no propagation delay');
     }else if(t==='relay'){
       // Generic small signal relay: a 0.36 W coil (R = V²/0.36) with a 2 ms L/R time constant.
       // A latch follows the coil current: it pulls in at 75% of the rated coil voltage and
@@ -625,7 +647,7 @@ function compileGeneric(graph,reject){
     deck:lines.concat([...models.values()].flat(),[
       (half.length?'.options method=trap':'.options method=gear'),'.control','set wr_singlescale','set wr_vecnames','option numdgt=16',
       ...control.before,
-      'tran '+outputStep+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length?'':' uic'),
+      'tran '+outputStep+' '+sf(end)+' 0 '+sf(maxstep)+(byType('npn').length&&!half.length&&!pulses.length&&!byType('ne555').length?'':' uic'),
       ...control.after,'.endc','.end',''
     ]).join('\n')};
 }

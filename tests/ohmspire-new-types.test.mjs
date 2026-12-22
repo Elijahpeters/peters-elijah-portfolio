@@ -372,3 +372,26 @@ test('batch 7: 7805 and LM317 regulators hold their outputs and draw their curre
     { ref: 'U1', type: 'vreg', value: '7806', pins: { IN: 'VIN', GND: '0', OUT: 'VOUT' } },
     { ref: 'RL', type: 'resistor', value: '100 Ω', pins: { one: 'VOUT', two: '0' } }, ground] }));
 });
+
+test('batch 8: a 555 astable switches at 1/3 and 2/3 of VCC with the textbook period', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const r = await check({ title: '555 astable', components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'U1', type: 'ne555', value: 'NE555', pins: { GND: '0', TRIG: 'TH', OUT: 'OUT', RESET: 'VCC', CTRL: 'CV', THR: 'TH', DIS: 'DIS', VCC: 'VCC' } },
+    { ref: 'RA', type: 'resistor', value: '1 kΩ', pins: { one: 'VCC', two: 'DIS' } },
+    { ref: 'RB', type: 'resistor', value: '10 kΩ', pins: { one: 'DIS', two: 'TH' } },
+    { ref: 'C1', type: 'capacitor', value: '1 µF', pins: { one: 'TH', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'CV', two: '0' } },
+    { ref: 'RL', type: 'resistor', value: '1 kΩ', pins: { one: 'OUT', two: '0' } }, ground] });
+  const o = r.net('OUT'), th = r.net('TH'), time = r.time, half = Math.floor(time.length / 2);
+  const rises = [], falls = [];
+  for (let i = 1; i < time.length; i++) { if (o[i - 1] < 3.5 && o[i] >= 3.5) rises.push(time[i]); if (o[i - 1] >= 3.5 && o[i] < 3.5) falls.push(time[i]); }
+  assert.ok(rises.length >= 2, 'it oscillates');
+  // 0.693·(RA+RB)·C high and 0.693·RB·C low: 14.55 ms; the 10 Ω discharge adds a little.
+  const period = rises.at(-1) - rises.at(-2), high = falls.find(f => f > rises.at(-2)) - rises.at(-2);
+  assert.ok(Math.abs(period - 0.01455) < 0.0006 && Math.abs(high - 0.00762) < 0.0004, 'period ' + period + ', high ' + high);
+  const lo = Math.min(...th.slice(half)), hi = Math.max(...th.slice(half));
+  assert.ok(Math.abs(lo - 3) < 0.05 && Math.abs(hi - 6) < 0.05, 'capacitor swings between 3 and 6 V: ' + lo + ' to ' + hi);
+  assert.ok(Math.abs(Math.max(...o) - 7.23) < 0.05, 'output high about VCC - 1.7 V into 1 kΩ');
+  t.diagnostic(`555: period ${(period * 1e3).toFixed(2)} ms, high ${(high * 1e3).toFixed(2)} ms, C1 ${lo.toFixed(2)} to ${hi.toFixed(2)} V`);
+});
