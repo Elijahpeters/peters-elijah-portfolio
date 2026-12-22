@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 48);
+  assert.equal(expected.size, 49);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -78,7 +78,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 15 : path === 'index.html' ? 4 : 1);
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 16 : path === 'index.html' ? 4 : 1);
     for (const [, attrs, body] of scripts) {
       assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');

@@ -296,3 +296,9 @@ section.graph-generator[aria-label]>.button{margin:0}
 .edit-wire select,.edit-field select,.edit-field input{min-height:44px;padding:0 12px;border:1px solid var(--gline);border-radius:12px;background:var(--surface);color:var(--ink);font:500 15px/1 var(--sans);min-width:0}
 .edit-add{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}
 .edit-add .edit-set{min-height:44px}
+
+/* Current flow dots: positions and speeds come from the finished simulation run. */
+.ss-flow polyline{stroke:var(--hot);opacity:0;transition:opacity .3s}
+#flow-schematic.is-on{background:color-mix(in srgb,var(--hot) 14%,transparent);color:var(--hot);border-color:color-mix(in srgb,var(--hot) 40%,transparent)}
+#flow-schematic:disabled{opacity:.6}
+@media (max-width:700px){#flow-schematic span{display:none}}

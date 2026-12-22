@@ -225,7 +225,7 @@ function probeSet(graph,nodeOf,elemOf){
     const e=elemOf(p),pins=p.pins,row={type:p.type,pins:{...pins},current:null,currents:[]};
     const current=(expr,label,sign=1)=>{const i=add(expr,{kind:'current',ref:p.ref,label,unit:'A',sign});row.currents.push(i);row.current??=i;};
     if(['resistor','capacitor','ecap','lamp'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
-    else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');}
+    else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');current('@d'+p.ref.toLowerCase()+'c[id]','Current, − to AC1');current('@d'+p.ref.toLowerCase()+'d[id]','Current, − to AC2');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
     else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}

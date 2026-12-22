@@ -1,0 +1,196 @@
+'use strict';
+// Current flow on the drawn schematic, worked out from the simulation itself.
+// Each part's simulated terminal currents feed its node; on a node whose wiring
+// is a tree, Kirchhoff's current law then fixes the current in every wire run.
+// Dots move along a run in the direction of its current, faster for more of
+// it. A node with a part whose terminal currents the run didn't record, or with
+// wiring that loops, gets no dots rather than a guess.
+(function () {
+const NS = 'http://www.w3.org/2000/svg';
+
+// Current INTO the part at each pin, one array per pin, or null when unknown.
+function pinCurrents(part, col) {
+  const c = i => col(i), t = part.type, out = {};
+  const neg = a => a && a.map(x => -x), add = (a, b) => a && b && a.map((x, i) => x + b[i]);
+  const two = (a, b, i) => { if (!i) return null; out[a] = i; out[b] = neg(i); return out; };
+  if (['resistor', 'capacitor', 'ecap', 'lamp', 'inductor', 'switch', 'pbno', 'pbnc'].includes(t)) return two('one', 'two', c(0));
+  if (['vdc', 'vac', 'pulse', 'battery'].includes(t)) return two('P', 'N', c(0));
+  if (['diode', 'schottky', 'led', 'zener'].includes(t)) return two('A', 'K', c(0));
+  if (t === 'isrc') { const i = c(0); return i && { P: neg(i), N: i }; }
+  if (t === 'nmos' || t === 'pmos' || t === 'njfet' || t === 'pjfet') {
+    const i = c(0); if (!i) return null;
+    return { D: i, S: neg(i), G: i.map(() => 0) };
+  }
+  if (t === 'npn' || t === 'pnp') {
+    const ic = c(0), ib = c(1); if (!ic || !ib) return null;
+    return { C: ic, B: ib, E: neg(add(ic, ib)) };
+  }
+  if (t === 'pot') {
+    const a = c(0), b = c(1); if (!a || !b) return null;
+    return { one: a, W: b.map((x, i) => x - a[i]), two: neg(b) };
+  }
+  if (t === 'xfmr') {
+    const a = c(0), b = c(1); if (!a || !b) return null;
+    return { P1: a, P2: neg(a), S1: b, S2: neg(b) };
+  }
+  if (t === 'spdt') {
+    const a = c(0), b = c(1); if (!a || !b) return null;
+    return { COM: add(a, b), A: neg(a), B: neg(b) };
+  }
+  if (t === 'dpdt') {
+    const [a1, b1, a2, b2] = [c(0), c(1), c(2), c(3)]; if (!a1 || !b1 || !a2 || !b2) return null;
+    return { COM1: add(a1, b1), A1: neg(a1), B1: neg(b1), COM2: add(a2, b2), A2: neg(a2), B2: neg(b2) };
+  }
+  if (t === 'bridge') {
+    const [a, b, d, e] = [c(0), c(1), c(2), c(3)]; if (!a || !b || !d || !e) return null;
+    return { AC1: a.map((x, i) => x - d[i]), AC2: b.map((x, i) => x - e[i]), P: neg(add(a, b)), N: add(d, e) };
+  }
+  if (t === 'ground') return { REF: null };
+  return null;
+}
+
+// Wire runs with their current, from the drawn SVG and one finished run.
+function flowRuns(svg, graph, symbols, probes, probe) {
+  const n = probe?.time?.length ?? 0;
+  if (!n || !probes?.parts) return [];
+  const column = (ref, k) => { const i = probes.parts[ref]?.currents?.[k]; const a = i === undefined ? null : probe.columns['s' + i]; return a?.length === n ? a : null; };
+  const at = new Map();
+  for (const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')) {
+    const m = g.getAttribute('transform')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+    if (m?.length === 6) at.set(g.dataset.ref, (x, y) => Math.round(m[0] * x + m[2] * y + m[4]) + ',' + Math.round(m[1] * x + m[3] * y + m[5]));
+  }
+  const byNet = new Map(), shape = new Map();
+  const edge = (net, a, b, via = []) => {
+    if (a === b) return;
+    if (!byNet.has(net)) byNet.set(net, []);
+    byNet.get(net).push([a, b]);
+    shape.set(a + '|' + b, via); shape.set(b + '|' + a, [...via].reverse());
+  };
+  for (const line of svg.querySelectorAll('.ss-wires > line[data-wire]')) {
+    const v = k => Math.round(+line.getAttribute(k));
+    edge(line.dataset.wire, v('x1') + ',' + v('y1'), v('x2') + ',' + v('y2'));
+  }
+  // A wire that hops over another net is drawn as a path: straight, a half circle, straight.
+  for (const path of svg.querySelectorAll('.ss-wires > path[data-wire]')) {
+    const d = path.getAttribute('d') ?? '', pts = [];
+    for (const [, cmd, args] of d.matchAll(/([MLA])([^MLA]*)/g)) {
+      const n = args.trim().split(/[\s,]+/).map(Number);
+      if (cmd === 'A' && pts.length && n.length === 7) {
+        const [sx, sy] = pts[pts.length - 1], [ex, ey] = [n[5], n[6]], r = n[0];
+        const len = Math.hypot(ex - sx, ey - sy) || 1, ux = (ex - sx) / len, uy = (ey - sy) / len;
+        const cx = (sx + ex) / 2, cy = (sy + ey) / 2, side = n[4] ? 1 : -1, px = uy * side, py = -ux * side, c = Math.SQRT1_2;
+        pts.push([cx + r * (-ux * c + px * c), cy + r * (-uy * c + py * c)], [cx + r * px, cy + r * py], [cx + r * (ux * c + px * c), cy + r * (uy * c + py * c)], [ex, ey]);
+      } else if (n.length === 2) pts.push(n);
+    }
+    if (pts.length < 2) continue;
+    const key = ([x, y]) => Math.round(x) + ',' + Math.round(y);
+    edge(path.dataset.wire, key(pts[0]), key(pts[pts.length - 1]), pts.slice(1, -1).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)));
+  }
+  const currents = new Map(graph.components.map(p => [p.ref, pinCurrents(p, k => column(p.ref, k))]));
+  const runs = [];
+  for (const [net, edges] of byNet) {
+    // Current entering the node at each terminal point.
+    const inject = new Map(); let known = true;
+    for (const part of graph.components) for (const [pin, where] of Object.entries(part.pins)) {
+      if (where !== net) continue;
+      const into = currents.get(part.ref), place = at.get(part.ref), pos = symbols[part.type]?.pins?.[pin]?.at;
+      if (!into || !(pin in into) || !place || !pos) { known = false; break; }
+      if (into[pin] === null) continue;
+      const key = place(pos[0], pos[1]);
+      const sum = inject.get(key) ?? new Float64Array(n);
+      for (let i = 0; i < n; i++) sum[i] -= into[pin][i];
+      inject.set(key, sum);
+    }
+    if (!known) continue;
+    const adj = new Map();
+    for (const [a, b] of edges) {
+      if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []);
+      adj.get(a).push(b); adj.get(b).push(a);
+    }
+    if (![...inject.keys()].every(k => adj.has(k))) continue;
+    if (edges.length !== adj.size - 1) continue; // a loop: the split between paths is not defined
+    // Root the tree, then each edge carries the total injected below it.
+    const root = adj.keys().next().value, parent = new Map([[root, null]]), order = [root];
+    for (let i = 0; i < order.length; i++) for (const q of adj.get(order[i])) if (!parent.has(q)) { parent.set(q, order[i]); order.push(q); }
+    if (order.length !== adj.size) continue;
+    const below = new Map();
+    for (let i = order.length - 1; i > 0; i--) {
+      const v = order[i], s = below.get(v) ?? new Float64Array(n), own = inject.get(v);
+      if (own) for (let k = 0; k < n; k++) s[k] += own[k];
+      below.set(v, s);
+      const up = parent.get(v), t = below.get(up) ?? new Float64Array(n);
+      for (let k = 0; k < n; k++) t[k] += s[k];
+      below.set(up, t);
+    }
+    // Join straight-through points into runs between junctions and terminals.
+    const stop = v => adj.get(v).length !== 2 || inject.has(v);
+    const seen = new Set();
+    for (const v of order) {
+      if (!stop(v)) continue;
+      for (const w of adj.get(v)) {
+        const key = v < w ? v + '|' + w : w + '|' + v;
+        if (seen.has(key)) continue;
+        const pts = [v]; let prev = v, cur = w;
+        seen.add(key);
+        pts.push(...shape.get(v + '|' + w));
+        while (!stop(cur)) {
+          pts.push(cur);
+          const next = adj.get(cur).find(x => x !== prev);
+          const k2 = cur < next ? cur + '|' + next : next + '|' + cur;
+          seen.add(k2); pts.push(...shape.get(cur + '|' + next)); prev = cur; cur = next;
+        }
+        pts.push(cur);
+        // The edge leaving pts[0]: its current, read in the direction pts[0] -> pts[1].
+        const a = v, b = w;
+        const flow = parent.get(a) === b ? below.get(a) : below.get(b).map(x => -x);
+        runs.push({ net, points: pts, flow });
+      }
+    }
+  }
+  return runs;
+}
+
+// Mount dots on one drawing. Returns a dispose function.
+globalThis.mountCurrentFlow = function mountCurrentFlow(svg, { graph, symbols, probes, probe }) {
+  const none = count => Object.assign(() => {}, { count });
+  if (!svg || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return none(-1);
+  const runs = flowRuns(svg, graph, symbols, probes, probe);
+  let peak = 0;
+  for (const r of runs) for (const x of r.flow) peak = Math.max(peak, Math.abs(x));
+  if (!runs.length || !(peak > 1e-12)) return none(0);
+  const layer = svg.ownerDocument.createElementNS(NS, 'g');
+  layer.setAttribute('class', 'ss-flow'); layer.setAttribute('aria-hidden', 'true');
+  const paths = runs.map(r => {
+    const el = svg.ownerDocument.createElementNS(NS, 'polyline');
+    el.setAttribute('points', r.points.map(p => p.replace(',', ' ')).join(' '));
+    el.setAttribute('fill', 'none'); el.setAttribute('stroke-width', '22'); el.setAttribute('stroke-linecap', 'round');
+    el.setAttribute('stroke-dasharray', '0 70');
+    layer.append(el);
+    return { el, flow: r.flow, offset: 0 };
+  });
+  const wires = svg.querySelector('.ss-wires');
+  wires?.after(layer);
+  const time = probe.time, n = time.length, t0 = time[0], span = time[n - 1] - t0, loop = 4000;
+  let last = null, frame = 0, i = 0;
+  const step = now => {
+    if (!layer.isConnected) return;
+    frame = requestAnimationFrame(step);
+    if (svg.ownerDocument.hidden) { last = now; return; }
+    const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000); last = now;
+    // The run plays back over four seconds, then again.
+    const want = t0 + ((now % loop) / loop) * span;
+    while (i < n - 1 && time[i + 1] <= want) i++;
+    if (time[i] > want) { i = 0; while (i < n - 1 && time[i + 1] <= want) i++; }
+    for (const p of paths) {
+      const r = p.flow[i] / peak, mag = Math.abs(r);
+      if (mag < 0.02) { p.el.style.opacity = '0'; continue; }
+      p.el.style.opacity = '1';
+      p.offset -= Math.sign(r) * (30 + 230 * mag) * dt;
+      p.el.setAttribute('stroke-dashoffset', (p.offset % 70).toFixed(1));
+    }
+  };
+  frame = requestAnimationFrame(step);
+  return Object.assign(() => { cancelAnimationFrame(frame); layer.remove(); }, { count: runs.length });
+};
+globalThis.studioCurrentFlowRuns = flowRuns; // for tests
+})();

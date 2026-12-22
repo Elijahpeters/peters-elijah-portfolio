@@ -26,7 +26,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
   const menu=get('fixture-export'), reason=get('series-unavailable');
-  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[];
+  let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[], flowOn=true, flowStop=[];
   let resetSimulation=()=>{};
   const waveButton=menu.querySelector('[data-export=waveform]');
   const waveNotice=menu.querySelector('.export-items .muted');
@@ -44,6 +44,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(row!==admitted)return;
       run={row,phase,provenance,waveforms};
       updateWaveExport(phase);
+      startFlow();
       const message=get('series-status').textContent;
       reason.textContent=phase==='running'?'Simulation running':'Ready to simulate';
       if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
@@ -51,10 +52,29 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
     }
   });
+  // Current flow dots, worked out from the finished run (current-flow.js).
+  const stopFlow=()=>{for(const f of flowStop.splice(0))f();};
+  function startFlow(){
+    stopFlow();
+    const toggle=get('flow-schematic'), label=toggle?.querySelector('span');
+    const ready=run?.row===admitted&&run.phase==='completed'&&run.waveforms?.probe&&typeof mountCurrentFlow==='function';
+    if(toggle)toggle.hidden=!ready;
+    if(!ready)return;
+    let count=0;
+    if(flowOn)for(const svg of drawings){const f=mountCurrentFlow(svg,{graph:admitted.project.design_inputs,symbols:globalThis.reviewPolicy?.symbols??{},probes:run.waveforms.probes,probe:run.waveforms.probe});flowStop.push(f);count=Math.max(count,f.count);}
+    if(!toggle)return;
+    if(count<0){toggle.hidden=true;return;}
+    toggle.setAttribute('aria-pressed',String(flowOn));
+    toggle.disabled=flowOn&&count===0;
+    toggle.classList.toggle('is-on',flowOn&&count>0);
+    if(label)label.textContent=flowOn&&count===0?'No current flow to show':'Current flow';
+    toggle.title=flowOn&&count===0?'This run did not record the current of every part on any wire.':'Dots move the way the simulated current flows, faster for more current.';
+  }
+  get('flow-schematic')?.addEventListener('click',e=>{if(!e.isTrusted)return;flowOn=!flowOn;startFlow();});
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
-    history=[];future=[];
+    history=[];future=[];stopFlow();{const ft=get("flow-schematic");if(ft)ft.hidden=true;}
     ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:null}));
     app.dispatchEvent(new CustomEvent('studio:drawn',{detail:null}));
@@ -123,6 +143,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   app.addEventListener('studio:pick-mark',({detail})=>mark(detail));
 
   function show(row,quiet=false){
+    stopFlow();
     schematic.innerHTML='<div class="paper"><div class="paperbar"><b>Electrical schematic</b><span>VALIDATED CONNECTIVITY</span></div><div class="drawing"></div><div class="paperfoot"><span>ORTHOGONAL ROUTING</span></div></div><details class="enlarge"><summary>Enlarge schematic</summary><div class="zoom-stage" aria-label="Expanded schematic detail"></div></details>';
     const diagram=document.importNode(row.root,true), zoomed=document.importNode(row.root,true);
     stop.push(mountSchematicCanvas(schematic.querySelector('.drawing'),diagram));
@@ -130,6 +151,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
       host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
     drawings=[diagram,zoomed];
+    if(row===admitted)startFlow();
     if(!quiet&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       diagram.classList.add('drawing-reveal');
       setTimeout(()=>diagram.classList.remove('drawing-reveal'),1600);
