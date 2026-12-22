@@ -273,6 +273,13 @@ function route(begin,goals,blocked,limits,forbid,crossings,guard){
   }
   return null;
 }
+// Switch-type parts are drawn in the position they start the run in.
+function symbolState(type,value){
+  if(type==='switch'&&/^(?:Closed|Opens at |Open \d)/.test(value))return 'closed';
+  if((type==='pbno'||type==='pbnc')&&value==='Held')return 'held';
+  if((type==='spdt'||type==='dpdt')&&value==='At B')return 'B';
+  return null;
+}
 function draw(graph,layout,bank,guard){
   const dim=layout.sheet,inst=new Map(), anchors=new Map(), occupied=new Map(), groups=new Map();
   for(const item of graph.components){
@@ -410,7 +417,7 @@ function draw(graph,layout,bank,guard){
     return render('path',{d:`M${x} ${y}L${x+31*dx} ${y+31*dy}A19 19 0 0 ${hopSweep.get(edgeKey(p,q))} ${u-31*dx} ${v-31*dy}L${u} ${v}`,'data-wire':n,'data-crossing':'unjoined'});
   }).join('');
   const art=[...inst].map(([ref,{item,m,x,y,sy}])=>{
-    let a=sy.art;
+    let a=sy.states?.[symbolState(item.type,item.value)]??sy.art;
     if(['vdc','vac','pulse'].includes(item.type)&&m[1])a=a.replace(/<text x="(-?\d+)" y="(-?\d+)"[^<>]*>[+−]<\/text>/g,(mark,xx,yy)=>{
       const x=Number(xx),y=Number(yy),[a,b,c,d]=m;
       return mark.replace('<text',`<text transform="matrix(${[a,c,b,d,x-a*x-b*y,y-c*x-d*y].join(' ')})"`);

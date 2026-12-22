@@ -62,6 +62,14 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
   };
   const shapes=Object.fromEntries(Object.entries(policy.symbols).map(([id,row])=>
     [id,[...parse('<svg xmlns="'+NS+'">'+row.art+'</svg>').children].map(sig)]));
+  // Switch-type parts are drawn in the position they start the run in. The
+  // expected artwork comes from the admitted value, never from the candidate.
+  const stateShapes=Object.fromEntries(Object.entries(policy.symbols).filter(([,row])=>row.states).map(([id,row])=>
+    [id,Object.fromEntries(Object.entries(row.states).map(([k,art])=>[k,[...parse('<svg xmlns="'+NS+'">'+art+'</svg>').children].map(sig)]))]));
+  const symbolState=(type,value)=>
+    type==='switch'&&/^(?:Closed|Opens at |Open \d)/.test(value)?'closed':
+    (type==='pbno'||type==='pbnc')&&value==='Held'?'held':
+    (type==='spdt'||type==='dpdt')&&value==='At B'?'B':null;
   async function verify(candidate, submitted) {
     // Snapshot before any await; a response must not replace the graph the
     // user generated, even if a substituted graph could validate by itself.
@@ -115,7 +123,7 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       const [px,py,angle,flip]=layout.placements[ref];
       const [a,b,k,e]=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0]][angle/90];
       fail(same(tr.matrix,[a,b,flip?-k:k,flip?-e:e,px,py]),'Symbol transform differs from the admitted placement');
-      let expectedShapes=shapes[d.type];
+      let expectedShapes=stateShapes[d.type]?.[symbolState(d.type,d.value)]??shapes[d.type];
       if((angle===90||angle===270)&&['vdc','vac','pulse'].includes(d.type)){
         // Derive expected compensation from the admitted placement and trusted
         // mark anchors, never from attributes in the candidate artwork.
