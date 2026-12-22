@@ -802,6 +802,7 @@ if(app&&card&&runBtn){
   const msgEl=document.createElement('p');msgEl.className='sim-live-msg';msgEl.setAttribute('aria-live','polite');msgEl.textContent=liveNoteText;
   liveBox.append(msgEl);liveBox.hidden=false;
  }
+ app.addEventListener('studio:simulation-state',({detail})=>{if(['failed','startup_failed','not_run'].includes(detail.phase)&&liveNoteText.startsWith('Running'))liveNote('That run didn’t finish, so the graph is empty. The simulator shows why.');});
  app.addEventListener('studio:admitted',e=>{liveParts=e.detail?.parts??null;if(!liveParts)liveNoteText='';renderLive();});
  app.addEventListener('studio:retune',({detail:d})=>{
   if(d.phase==='drawing'){keepPick=picked??keepPick;liveNote('Redrawing with '+d.ref+' at '+d.value+'…');}
