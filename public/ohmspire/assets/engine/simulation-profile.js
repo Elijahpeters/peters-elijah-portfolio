@@ -30,7 +30,7 @@ const partKey=/^[A-Za-z][A-Za-z0-9_]{0,31}(?![\s\S])/;
 const keyword=/^[A-Z][A-Z0-9_]{0,31}(?![\s\S])/;
 const pins={vdc:['P','N'],vac:['P','N'],resistor:['one','two'],inductor:['one','two'],
   capacitor:['one','two'],diode:['A','K'],ground:['REF']};
-const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D'};
+const prefix={vdc:'V',vac:'V',resistor:'R',inductor:'L',capacitor:'C',diode:'D',battery:'V',ecap:'C',lamp:'R'};
 const bridgeId='bridge-rectifier-transient-v1';
 function referenceMembers(graph){
   if(graph?.schema!==1||!Array.isArray(graph.components)||![4,8].includes(graph.components.length))return null;
@@ -88,7 +88,8 @@ const supported={
   led:['A','K'],zener:['A','K'],pnp:['B','C','E'],
   switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
   njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
-  pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2']
+  pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],
+  battery:['P','N'],ecap:['one','two'],lamp:['one','two'],bridge:['AC1','AC2','P','N']
 };
 // Every switch-like part runs from a schedule: its state at the start (1 = closed,
 // or at B) and the times it changes, in seconds. Times are 0.001 to 1000 ms.
@@ -223,9 +224,10 @@ function probeSet(graph,nodeOf,elemOf){
     if(p.type==='ground')continue;
     const e=elemOf(p),pins=p.pins,row={type:p.type,pins:{...pins},current:null,currents:[]};
     const current=(expr,label,sign=1)=>{const i=add(expr,{kind:'current',ref:p.ref,label,unit:'A',sign});row.currents.push(i);row.current??=i;};
-    if(['resistor','capacitor'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
+    if(['resistor','capacitor','ecap','lamp'].includes(p.type)){row.across=[pins.one,pins.two];current('@'+e.toLowerCase()+'[i]','Current');}
+    else if(p.type==='bridge'){row.across=[pins.P,pins.N];current('@d'+p.ref.toLowerCase()+'a[id]','Current, AC1 to +');current('@d'+p.ref.toLowerCase()+'b[id]','Current, AC2 to +');}
     else if(p.type==='inductor'){row.across=[pins.one,pins.two];current('i('+e+')','Current');}
-    else if(['vdc','vac','pulse'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
+    else if(['vdc','vac','pulse','battery'].includes(p.type)){row.across=[pins.P,pins.N];current('i('+e+')','Current out of +',-1);}
     else if(['diode','schottky','led','zener'].includes(p.type)){row.across=[pins.A,pins.K];current('@'+e.toLowerCase()+'[id]','Forward current');}
     else if(['switch','pbno','pbnc'].includes(p.type)){row.across=[pins.one,pins.two];current('i(VS'+p.ref+')','Current');}
     else if(p.type==='spdt'){row.across=[pins.A,pins.B];current('i(VS'+p.ref+'A)','Current, common to A');current('i(VS'+p.ref+'B)','Current, common to B');}
@@ -284,7 +286,8 @@ function compileGeneric(graph,reject){
       r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2;
     if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
-    const t=r.type;
+    // A battery runs as an ideal DC source and an electrolytic as an ideal capacitor.
+    const t=({battery:'vdc',ecap:'capacitor'})[r.type]??r.type;
     if(Object.hasOwn(r,'sineHz')&&(t!=='vac'||!Number.isInteger(r.sineHz)||r.sineHz<10||r.sineHz>10000))return reject('invalid sine frequency for '+r.ref);
     for(const k of ['pulseRiseUs','pulseFallUs'])
       if(Object.hasOwn(r,k)&&(t!=='pulse'||(r.heldStep&&k==='pulseFallUs')||!Number.isInteger(r[k])||r[k]<1||r[k]>100000))return reject('invalid pulse edge time for '+r.ref);
@@ -296,7 +299,14 @@ function compileGeneric(graph,reject){
     if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
     for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
-    if(Object.hasOwn(ranges,t)){
+    if(t==='lamp'){
+      // A filament lamp at its rated point: R = V² / P, held fixed (hot resistance).
+      const m=/^([0-9]{1,3}(?:\.[0-9]{1,3})?) V ([0-9]{1,3}(?:\.[0-9]{1,3})?) W$/.exec(r.value);
+      if(!m||+m[1]<1||+m[1]>48||+m[2]<0.05||+m[2]>100)return reject(r.ref+' needs a rating from 1 to 48 V and 0.05 to 100 W');
+      amount=+m[1]*+m[1]/+m[2];
+    }else if(t==='bridge'){
+      if(r.value!=='Bridge rectifier')return reject('unsupported value for '+r.ref);
+    }else if(Object.hasOwn(ranges,t)){
       const m=numberUnits.exec(r.value),[units,min,max]=ranges[t];
       if(!m||!units.includes(m[2]))return reject('unsupported value or units for '+r.ref);
       amount=+m[1]*unitScale[m[2]];
@@ -549,6 +559,15 @@ function compileGeneric(graph,reject){
         lines.push('V'+name+' '+ports.map(node).join(' ')+' PULSE('+sf(low)+' '+sf(amount)+' '+sf(period/2)+' '+rise+' '+fall+' '+sf(width)+' '+sf(period)+')');
         notes.add(drive?'250 Hz gate PWM, 50% duty':name+': '+Number((width*1000).toFixed(4))+' ms high, '+Number((period*1000).toFixed(4))+' ms period');
       }
+    }else if(t==='lamp'){
+      lines.push('R'+name+' '+ports.map(node).join(' ')+' '+sf(amount));
+      notes.add(name+': lamp as its hot resistance, '+Number(amount.toPrecision(4))+' Ω');
+    }else if(t==='bridge'){
+      // Four generic silicon diodes: AC1 and AC2 feed + through two, and - feeds them through two.
+      models.set('DGEN',['.model DGEN D(IS=1e-9 N=1.8 RS=0.1 CJO=20p)']);
+      lines.push('D'+name+'A '+node(p.AC1)+' '+node(p.P)+' DGEN','D'+name+'B '+node(p.AC2)+' '+node(p.P)+' DGEN',
+        'D'+name+'C '+node(p.N)+' '+node(p.AC1)+' DGEN','D'+name+'D '+node(p.N)+' '+node(p.AC2)+' DGEN');
+      notes.add(name+': bridge as four generic silicon diodes');
     }else if(t==='vac'){
       const [peak,hz]=amount;
       lines.push('V'+name+' '+ports.map(node).join(' ')+' SIN(0 '+sf(peak)+' '+hz+')');

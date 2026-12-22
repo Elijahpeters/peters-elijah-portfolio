@@ -5,9 +5,9 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const reference='SCHEMATIC_RETURN';
   const ident=/^[A-Z][A-Z0-9_]{0,23}$/;
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
-  const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere']};
+  const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
   const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
-  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp'};
+  const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
     motor:/^\d{1,9}(?:\.\d{1,8})? V motor$/,
@@ -18,7 +18,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     spdt:/^At (?:A|B|B from \d{1,9}(?:\.\d{1,8})? ms|B \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
     dpdt:/^At (?:A|B|B from \d{1,9}(?:\.\d{1,8})? ms|B \d{1,9}(?:\.\d{1,8})?-\d{1,9}(?:\.\d{1,8})? ms)$/,
     pot:/^\d{1,9}(?:\.\d{1,8})? [kM]?Ω at \d{1,3}%$/,
-    xfmr:/^\d{1,9}(?:\.\d{1,8})?:\d{1,9}(?:\.\d{1,8})?$/};
+    xfmr:/^\d{1,9}(?:\.\d{1,8})?:\d{1,9}(?:\.\d{1,8})?$/,
+    lamp:/^\d{1,9}(?:\.\d{1,8})? V \d{1,9}(?:\.\d{1,8})? W$/};
   const insist=(ok,reason)=>{if(!ok)throw new Error(reason)};
   const keys=(o,required,allowed=[])=>o&&typeof o==='object'&&!Array.isArray(o)&&
     required.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>required.includes(k)||allowed.includes(k));

@@ -252,3 +252,42 @@ test('live controls: a push button can be held for the whole run', () => {
   assert.match(sim.resolveStudioSimulation(graph('Released')).makeDeck(), /VCS1 XCS1 0 DC 0/);
   assert.equal(sim.resolveStudioSimulation(graph('Held for a bit')), null);
 });
+
+test('batch 5: battery, electrolytic capacitor, lamp and bridge rectifier draw, pass admission and simulate in ngspice 47', { timeout: 90000 }, async t => {
+  const check = await boot();
+  let r = await check({ title: 'Battery check', components: [
+    { ref: 'BT1', type: 'battery', value: '9 V', pins: { P: 'VB', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VB', two: '0' } }, ground] });
+  assert.ok(Math.abs(r.net('VB').at(-1) - 9) < 1e-6);
+  assert.ok(Math.abs(Math.abs(r.cur('BT1').at(-1)) - 0.009) < 1e-6);
+  r = await check({ title: 'Lamp check', components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'LP1', type: 'lamp', value: '12 V 6 W', pins: { one: 'VIN', two: '0' } }, ground] });
+  // Rated point: 12 V across a 6 W lamp draws 0.5 A (24 Ω hot resistance).
+  assert.ok(Math.abs(r.cur('LP1').at(-1) - 0.5) < 1e-4, 'lamp current ' + r.cur('LP1').at(-1));
+  assert.match(r.profile.note, /LP1: lamp as its hot resistance, 24 Ω/);
+  r = await check({ title: 'Electrolytic check', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'VIN', two: 'VC' } },
+    { ref: 'C1', type: 'ecap', value: '10 µF', pins: { one: 'VC', two: '0' } }, ground] });
+  const i = r.time.findIndex(x => x >= 0.01);
+  assert.ok(Math.abs(r.net('VC')[i] - 5 * (1 - Math.exp(-1))) < 0.1, 'one time constant ' + r.net('VC')[i]);
+  r = await check({ title: 'Bridge check', components: [
+    { ref: 'V1', type: 'vac', value: '12 V peak', pins: { P: 'AC1', N: 'AC2' } },
+    { ref: 'D1', type: 'bridge', value: 'Bridge rectifier', pins: { AC1: 'AC1', AC2: 'AC2', P: 'VOUT', N: '0' } },
+    { ref: 'C1', type: 'ecap', value: '470 µF', pins: { one: 'VOUT', two: '0' } },
+    { ref: 'RL', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } }, ground] });
+  const tail = r.net('VOUT').filter((_, k) => r.time[k] > r.time.at(-1) - 0.02);
+  const hi = Math.max(...tail), lo = Math.min(...tail);
+  assert.ok(hi > 10 && hi < 11.2 && hi - lo < 0.6, 'bridge output ' + lo + ' to ' + hi);
+  assert.match(r.profile.note, /D1: bridge as four generic silicon diodes/);
+  t.diagnostic('bridge output ' + lo.toFixed(2) + ' to ' + hi.toFixed(2) + ' V');
+});
+
+test('batch 5: lamp values outside the stated form or rating are refused', { timeout: 60000 }, async () => {
+  const check = await boot();
+  const lamp = v => ({ title: 'Lamp ' + v, components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'LP1', type: 'lamp', value: v, pins: { one: 'VIN', two: '0' } }, ground] });
+  for (const bad of ['12 V', '6 W', '60 V 6 W', '12 V 0.01 W']) await assert.rejects(check(lamp(bad)), bad);
+});

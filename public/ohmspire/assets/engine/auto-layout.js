@@ -4,9 +4,10 @@
 // never changed: every candidate goes through the normal compiler, and the page
 // still runs the independent integrity gate on whatever the compiler returns.
 (function () {
-const sources = new Set(['vdc', 'vac', 'pulse', 'isrc']);
+const sources = new Set(['vdc', 'vac', 'pulse', 'isrc', 'battery']);
 const twoPin = {resistor: ['one', 'two'], capacitor: ['one', 'two'], inductor: ['one', 'two'],
-  diode: ['A', 'K'], schottky: ['A', 'K'], led: ['A', 'K'], zener: ['A', 'K'], switch: ['one', 'two'], pbno: ['one', 'two'], pbnc: ['one', 'two']};
+  diode: ['A', 'K'], schottky: ['A', 'K'], led: ['A', 'K'], zener: ['A', 'K'], switch: ['one', 'two'], pbno: ['one', 'two'], pbnc: ['one', 'two'],
+  ecap: ['one', 'two'], lamp: ['one', 'two']};
 const diodeLike = new Set(['diode', 'schottky', 'led', 'zener']);
 const snap = n => Math.round(n / 50) * 50;
 const GROUND = '0';
@@ -20,14 +21,14 @@ function levels(parts, skipRails) {
   // path, so a bias network does not collapse into the first column.
   const rails = new Set();
   if (skipRails && parts.some(p => p.type === 'vac' || p.type === 'pulse'))
-    for (const p of parts) if (p.type === 'vdc') for (const n of nets(p)) if (n !== GROUND) rails.add(n);
+    for (const p of parts) if (p.type === 'vdc' || p.type === 'battery') for (const n of nets(p)) if (n !== GROUND) rails.add(n);
   const byNet = new Map();
   for (const p of parts) for (const n of nets(p)) if (n !== GROUND && !rails.has(n)) {
     if (!byNet.has(n)) byNet.set(n, []);
     byNet.get(n).push(p);
   }
   const level = new Map(), queue = [];
-  const starts = parts.filter(p => sources.has(p.type) && (!rails.size || p.type !== 'vdc'));
+  const starts = parts.filter(p => sources.has(p.type) && (!rails.size || (p.type !== 'vdc' && p.type !== 'battery')));
   for (const p of (starts.length ? starts : parts.slice(0, 1))) { level.set(p.ref, 0); queue.push(p); }
   for (let i = 0; i < queue.length; i++) {
     const p = queue[i], k = level.get(p.ref);
@@ -38,7 +39,7 @@ function levels(parts, skipRails) {
     }
   }
   // DC supplies sit in the first column; anything still unplaced goes last.
-  for (const p of parts) if (!level.has(p.ref) && p.type === 'vdc') level.set(p.ref, 0);
+  for (const p of parts) if (!level.has(p.ref) && (p.type === 'vdc' || p.type === 'battery')) level.set(p.ref, 0);
   let max = Math.max(0, ...level.values());
   for (const p of parts) if (!level.has(p.ref)) level.set(p.ref, max + 1);
   // Gates and other multi-pin parts whose supply comes straight from a source
