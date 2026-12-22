@@ -583,6 +583,16 @@ if(box&&go&&out&&app){
   ]},null,2);
   chooseMode('graph');box.focus();
  });
+ // A small circuit with a switch and a potentiometer, to try the live controls.
+ document.querySelector('[data-live-example]')?.addEventListener('click',()=>{
+  box.value=JSON.stringify({schema:1,title:'Switch and potentiometer',components:[
+   {ref:'V1',type:'vdc',value:'12 V',pins:{P:'VIN',N:'0'}},
+   {ref:'S1',type:'switch',value:'Closed',pins:{one:'VIN',two:'A'}},
+   {ref:'RV1',type:'pot',value:'10 kΩ at 50%',pins:{one:'A',W:'VOUT',two:'0'}},
+   {ref:'RL',type:'resistor',value:'10 kΩ',pins:{one:'VOUT',two:'0'}},
+  ]},null,2);
+  chooseMode('graph');if(examples)examples.open=false;send({keepInput:true,mode:'graph'});box.focus();
+ });
  for(const chip of document.querySelectorAll('.studio-chips [data-netlist]'))chip.addEventListener('click',()=>{
   if(!Object.hasOwn(sampleNetlists,chip.dataset.netlist))return;
   box.value=sampleNetlists[chip.dataset.netlist];chooseMode('netlist');if(examples)examples.open=false;send({keepInput:true,mode:'netlist'});box.focus();
