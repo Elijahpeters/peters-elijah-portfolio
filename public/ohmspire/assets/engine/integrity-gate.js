@@ -307,7 +307,7 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
     }
     for(const [ref,d] of byRef) {
       if(d.type!=='ground')fail(seenLabels.has(ref),'Missing component label');
-      if(['and','schmitt'].includes(d.type)) for(const pin of ['VCC','GND'])fail(seenLabels.has(ref+'.'+pin),'Missing logic power terminal label');
+      if(['and','or','nand','nor','xor','not','schmitt'].includes(d.type)) for(const pin of ['VCC','GND'])fail(seenLabels.has(ref+'.'+pin),'Missing logic power terminal label');
     }
     for(const [k,neighbors] of adjacent)fail(neighbors.size>=2||pins.has(k)||labelContact.has(k),'Dangling wire endpoint');
     const resolved=new Map();

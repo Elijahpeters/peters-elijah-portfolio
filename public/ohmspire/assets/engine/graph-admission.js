@@ -82,8 +82,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
           'Value outside the bounded schematic range');
         value={magnitude,unit};
       }
-      if(p.type==='and'||p.type==='schmitt'){
-        insist(p.pins.GND==='0'&&p.value===(p.type==='and'?'SN74LVC1G08':'SN74LVC1G14'),'Unqualified logic part or return mapping');part=p.value;
+      if(['and','or','nand','nor','xor','not','schmitt'].includes(p.type)){
+        insist(p.pins.GND==='0'&&p.value==={and:'SN74LVC1G08',or:'SN74LVC1G32',nand:'SN74LVC1G00',nor:'SN74LVC1G02',xor:'SN74LVC1G86',not:'SN74LVC1G04',schmitt:'SN74LVC1G14'}[p.type],'Unqualified logic part or return mapping');part=p.value;
       }
       const pins=[];
       for(const [role,{num}] of Object.entries(sy.pins)){

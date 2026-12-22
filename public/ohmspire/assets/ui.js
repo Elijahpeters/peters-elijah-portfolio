@@ -81,7 +81,7 @@ if(box&&go&&out&&app){
  }
  const supported='Series RL circuit, buck converter, bridge rectifier, common-emitter amplifier, Schmitt-trigger RC oscillator, low-side DC motor driver, or two-input AND gate';
  const partName={vdc:'DC supply',vac:'AC source',pulse:'pulse source',resistor:'resistor',capacitor:'capacitor',inductor:'inductor',ground:'ground',
-  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',schmitt:'Schmitt inverter',
+  diode:'diode',schottky:'Schottky diode',npn:'NPN transistor',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',motor:'DC motor',and:'AND gate',or:'OR gate',nand:'NAND gate',nor:'NOR gate',xor:'XOR gate',not:'NOT gate (inverter)',schmitt:'Schmitt inverter',
   led:'LED',zener:'Zener diode',pnp:'PNP transistor',switch:'switch',pot:'potentiometer',isrc:'current source',
   njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'op-amp',xfmr:'transformer',
   battery:'battery',ecap:'electrolytic capacitor',lamp:'lamp',bridge:'bridge rectifier',relay:'relay',vreg:'78xx regulator',lm317:'LM317 regulator',ne555:'555 timer',
@@ -705,7 +705,7 @@ if(app&&card&&runBtn){
   return {f:1e-6,u:'µ'+unit};
  };
  const describe={resistor:'pin 1 to pin 2',capacitor:'pin 1 to pin 2',inductor:'pin 1 to pin 2',vdc:'+ to −',vac:'+ to −',pulse:'+ to −',
-  diode:'anode to cathode',schottky:'anode to cathode',npn:'collector to emitter',nmos:'drain to source',pmos:'drain to source',motor:'+ to −',and:'output',schmitt:'output',
+  diode:'anode to cathode',schottky:'anode to cathode',npn:'collector to emitter',nmos:'drain to source',pmos:'drain to source',motor:'+ to −',and:'output',or:'output',nand:'output',nor:'output',xor:'output',not:'output',schmitt:'output',
   led:'anode to cathode',zener:'anode to cathode',pnp:'emitter to collector',switch:'pin 1 to pin 2',pot:'pin 1 to pin 3',isrc:'+ to −',
   njfet:'drain to source',pjfet:'drain to source',opamp:'output to ground',xfmr:'primary',
   battery:'+ to −',ecap:'+ to −',lamp:'pin 1 to pin 2',bridge:'+ to −',relay:'coil',vreg:'output to ground',lm317:'output',ne555:'output to ground',

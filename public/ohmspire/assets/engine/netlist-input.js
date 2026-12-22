@@ -236,7 +236,7 @@ function parseGraph(value) {
   if(graph.schema!==undefined&&graph.schema!==1)throw Error('Use circuit graph schema 1');
   if(graph.components.length<2||graph.components.length>24)throw Error('Include between 2 and 24 parts');
   const pins={vdc:['P','N'],vac:['P','N'],pulse:['P','N'],resistor:['one','two'],capacitor:['one','two'],inductor:['one','two'],
-   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],schmitt:['A','Y','VCC','GND'],
+   ground:['REF'],diode:['A','K'],schottky:['A','K'],npn:['C','B','E'],nmos:['D','G','S'],pmos:['D','G','S'],motor:['P','N'],and:['A','B','Y','VCC','GND'],or:['A','B','Y','VCC','GND'],nand:['A','B','Y','VCC','GND'],nor:['A','B','Y','VCC','GND'],xor:['A','B','Y','VCC','GND'],not:['A','Y','VCC','GND'],schmitt:['A','Y','VCC','GND'],
    led:['A','K'],zener:['A','K'],pnp:['C','B','E'],switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
    njfet:['D','G','S'],pjfet:['D','G','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
    pbno:['one','two'],pbnc:['one','two'],spdt:['COM','A','B'],dpdt:['COM1','A1','B1','COM2','A2','B2'],

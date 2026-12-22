@@ -84,7 +84,7 @@ function resolve(graph){
 // Each entry declares the electrical pin order expected from the checked graph.
 const supported={
   ...pins,pulse:['P','N'],npn:['B','C','E'],pmos:['G','D','S'],nmos:['G','D','S'],
-  schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],motor:['P','N'],
+  schottky:['A','K'],schmitt:['A','GND','Y','VCC'],and:['A','B','GND','Y','VCC'],or:['A','B','GND','Y','VCC'],nand:['A','B','GND','Y','VCC'],nor:['A','B','GND','Y','VCC'],xor:['A','B','GND','Y','VCC'],not:['A','GND','Y','VCC'],motor:['P','N'],
   led:['A','K'],zener:['A','K'],pnp:['B','C','E'],
   switch:['one','two'],pot:['one','W','two'],isrc:['P','N'],
   njfet:['G','D','S'],pjfet:['G','D','S'],opamp:['INP','INN','OUT'],xfmr:['P1','P2','S1','S2'],
@@ -190,6 +190,40 @@ const blocks={
     '.subckt FUNCAND A B Y VP VN',
     'Bdrive SRC VN V={v(VP,VN)*0.25*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
     'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCAND'
+  ]],
+  or:['SN74LVC1G32','FUNCOR',[
+    '.subckt FUNCOR A B Y VP VN',
+    'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
+    'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
+    'Bdrive SRC VN V={v(VP,VN)*(1-(1-v(HA,VN))*(1-v(HB,VN)))}',
+    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCOR'
+  ]],
+  nand:['SN74LVC1G00','FUNCNAND',[
+    '.subckt FUNCNAND A B Y VP VN',
+    'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
+    'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
+    'Bdrive SRC VN V={v(VP,VN)*(1-v(HA,VN)*v(HB,VN))}',
+    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNAND'
+  ]],
+  nor:['SN74LVC1G02','FUNCNOR',[
+    '.subckt FUNCNOR A B Y VP VN',
+    'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
+    'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
+    'Bdrive SRC VN V={v(VP,VN)*((1-v(HA,VN))*(1-v(HB,VN)))}',
+    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNOR'
+  ]],
+  xor:['SN74LVC1G86','FUNCXOR',[
+    '.subckt FUNCXOR A B Y VP VN',
+    'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
+    'BB HB VN V={0.5*(1+tanh((v(B,VN)-0.5*v(VP,VN))/0.05))}',
+    'Bdrive SRC VN V={v(VP,VN)*(v(HA,VN)+v(HB,VN)-2*v(HA,VN)*v(HB,VN))}',
+    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCXOR'
+  ]],
+  not:['SN74LVC1G04','FUNCNOT',[
+    '.subckt FUNCNOT A Y VP VN',
+    'BA HA VN V={0.5*(1+tanh((v(A,VN)-0.5*v(VP,VN))/0.05))}',
+    'Bdrive SRC VN V={v(VP,VN)*(1-v(HA,VN))}',
+    'Rdrive SRC Y 25','Cout Y VN 20p','.ends FUNCNOT'
   ]],
   schmitt:['SN74LVC1G14','FUNCSCH',[
     '.subckt FUNCSCH A Y VP VN',
@@ -378,9 +412,9 @@ function compileGeneric(graph,reject){
   const node=n=>names.get(n);
   const sourceNets=new Set(allSources.flatMap(({ports})=>ports));
   const isRail=(p,n,min,max)=>byType('vdc').some(x=>x.ports[0]===p&&x.ports[1]===n&&x.amount>=min&&x.amount<=max);
-  for(const {t,r} of [...byType('and'),...byType('schmitt')]){
+  for(const {t,r} of ['and','or','nand','nor','xor','not','schmitt'].flatMap(byType)){
     if(!isRail(r.pins.VCC,r.pins.GND,1.65,5.5)||sourceNets.has(r.pins.Y))return reject(r.ref+' needs a 1.65–5.5 V DC rail and an output not driven by a source');
-    for(const key of t==='and'?['A','B']:['A']){
+    for(const key of t==='schmitt'||t==='not'?['A']:['A','B']){
       const stimuli=allSources.filter(x=>x.r.pins.P===r.pins[key]);
       const rail=byType('vdc').find(x=>x.r.pins.P===r.pins.VCC&&x.r.pins.N===r.pins.GND);
       if(stimuli.some(x=>x.t==='vac'||x.r.pins.N!==r.pins.GND||x.amount>rail.amount))return reject('an input source on '+r.ref+' does not match its supply rails');
@@ -399,7 +433,7 @@ function compileGeneric(graph,reject){
   if(half.length){end=0.002;maxstep=0.000001;}
   if(byType('schmitt').length){end=0.08;maxstep=0.00005;}
   if(byType('motor').length){end=0.04;maxstep=0.000025;}
-  if(byType('and').length&&!byType('schmitt').length&&!byType('motor').length){end=0.008;maxstep=0.000005;}
+  if(['and','or','nand','nor','xor','not'].some(t=>byType(t).length)&&!byType('schmitt').length&&!byType('motor').length){end=0.008;maxstep=0.000005;}
   for(const {amount:[,freq]} of byType('vac'))if(freq===50){end=Math.max(end,0.1);maxstep=Math.min(maxstep,0.0001);}
   const sine=byType('vac');
   const tuned=sine.some(p=>Object.hasOwn(p.r,'sineHz'));
@@ -408,7 +442,7 @@ function compileGeneric(graph,reject){
     const frequencies=sine.map(p=>p.amount[1]);
     fastestHz=Math.max(...frequencies);
     const sineWindow=(conventionalBridge(graph)?20:10)/Math.min(...frequencies);
-    const hasOtherTiming=pulses.length||half.length||['schmitt','motor','and'].some(t=>byType(t).length);
+    const hasOtherTiming=pulses.length||half.length||['schmitt','motor','and','or','nand','nor','xor','not'].some(t=>byType(t).length);
     end=hasOtherTiming?Math.max(end,sineWindow):sineWindow;
     maxstep=Math.min(hasOtherTiming?maxstep:Infinity,1/(100*fastestHz));
   }
@@ -439,7 +473,7 @@ function compileGeneric(graph,reject){
   if(end/maxstep>20000)maxstep=end/20000;
   // DC-only passive or diode circuits: size the window from the parts, so a
   // slow RC is not cut short and a fast RLC is not sampled too coarsely.
-  const dcOnly=!pulses.length&&!byType('vac').length&&!half.length&&!byType('schmitt').length&&!byType('motor').length&&!byType('and').length;
+  const dcOnly=!pulses.length&&!byType('vac').length&&!half.length&&!byType('schmitt').length&&!byType('motor').length&&!['and','or','nand','nor','xor','not'].some(t=>byType(t).length);
   let tstep=outstep;
   if(dcOnly){
     const values=t=>byType(t).map(x=>x.amount);
@@ -466,10 +500,10 @@ function compileGeneric(graph,reject){
   // the last grid point cannot put it beyond tstop and drop a whole sample.
   const outputIntervals=Math.ceil(end/tstep-1e-9);
   const outputStep=(end/outputIntervals*(1-4e-13)).toExponential(16);
-  const chosen=byType('and')[0]??byType('schmitt')[0]??byType('motor')[0]??byType('opamp')[0]??byType('npn')[0]??half[0];
+  const chosen=['and','or','nand','nor','xor','not','schmitt'].flatMap(byType)[0]??byType('motor')[0]??byType('opamp')[0]??byType('npn')[0]??half[0];
   if(chosen?.t==='opamp'){observation='v('+node(chosen.r.pins.OUT)+')';quantity='Op-amp output';}
   else if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
-  else if(chosen?.t==='and'||chosen?.t==='schmitt'){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
+  else if(['and','or','nand','nor','xor','not','schmitt'].includes(chosen?.t)){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
   else if(chosen?.t==='npn'){
     const q=chosen.r.pins.C;
     const coupled=(edges.get(q)??[]).find(p=>p.type==='capacitor'&&Object.values(p.pins).some(n=>n!==q&&!sourceNets.has(n)));
@@ -536,7 +570,7 @@ function compileGeneric(graph,reject){
       notes.add('generic Zener, breakdown at its labelled voltage at 5 mA');
     }else if(Object.hasOwn(blocks,t)){
       const [,model,sub]=blocks[t];models.set(model,sub);
-      const ordered=t==='motor'||t==='opamp'?ports:t==='and'?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
+      const ordered=t==='motor'||t==='opamp'?ports:['and','or','nand','nor','xor'].includes(t)?[p.A,p.B,p.Y,p.VCC,p.GND]:[p.A,p.Y,p.VCC,p.GND];
       lines.push('X'+name+' '+ordered.map(node).join(' ')+' '+model);
       notes.add(t==='motor'?'generic 12 V motor, no external load':t==='opamp'?'idealised op-amp: gain 100,000, 10 MHz gain-bandwidth, output limited to ±14 V, no supply pins':'functional logic, not manufacturer timing or power');
     }else if(t==='pulse'){

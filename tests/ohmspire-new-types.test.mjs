@@ -395,3 +395,33 @@ test('batch 8: a 555 astable switches at 1/3 and 2/3 of VCC with the textbook pe
   assert.ok(Math.abs(Math.max(...o) - 7.23) < 0.05, 'output high about VCC - 1.7 V into 1 kΩ');
   t.diagnostic(`555: period ${(period * 1e3).toFixed(2)} ms, high ${(high * 1e3).toFixed(2)} ms, C1 ${lo.toFixed(2)} to ${hi.toFixed(2)} V`);
 });
+
+test('batch 9: OR, NAND, NOR, XOR and NOT gates follow their truth tables', { timeout: 60000 }, async t => {
+  const check = await boot();
+  const PN = { and: 'SN74LVC1G08', or: 'SN74LVC1G32', nand: 'SN74LVC1G00', nor: 'SN74LVC1G02', xor: 'SN74LVC1G86', not: 'SN74LVC1G04' };
+  const F = { and: (a, b) => a & b, or: (a, b) => a | b, nand: (a, b) => 1 - (a & b), nor: (a, b) => 1 - (a | b), xor: (a, b) => a ^ b, not: a => 1 - a };
+  const components = [
+    { ref: 'VDD', type: 'vdc', value: '3.3 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'VA', type: 'pulse', value: '0 to 3.3 V', pins: { P: 'A', N: '0' } },
+    { ref: 'VB', type: 'pulse', value: '0 to 3.3 V', pins: { P: 'B', N: '0' } }, ground];
+  Object.keys(PN).forEach((type, i) => {
+    const k = i + 1, inputs = type === 'not' ? { A: 'A' } : { A: 'A', B: 'B' };
+    components.push({ ref: 'U' + k, type, value: PN[type], pins: { ...inputs, Y: 'Y' + k, VCC: 'VCC', GND: '0' } },
+      { ref: 'R' + k, type: 'resistor', value: '10 kΩ', pins: { one: 'Y' + k, two: '0' } });
+  });
+  const r = await check({ title: 'Gate truth tables', components });
+  const A = r.net('A'), B = r.net('B');
+  Object.keys(PN).forEach((type, i) => {
+    const Y = r.net('Y' + (i + 1)), rows = new Set();
+    for (let j = 0; j < r.time.length; j++) {
+      // Skip the input edges; check settled samples only.
+      if (Math.abs(A[j] - 1.65) < 1.4 || Math.abs(B[j] - 1.65) < 1.4 || r.time[j] < 5e-4) continue;
+      const nearEdge = Math.abs(r.time[j] - Math.round(r.time[j] / 1e-3) * 1e-3) < 5e-5;
+      const a = +(A[j] > 1.65), b = +(B[j] > 1.65);
+      rows.add(a + '' + b);
+      if (!nearEdge) assert.ok(Math.abs(Y[j] - F[type](a, b) * 3.3) < 0.2, type + ' at ' + a + b + ': ' + Y[j]);
+    }
+    assert.equal(rows.size, 4, type + ' saw all four input rows');
+  });
+  t.diagnostic('AND, OR, NAND, NOR, XOR and NOT matched their truth tables over all four input rows');
+});

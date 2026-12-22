@@ -155,7 +155,7 @@ function validateElectricalGraph(graph,bank){
       throw new Error(ref+(nets.length===2?' has both pins':' has pins')+' ('+joined+') on '+shared+'. Connect them to different nodes.');
     }
     require(type!=='ground'||pins.REF==='0'&&value==='0 V','Reference symbol must use 0 V');
-    require(!['and','schmitt'].includes(type)||pins.GND==='0','Logic ground must be circuit reference');
+    require(!['and','or','nand','nor','xor','not','schmitt'].includes(type)||pins.GND==='0','Logic ground must be circuit reference');
     for(const n of new Set(nets))counts.set(n,(counts.get(n)||0)+1);
   }
   require(parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2,'Missing circuit ground connection');
@@ -184,11 +184,11 @@ function validateElectricalGraph(graph,bank){
       value={magnitude:Number(m[1])*scale[m[2]],unit};
       require(value.magnitude>0||type==='vdc','1 validation error for CircuitComponent');
     }
-    if(type==='and'||type==='schmitt'){
-      require(display===(type==='and'?'SN74LVC1G08':'SN74LVC1G14'),'Unqualified symbol to part mapping');
+    if(['and','or','nand','nor','xor','not','schmitt'].includes(type)){
+      require(display==={and:'SN74LVC1G08',or:'SN74LVC1G32',nand:'SN74LVC1G00',nor:'SN74LVC1G02',xor:'SN74LVC1G86',not:'SN74LVC1G04',schmitt:'SN74LVC1G14'}[type],'Unqualified symbol to part mapping');
       part_number=display;
     }
-    if(type==='schmitt')canonicalPins.push({pin_id:'1',name:'NC',role:null,no_connect:true});
+    if(type==='schmitt'||type==='not')canonicalPins.push({pin_id:'1',name:'NC',role:null,no_connect:true});
     return {reference:ref,kind:hasOwn(special,type)?special[type]:type,value,model_parameters:null,part_number,pins:canonicalPins};
   });
   for(const p of components)if(p.value){
@@ -402,7 +402,7 @@ function draw(graph,layout,bank,guard){
   for(const [ref,{item}] of inst)if(item.type!=='ground')labels.push(label(ref,...layout.label_at[ref],ref,item.value));
   for(const {p,ref,role} of anchors.values()){
     const {item,sy}=inst.get(ref);
-    if(['and','schmitt'].includes(item.type)&&['GND','VCC'].includes(role))
+    if(['and','or','nand','nor','xor','not','schmitt'].includes(item.type)&&['GND','VCC'].includes(role))
       labels.push(label(ref+'.'+role,p[0]+60,p[1]+18,role+' '+sy.pins[role][2],''));
   }
   for(const [net,row] of Object.entries(layout.net_labels??{})){
