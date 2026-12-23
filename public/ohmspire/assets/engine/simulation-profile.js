@@ -550,14 +550,19 @@ function compileGeneric(graph,reject){
   else if(['and','or','nand','nor','xor','not','schmitt'].includes(chosen?.t)){observation='v('+node(chosen.r.pins.Y)+')';quantity='Logic output';}
   else if(chosen?.t==='npn'){
     const q=chosen.r.pins.C;
-    const coupled=(edges.get(q)??[]).find(p=>p.type==='capacitor'&&Object.values(p.pins).some(n=>n!==q&&!sourceNets.has(n)));
+    // An output coupling capacitor leads to a load, not into another active part. In a
+    // multivibrator the capacitor from the collector feeds the other transistor's base,
+    // so the plotted node stays the collector and the title says what it is.
+    const active=new Set(['npn','pnp','nmos','pmos','njfet','pjfet','opamp','lm358','tl072','ne555']);
+    const intoActive=n=>(edges.get(n)??[]).some(x=>active.has(x.type));
+    const coupled=(edges.get(q)??[]).find(p=>p.type==='capacitor'&&Object.values(p.pins).some(n=>n!==q&&!sourceNets.has(n)&&n!=='0'&&!intoActive(n)));
     const n=coupled?Object.values(coupled.pins).find(n=>n!==q):q;
-    observation='v('+node(n)+')';quantity='Amplifier output';
+    observation='v('+node(n)+')';quantity=coupled?'Amplifier output':chosen.r.ref+' collector voltage';
   }else if(chosen?.t==='pmos'){
     const d=chosen.r.pins.D;
     const choke=(edges.get(d)??[]).find(p=>p.type==='inductor'&&Object.values(p.pins).some(n=>n!==d&&!sourceNets.has(n)));
     const n=choke?Object.values(choke.pins).find(n=>n!==d):d;
-    observation='v('+node(n)+')';quantity='Converter output';
+    observation='v('+node(n)+')';quantity=choke?'Converter output':chosen.r.ref+' drain voltage';
   }else{
     const candidates=[...edges.keys()].filter(n=>n!=='0').sort((a,b)=>Number(sourceNets.has(a))-Number(sourceNets.has(b))||(a<b?-1:1));
     if(!candidates.length)return reject('no non-ground node is available to measure');
