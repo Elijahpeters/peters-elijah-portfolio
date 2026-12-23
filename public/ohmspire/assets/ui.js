@@ -83,6 +83,71 @@ if(app&&toggle){
   dispatchEvent(new Event('resize'));});
 }}
 
+// Resizable panels (screens 720 px and wider): drag the bottom edge of the
+// schematic or of the waveform, and in side by side the edge between the two.
+// Sizes are remembered; double-click an edge or press Home on it to reset.
+{const app=document.querySelector('.studio-app'),right=document.querySelector('.studio-right'),
+ panel=document.getElementById('panel'),chart=document.getElementById('sim-chart'),simrow=document.querySelector('.simrow');
+if(app&&right&&panel&&chart&&simrow&&typeof matchMedia==='function'){
+ const wide=matchMedia('(min-width:720px)'),sideMode=()=>app.dataset.layout==='side'&&innerWidth>=1200;
+ const load=k=>{try{const v=parseFloat(localStorage.getItem(k));return Number.isFinite(v)?v:null;}catch{return null;}};
+ const store=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,String(v));}catch{}};
+ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+ const edge=(cls,label,orient)=>{const h=document.createElement('div');h.className='resize-edge '+cls;h.tabIndex=0;
+  h.setAttribute('role','separator');h.setAttribute('aria-orientation',orient);h.setAttribute('aria-label',label);
+  h.title=label+'. Drag, or use the arrow keys. Double-click to reset.';return h;};
+ function wire(h,axis,get,set,save,reset){
+  h.addEventListener('pointerdown',e=>{if(e.button!==0||!wide.matches)return;e.preventDefault();
+   const start=axis==='y'?e.clientY:e.clientX,base=get();h.setPointerCapture?.(e.pointerId);app.classList.add('resizing');
+   const move=ev=>set(base+((axis==='y'?ev.clientY:ev.clientX)-start));
+   const up=()=>{h.removeEventListener('pointermove',move);h.removeEventListener('pointerup',up);h.removeEventListener('pointercancel',up);
+    app.classList.remove('resizing');save();};
+   h.addEventListener('pointermove',move);h.addEventListener('pointerup',up);h.addEventListener('pointercancel',up);});
+  h.addEventListener('keydown',e=>{const step={ArrowUp:-20,ArrowDown:20,ArrowLeft:-20,ArrowRight:20}[e.key];
+   if(step&&(axis==='y')===(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();set(get()+step);save();}
+   else if(e.key==='Home'){e.preventDefault();reset();}});
+  h.addEventListener('dblclick',reset);
+ }
+ // Schematic height.
+ const pKey='ohmspire-schematic-height',pEdge=edge('resize-row resize-schematic','Resize the schematic','horizontal');
+ let pH=load(pKey);
+ const pSet=v=>{pH=Math.round(clamp(v,320,Math.max(320,innerHeight*1.6)));paintP();};
+ const paintP=()=>{if(pH&&wide.matches){panel.style.height=pH+'px';panel.style.minHeight=pH+'px';}else{panel.style.height='';panel.style.minHeight='';}};
+ wire(pEdge,'y',()=>panel.getBoundingClientRect().height,pSet,()=>store(pKey,pH),()=>{pH=null;store(pKey,null);paintP();});
+ panel.after(pEdge);
+ // Waveform height: the chart stretches, while its labels, the beam and line widths keep their shape.
+ const cKey='ohmspire-waveform-height',cEdge=edge('resize-row resize-waveform','Resize the waveform','horizontal'),beam=document.getElementById('sim-beam');
+ let cH=load(cKey);
+ const fixShapes=()=>{
+  const r=chart.getBoundingClientRect(),on=!!chart.style.height&&r.width>0&&r.height>0,k=on?(r.width/400)/(r.height/150):1;
+  for(const t of chart.querySelectorAll('text')){const y=parseFloat(t.getAttribute('y'))||0;
+   if(on)t.setAttribute('transform','translate(0 '+(y*(1-k)).toFixed(2)+') scale(1 '+k.toFixed(4)+')');else t.removeAttribute('transform');}
+  if(beam){const cy=parseFloat(beam.getAttribute('cy'))||0;
+   if(on)beam.setAttribute('transform','translate(0 '+(cy*(1-k)).toFixed(2)+') scale(1 '+k.toFixed(4)+')');else beam.removeAttribute('transform');}
+ };
+ const paintC=()=>{if(cH&&wide.matches){chart.style.height=cH+'px';chart.setAttribute('preserveAspectRatio','none');chart.classList.add('stretched');}
+  else{chart.style.height='';chart.removeAttribute('preserveAspectRatio');chart.classList.remove('stretched');}fixShapes();};
+ const cSet=v=>{cH=Math.round(clamp(v,120,900));paintC();};
+ wire(cEdge,'y',()=>chart.getBoundingClientRect().height,cSet,()=>store(cKey,cH),()=>{cH=null;store(cKey,null);paintC();});
+ chart.after(cEdge);
+ if(beam&&typeof MutationObserver==='function')new MutationObserver(()=>{if(chart.style.height)fixShapes();}).observe(beam,{attributes:true,attributeFilter:['cy']});
+ // Side by side: the edge between the schematic and the simulator.
+ const sKey='ohmspire-side-split',sEdge=edge('resize-col','Resize the schematic and simulator columns','vertical');
+ let sFrac=load(sKey);
+ const sWidth=()=>right.getBoundingClientRect().width;
+ const placeS=()=>{const on=sideMode()&&wide.matches;sEdge.hidden=!on;
+  if(on){const w=sWidth();if(sFrac)right.style.setProperty('--side-left',Math.round(clamp(sFrac*w,360,w-356))+'px');else right.style.removeProperty('--side-left');
+   sEdge.style.left=(panel.offsetLeft+panel.offsetWidth+2)+'px';sEdge.style.top=panel.offsetTop+'px';sEdge.style.height=panel.offsetHeight+'px';}
+  else right.style.removeProperty('--side-left');};
+ const sSet=v=>{const w=sWidth();sFrac=clamp(v,360,w-356)/w;placeS();};
+ wire(sEdge,'x',()=>panel.getBoundingClientRect().width,sSet,()=>store(sKey,sFrac&&Math.round(sFrac*1000)/1000),()=>{sFrac=null;store(sKey,null);placeS();});
+ right.append(sEdge);
+ const all=()=>{paintP();paintC();placeS();};
+ all();addEventListener('resize',all);wide.addEventListener?.('change',all);
+ if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{fixShapes();placeS();});ro.observe(chart);ro.observe(panel);}
+ if(typeof MutationObserver==='function')new MutationObserver(placeS).observe(app,{attributes:true,attributeFilter:['data-layout','class']});
+}}
+
 {
 /* ask-rules:start */
 // Keyword matching only. The AI assistant is not live, so nothing here designs,
@@ -773,6 +838,12 @@ if(app&&card&&runBtn){
  // Simulator card: opens on Simulate and replays the samples ngspice really computed.
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
  let anim=0,liveRun=false;
+ // Readouts: solver noise such as -1.84e-14 V shows as 0, never as -0.000 or in e-notation.
+ const fixed=(x,d)=>{const s=Number(x).toFixed(d);return /^-0(\.0+)?$/.test(s)?s.slice(1):s;};
+ const axisVal=(v,span)=>Math.abs(v)<=Math.abs(span)*1e-6?'0':String(Number(v.toPrecision(3)));
+ // The value labels sit left of the axis; a long one is squeezed so it never runs into the trace.
+ const fitAxis=axes=>{for(const t of [axes[0],axes[1]]){t.removeAttribute('textLength');t.removeAttribute('lengthAdjust');
+  try{if((t.getComputedTextLength?.()??0)>47){t.setAttribute('textLength','47');t.setAttribute('lengthAdjust','spacingAndGlyphs');}}catch{}}};
  // Scope sweep: once a run is shown, the trace keeps sweeping left to right like an oscilloscope.
  // It replays the samples ngspice already computed on a four-second loop (nothing new is simulated),
  // and follows the schematic's current-flow playhead whenever that is running, so both move together.
@@ -849,25 +920,25 @@ if(app&&card&&runBtn){
   const min=view.min??0,range=view.max-min||1;
   const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
   chart.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
-  axes[0].textContent=Number((view.max*view.valueScale).toPrecision(3))+' '+view.unit;
-  axes[1].textContent=Number((min*view.valueScale).toPrecision(3))+' '+view.unit;
+  axes[0].textContent=axisVal(view.max*view.valueScale,range*view.valueScale)+' '+view.unit;
+  axes[1].textContent=axisVal(min*view.valueScale,range*view.valueScale)+' '+view.unit;
   axes[2].textContent=String(view.end*view.timeScale)+' '+view.timeUnit;
   T.nextElementSibling.textContent=view.timeUnit;
   I.nextElementSibling.textContent=view.unit;
   I.closest('div').querySelector('span').textContent=view.unit.endsWith('V')?'Voltage':'Current';
   const xy=([t,i])=>(55+337*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
-  card.hidden=false;OF.textContent='/ '+total;
+  card.hidden=false;fitAxis(axes);OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still||liveRun?0:2400,t0=performance.now();liveRun=false;
   const step=now=>{
    if(!isCurrent())return;
    const k=dur?Math.min(total,Math.max(1,Math.round(total*(now-t0)/dur))):total;
    const p=pts[k-1];
-   T.textContent=(view.timeScale*p[0]).toFixed(1);I.textContent=(view.valueScale*p[1]).toFixed(3);N.textContent=String(k);
+   T.textContent=(view.timeScale*p[0]).toFixed(1);I.textContent=fixed(view.valueScale*p[1],3);N.textContent=String(k);
    line.setAttribute('points',pts.slice(0,k).map(xy).join(' '));
    if(k<total){anim=requestAnimationFrame(step);return;}
    cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.'+(view.note?' '+view.note:'')+(out.probe?' Click any part on the schematic to see its own waveform.':'')+sweepNote);
-   startScope(pts.map(xy),pts.map(p=>p[0]),j=>{const q=pts[j];T.textContent=(view.timeScale*q[0]).toFixed(1);I.textContent=(view.valueScale*q[1]).toFixed(3);N.textContent=String(j+1);});
+   startScope(pts.map(xy),pts.map(p=>p[0]),j=>{const q=pts[j];T.textContent=(view.timeScale*q[0]).toFixed(1);I.textContent=fixed(view.valueScale*q[1],3);N.textContent=String(j+1);});
   };
   cancelAnimationFrame(anim);anim=requestAnimationFrame(step);
  });
@@ -908,9 +979,9 @@ if(app&&card&&runBtn){
   const tick=v=>Math.abs(v)<span*1e-6?'0':Number((v/f).toPrecision(4)).toString();
   axes[0].textContent=tick(hi)+' '+u;
   axes[1].textContent=tick(lo)+' '+u;
-  axes[2].textContent=String(Number((view.end*view.timeScale).toPrecision(4)))+' '+view.timeUnit;
+  axes[2].textContent=String(Number((view.end*view.timeScale).toPrecision(4)))+' '+view.timeUnit;fitAxis(axes);
   const pathXY=time.map((t,i)=>(55+337*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1));
-  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=(trace.values[i]/f).toFixed(3);N.textContent=String(i+1);};
+  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=fixed(trace.values[i]/f,3);N.textContent=String(i+1);};
   T.nextElementSibling.textContent=view.timeUnit;I.nextElementSibling.textContent=u;
   I.closest('div').querySelector('span').textContent=trace.unit==='V'?'Voltage':'Current';
   N.textContent=String(time.length);OF.textContent='/ '+time.length;

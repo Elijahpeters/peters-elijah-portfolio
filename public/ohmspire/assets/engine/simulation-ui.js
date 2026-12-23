@@ -22,7 +22,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
     const legacy=studioSimulationDisplay(out.profileId);
     const view=selected.view?{...selected.view,note:selected.note,
       min:Math.min(0,...out.points.map(p=>p[1])),max:Math.max(0,...out.points.map(p=>p[1]))}:legacy;
-    results.textContent=view.quantity+' at '+(view.timeScale*final[0]).toFixed(1)+' '+view.timeUnit+': '+(view.valueScale*final[1]).toFixed(3)+' '+view.unit+' · '+out.points.length+' samples';
+    results.textContent=view.quantity+' at '+(view.timeScale*final[0]).toFixed(1)+' '+view.timeUnit+': '+(t=>/^-0(\.0+)?$/.test(t)?t.slice(1):t)((view.valueScale*final[1]).toFixed(3))+' '+view.unit+' · '+out.points.length+' samples';
     results.dataset.revision=out.revision;
     results.dataset.runId=String(out.runId);
     const plot=document.getElementById('series-waveform');
