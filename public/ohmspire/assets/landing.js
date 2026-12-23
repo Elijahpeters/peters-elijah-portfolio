@@ -34,8 +34,9 @@ const ro=new ResizeObserver(draw);ro.observe(svg);
 const root=document.documentElement,dlg=document.getElementById('settings'),cur=document.getElementById('cur');
 const label={system:'Following your device',light:'Light theme on',dark:'Dark theme on'};
 const storeKey='ohmspire-theme';
-function getMode(){let m='system';try{m=localStorage.getItem(storeKey)||'system'}catch{}return label[m]?m:'system'}
-function setMode(m,save){if(m==='system')delete root.dataset.theme;else root.dataset.theme=m;if(save){try{localStorage.setItem(storeKey,m)}catch{}}document.getElementById('m-'+m).checked=true;cur.textContent=label[m]}
+// Dark is the default look; Light and Follow device stay in Settings for anyone who picks them.
+function getMode(){let m='dark';try{m=localStorage.getItem(storeKey)||'dark'}catch{}return label[m]?m:'dark'}
+function setMode(m,save){root.dataset.theme=m;if(save){try{localStorage.setItem(storeKey,m)}catch{}}document.getElementById('m-'+m).checked=true;cur.textContent=label[m]}
 setMode(getMode(),false);
 addEventListener('pageshow',()=>setMode(getMode(),false));addEventListener('storage',e=>{if(e.key===storeKey||e.key===null)setMode(getMode(),false)});
 for(const r of document.querySelectorAll('input[name=theme]'))r.addEventListener('change',()=>setMode(r.value,true));
@@ -76,15 +77,47 @@ if(bot&&box&&go&&out){
  box.addEventListener('focus',()=>{mood('curious');bot.style.setProperty('--ly','5px')});
  box.addEventListener('blur',()=>{if(bot.dataset.mood==='curious')mood('smile');bot.style.setProperty('--ly','0px')});
  box.addEventListener('input',()=>{fit();sync()});
+ // Circuit Studio's address, taken from the page's own nav so it works wherever the page is served.
+ const studioUrl=()=>document.querySelector('a[href*="circuit-studio"]')?.href||'/ohmspire/circuit-studio/';
+ const mentionsStudio=t=>/\bstudio\b/i.test(String(t).replace(/pcb studio/gi,''));
+ function studioLink(){const a=document.createElement('a');a.className='ask-open';a.href=studioUrl();a.textContent='Open Circuit Studio';return a;}
  function addTurn(role,text){
-  const p=document.createElement('p');
-  const label=document.createElement('strong');
+  // Chat bubbles, as in Circuit Studio: the speaker's name stays for screen readers only.
+  const p=document.createElement('p');p.dataset.who=role==='user'?'you':'ohmspire';
+  const label=document.createElement('span');label.className='sr';
   label.textContent=role==='user'?'You: ':'Ohmspire: ';
-  p.append(label,text);out.append(p);
+  p.append(label,text);
+  // Any reply about Circuit Studio carries a link that opens it.
+  if(role!=='user'&&mentionsStudio(text))p.append(' ',studioLink());
+  out.append(p);
   while(out.childElementCount>12)out.firstElementChild.remove();
+ }
+ // Opening Circuit Studio is the page's job, not the AI's: plain requests to go there open it at once.
+ const clean=t=>t.toLowerCase().replace(/[’']/g,'').replace(/[^a-z ]+/g,' ').replace(/\b(please|pls|now|ohmspire)\b/g,' ').replace(/\s+/g,' ').trim();
+ const goStudio=/^(?:(?:can you |could you |i want to |i wanna |lets |let me )?(?:open|launch|start|go to|take me to|bring me to|send me to|show me|show|enter|switch to) )?(?:the )?(?:circuit )?studio(?: page)?$/;
+ const goThere=/^(?:yes |ok |okay |sure )?(?:(?:can you |could you )?(?:take me|bring me|send me|go|lets go|open it|take me there|go there|open|launch it)(?: there| to it| to the studio)?)$/;
+ const circuitWords=/\b(circuit|resistor|capacitor|inductor|diode|led|transistor|mosfet|op ?amp|opamp|555|relay|motor|filter|rectifier|regulator|divider|oscillator|amplifier|buck|boost|battery|volt|ohm|farad|henry)/i;
+ const describesCircuit=t=>circuitWords.test(String(t).replace(/(?:circuit|pcb) studio/gi,''));
+ function studioRequest(text){
+  const t=clean(text);
+  if(goStudio.test(t))return true;
+  if(!goThere.test(t))return false;
+  const recent=conversation.slice(-2).map(m=>m.text);
+  return recent.some(mentionsStudio)||conversation.some(m=>m.role==='user'&&describesCircuit(m.text));
+ }
+ function openStudio(text){
+  // Carry the latest circuit the visitor described, so Studio starts on it.
+  const described=[...conversation].reverse().find(m=>m.role==='user'&&describesCircuit(m.text)&&!studioRequest(m.text));
+  if(described)globalThis.ohmspireStudioHandoff?.save(described.text);
+  addTurn('user',text);box.value='';fit();
+  addTurn('assistant','Opening Circuit Studio…');
+  conversation.push({role:'user',text},{role:'assistant',text:'Opening Circuit Studio…'});
+  status.textContent='';mood('happy',1400);busy=true;sync();
+  setTimeout(()=>location.assign(studioUrl()),650);
  }
  async function send(){
   const text=box.value.trim();if(!text||busy)return;
+  if(studioRequest(text)){openStudio(text);return;}
   const owner=assistant?.ownerReply?.(text);
   if(owner){addTurn('user',text);box.value='';fit();addTurn('assistant',owner);conversation.push({role:'user',text},{role:'assistant',text:owner});status.textContent='';sync();return;}
   followChat?.();

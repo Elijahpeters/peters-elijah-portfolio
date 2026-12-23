@@ -4,8 +4,9 @@
 const root=document.documentElement,dlg=document.getElementById('settings'),cur=document.getElementById('cur');
 const label={system:'Following your device',light:'Light theme on',dark:'Dark theme on'};
 const storeKey='ohmspire-theme';
-function getMode(){let m='system';try{m=localStorage.getItem(storeKey)||'system'}catch{}return label[m]?m:'system'}
-function setMode(m,save){if(m==='system')delete root.dataset.theme;else root.dataset.theme=m;if(save){try{localStorage.setItem(storeKey,m)}catch{}}for(const i of document.querySelectorAll('input[name=theme]'))i.checked=i.value===m;if(cur)cur.textContent=label[m]}
+// Dark is the default look; Light and Follow device stay in Settings for anyone who picks them.
+function getMode(){let m='dark';try{m=localStorage.getItem(storeKey)||'dark'}catch{}return label[m]?m:'dark'}
+function setMode(m,save){root.dataset.theme=m;if(save){try{localStorage.setItem(storeKey,m)}catch{}}for(const i of document.querySelectorAll('input[name=theme]'))i.checked=i.value===m;if(cur)cur.textContent=label[m]}
 setMode(getMode(),false);
 addEventListener('pageshow',()=>setMode(getMode(),false));addEventListener('storage',e=>{if(e.key===storeKey||e.key===null)setMode(getMode(),false)});
 for(const r of document.querySelectorAll('input[name=theme]'))r.addEventListener('change',()=>setMode(r.value,true));
