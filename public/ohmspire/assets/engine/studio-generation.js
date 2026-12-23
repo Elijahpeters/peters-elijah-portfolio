@@ -22,6 +22,27 @@ globalThis.studioChatRunSummary = function studioChatRunSummary(run, row) {
   }else measure({quantity:'Primary plotted trace',unit},points?.map(p=>p[1]));
   return {stopSeconds:time.at(-1),samples:time.length,traces};
 };
+// PNG export: the sheet is larger than the drawing, so the image is cut to where the ink is,
+// with the same margin on every side. inkBox reads a canvas's alpha channel; pngFrame turns
+// that box (in sheet units) into the viewBox and pixel size of the final image.
+globalThis.ohmspireInkBox = function ohmspireInkBox(data, width, height) {
+  let x0=width,y0=height,x1=-1,y1=-1;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(data[(y*width+x)*4+3]>16){
+    if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+  }
+  return x1<0?null:{x0,y0,x1:x1+1,y1:y1+1};
+};
+globalThis.ohmspirePngFrame = function ohmspirePngFrame(sheetW, sheetH, ink, outW=1200, maxH=2400) {
+  const box=ink??{x0:0,y0:0,x1:sheetW,y1:sheetH};
+  const pad=12; // sheet units: covers stroke ends the coarse scan can round off
+  const x0=Math.max(0,box.x0-pad),y0=Math.max(0,box.y0-pad),x1=Math.min(sheetW,box.x1+pad),y1=Math.min(sheetH,box.y1+pad);
+  const cw=x1-x0,ch=y1-y0;
+  const margin=Math.round(outW*0.05);
+  const k=Math.min((outW-2*margin)/cw,(maxH-2*margin)/ch);
+  const dw=Math.round(cw*k),dh=Math.round(ch*k);
+  const height=dh+2*margin;
+  return {viewBox:[x0,y0,cw,ch],width:outW,height,dx:Math.round((outW-dw)/2),dy:margin,dw,dh};
+};
 globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const get=id=>document.getElementById(id);
   const stage=get('panel'), name=get('circuit-name'), schematic=get('schematic');
@@ -598,19 +619,32 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         }
         download(new Blob([JSON.stringify(project,null,2)+'\n'],{type:'application/json'}),filename);
       }else if(type==='png'){
-        const url=URL.createObjectURL(new Blob([verified.svg],{type:'image/svg+xml'}));
-        try{
-          const image=new Image();image.src=url;await image.decode();
-          if(!current())return;
-          const [,,w,h]=verified.root.getAttribute('viewBox').split(' ').map(Number);
-          const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=Math.round(1200*h/w);
-          const ctx=canvas.getContext('2d');ctx.fillStyle='#f6f9ff';ctx.fillRect(0,0,canvas.width,canvas.height);
-          ctx.drawImage(image,0,0,canvas.width,canvas.height);
-          const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-          if(!current())return;
-          if(!blob)throw new Error('PNG failed');
-          download(blob,filename);
-        }finally{URL.revokeObjectURL(url);}
+        const [,,w,h]=verified.root.getAttribute('viewBox').split(' ').map(Number);
+        const sized=(vb,pw,ph)=>verified.svg.replace(/<svg\b[^>]*>/,tag=>tag.replace(/\s(?:width|height)="[^"]*"/g,'').replace(/\sviewBox="[^"]*"/,' viewBox="'+vb.join(' ')+'" width="'+pw+'" height="'+ph+'"'));
+        const draw=async(text,cw,ch,at,bg)=>{
+          const url=URL.createObjectURL(new Blob([text],{type:'image/svg+xml'}));
+          try{
+            const image=new Image();image.src=url;await image.decode();
+            const canvas=document.createElement('canvas');canvas.width=cw;canvas.height=ch;
+            const ctx=canvas.getContext('2d');
+            if(bg){ctx.fillStyle=bg;ctx.fillRect(0,0,cw,ch);}
+            ctx.drawImage(image,at[0],at[1],at[2],at[3]);
+            return {canvas,ctx};
+          }finally{URL.revokeObjectURL(url);}
+        };
+        // First pass: the whole sheet at about 1000 px, transparent, to find the ink.
+        const k=1000/Math.max(w,h),sw=Math.round(w*k),sh=Math.round(h*k);
+        const probe=await draw(sized([0,0,w,h],sw,sh),sw,sh,[0,0,sw,sh]);
+        if(!current())return;
+        const found=globalThis.ohmspireInkBox(probe.ctx.getImageData(0,0,sw,sh).data,sw,sh);
+        const ink=found&&{x0:found.x0/k,y0:found.y0/k,x1:found.x1/k,y1:found.y1/k};
+        const frame=globalThis.ohmspirePngFrame(w,h,ink);
+        const final=await draw(sized(frame.viewBox,frame.dw,frame.dh),frame.width,frame.height,[frame.dx,frame.dy,frame.dw,frame.dh],'#f6f9ff');
+        if(!current())return;
+        const blob=await new Promise(resolve=>final.canvas.toBlob(resolve,'image/png'));
+        if(!current())return;
+        if(!blob)throw new Error('PNG failed');
+        download(blob,filename);
       }
     }catch{
       if(current())paintFailure(row.status,'Check failed: the export could not be verified. Send your request again to start over.','check');
