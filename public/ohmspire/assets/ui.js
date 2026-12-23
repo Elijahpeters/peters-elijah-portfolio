@@ -702,8 +702,59 @@ if(app&&card&&runBtn){
  // Simulator card: opens on Simulate and replays the samples ngspice really computed.
  const T=$('sim-t'),I=$('sim-i'),N=$('sim-n'),OF=$('sim-of'),line=$('sim-line'),msg=$('sim-msg'),st=$('sim-state');
  let anim=0,liveRun=false;
- function cardState(s,label,text){card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
- function reset(){cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='—';I.textContent='—';N.textContent='0';OF.textContent='';
+ // Scope sweep: once a run is shown, the trace keeps sweeping left to right like an oscilloscope.
+ // It replays the samples ngspice already computed on a four-second loop (nothing new is simulated),
+ // and follows the schematic's current-flow playhead whenever that is running, so both move together.
+ const ghost=$('sim-ghost'),beam=$('sim-beam'),cursor=$('sim-cursor'),scopeBtn=$('sim-scope'),LOOP=4;
+ let scope=null,scopeFrame=0,scopePaused=false,scopeHead=0,scopeLast=null,hover=false;
+ const flow={live:false,playing:false,t:null};
+ function syncScopeBtn(){
+  if(!scopeBtn)return;
+  const playing=flow.live?flow.playing:!scopePaused;
+  scopeBtn.setAttribute('aria-pressed',String(!playing));scopeBtn.querySelector('span').textContent=playing?'Pause':'Play';
+  scopeBtn.title=playing?'Pause the sweep':'Play the sweep';scopeBtn.querySelector('path')?.setAttribute('d',playing?'M9 6v12M15 6v12':'M8 5l11 7-11 7z');
+ }
+ function stopScope(){
+  cancelAnimationFrame(scopeFrame);scope=null;hover=false;
+  ghost?.setAttribute('points','');beam?.setAttribute('visibility','hidden');cursor?.setAttribute('visibility','hidden');
+  if(scopeBtn)scopeBtn.hidden=true;
+ }
+ function scopeIndex(t){const time=scope.time;let lo=0,hi=time.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(time[m]<=t)lo=m;else hi=m-1;}return lo;}
+ function paintScope(k){
+  const p=scope.xy,[x,y]=p[k].split(',');
+  line.setAttribute('points',p.slice(0,k+1).join(' '));ghost.setAttribute('points',p.slice(k).join(' '));
+  beam.setAttribute('cx',x);beam.setAttribute('cy',y);cursor.setAttribute('x1',x);cursor.setAttribute('x2',x);
+  if(!hover)scope.show(k);
+ }
+ function startScope(xy,time,show){
+  stopScope();
+  if(!ghost||!beam||!cursor||xy.length<2||still){line.setAttribute('points',xy.join(' '));return;}
+  scope={xy,time,show};scopeHead=0;scopeLast=null;
+  beam.setAttribute('visibility','visible');cursor.setAttribute('visibility','visible');
+  if(scopeBtn)scopeBtn.hidden=false;syncScopeBtn();
+  const t0=time[0],span=time[time.length-1]-t0;
+  const tick=now=>{
+   if(!scope)return;
+   scopeFrame=requestAnimationFrame(tick);
+   if(document.hidden||card.hidden){scopeLast=now;return;}
+   const dt=scopeLast===null?0:Math.min(0.1,(now-scopeLast)/1000);scopeLast=now;
+   let t;
+   if(flow.live&&flow.t!==null){t=flow.t;scopeHead=span>0?(t-t0)/span*LOOP:0;}
+   else{if(!scopePaused)scopeHead=(scopeHead+dt)%LOOP;t=t0+scopeHead/LOOP*span;}
+   paintScope(scopeIndex(t));
+  };
+  scopeFrame=requestAnimationFrame(tick);
+ }
+ scopeBtn?.addEventListener('click',e=>{
+  if(!e.isTrusted)return;
+  if(flow.live){app.dispatchEvent(new CustomEvent('studio:flow-pause-request'));return;}
+  scopePaused=!scopePaused;scopeLast=null;syncScopeBtn();
+ });
+ app.addEventListener('studio:flow-time',e=>{flow.t=Number.isFinite(e.detail?.t)?e.detail.t:null;});
+ app.addEventListener('studio:flow-state',e=>{flow.live=!!e.detail?.live;flow.playing=!!e.detail?.playing;if(!flow.live)flow.t=null;else scopePaused=!flow.playing;syncScopeBtn();});
+ const sweepNote=still?'':' The trace keeps sweeping through this same run, like a scope; nothing new is simulated.';
+ function cardState(s,label,text){if(s!=='done')stopScope();card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
+ function reset(){stopScope();cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='—';I.textContent='—';N.textContent='0';OF.textContent='';
   $('sim-chart').querySelectorAll('text').forEach(a=>a.textContent='');
   I.closest('div').querySelector('span').textContent='Value';I.nextElementSibling.textContent='';T.nextElementSibling.textContent='';
  }
@@ -744,7 +795,8 @@ if(app&&card&&runBtn){
    T.textContent=(view.timeScale*p[0]).toFixed(1);I.textContent=(view.valueScale*p[1]).toFixed(3);N.textContent=String(k);
    line.setAttribute('points',pts.slice(0,k).map(xy).join(' '));
    if(k<total){anim=requestAnimationFrame(step);return;}
-   cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.'+(view.note?' '+view.note:'')+(out.probe?' Click any part on the schematic to see its own waveform.':''));
+   cardState('done','Complete',out.version+' computed '+total+' samples in this browser in '+Math.round(out.solveMs)+' ms. A finished run isn’t a pass/fail check.'+(view.note?' '+view.note:'')+(out.probe?' Click any part on the schematic to see its own waveform.':'')+sweepNote);
+   startScope(pts.map(xy),pts.map(p=>p[0]),j=>{const q=pts[j];T.textContent=(view.timeScale*q[0]).toFixed(1);I.textContent=(view.valueScale*q[1]).toFixed(3);N.textContent=String(j+1);});
   };
   cancelAnimationFrame(anim);anim=requestAnimationFrame(step);
  });
@@ -786,17 +838,18 @@ if(app&&card&&runBtn){
   axes[0].textContent=tick(hi)+' '+u;
   axes[1].textContent=tick(lo)+' '+u;
   axes[2].textContent=String(Number((view.end*view.timeScale).toPrecision(4)))+' '+view.timeUnit;
-  line.setAttribute('points',time.map((t,i)=>(55+337*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1)).join(' '));
-  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=(trace.values[i]/f).toFixed(3);};
+  const pathXY=time.map((t,i)=>(55+337*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1));
+  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=(trace.values[i]/f).toFixed(3);N.textContent=String(i+1);};
   T.nextElementSibling.textContent=view.timeUnit;I.nextElementSibling.textContent=u;
   I.closest('div').querySelector('span').textContent=trace.unit==='V'?'Voltage':'Current';
   N.textContent=String(time.length);OF.textContent='/ '+time.length;
   showAt(time.length-1);
   chart.onpointermove=e=>{const r=chart.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*400;
-   const t=Math.max(0,Math.min(1,(x-55)/337))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;showAt(k);};
-  chart.onpointerleave=()=>showAt(time.length-1);
+   const t=Math.max(0,Math.min(1,(x-55)/337))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;hover=true;showAt(k);};
+  chart.onpointerleave=()=>{hover=false;showAt(time.length-1);};
   pickName.textContent=trace.title;
-  cardState('done','Complete','Showing '+trace.title+'. Move over the chart to read values. Click another part on the schematic to switch.');
+  cardState('done','Complete','Showing '+trace.title+'. Move over the chart to read values. Click another part on the schematic to switch.'+sweepNote);
+  startScope(pathXY,time,showAt);
  }
  function showPick(hit){
   picked=hit;
