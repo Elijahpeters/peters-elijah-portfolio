@@ -85,6 +85,8 @@ if(bot&&box&&go&&out){
  }
  async function send(){
   const text=box.value.trim();if(!text||busy)return;
+  const owner=assistant?.ownerReply?.(text);
+  if(owner){addTurn('user',text);box.value='';fit();addTurn('assistant',owner);conversation.push({role:'user',text},{role:'assistant',text:owner});status.textContent='';sync();return;}
   followChat?.();
   busy=true;sync();mood('think');
   status.textContent='Reading your message…';

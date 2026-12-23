@@ -65,7 +65,22 @@ async function ask(turns,previousProposal,signal,{onProgress,home=false,studioCo
   }finally{clearTimeout(timeout);signal?.removeEventListener('abort',stop);}
 }
 const whenReady=()=>readiness;
-globalThis.ohmspireAssistant=Object.freeze({available,ask,whenReady});
+// Who made Ohmspire is a fixed fact, so it is answered here, the same every time and
+// with no AI call. Only questions about Ohmspire itself match, not about a circuit.
+const ownerText='Ohmspire AI was created by Elijah Peters, who owns it and builds it. I help you design circuits, draw them and simulate them. Tell me what you would like to build.';
+function ownerReply(text){
+  const t=String(text??'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();
+  if(t.length>160)return null;
+  const about="(?:you|u|ya|yourself|ohmspire(?: ai)?|this (?:ai|assistant|bot|app|website|site|tool))";
+  const verb='(?:own(?:s|ed)?|made|make[s]?|create[sd]?|built|build[s]?|develop(?:s|ed)?|design(?:s|ed)?|program(?:med|s)?|founded|invented|is behind)';
+  const role='(?:owner|creator|maker|developer|founder|author|builder|designer|inventor|boss)';
+  return new RegExp('\\bwho(?: is|\'s| are|\'re)?(?: the)? '+role+' of '+about+'\\b').test(t)||
+    new RegExp('\\bwho(?: (?:is|was|has|really|actually|exactly))? '+verb+' '+about+'\\b').test(t)||
+    new RegExp('\\b(?:who|what)(?: is|\'s| are|s) (?:your|ohmspire\'s) '+role+'\\b').test(t)||
+    new RegExp('\\b(?:tell me about|do you know) (?:your|ohmspire\'s) '+role+'\\b').test(t)||
+    /^(?:who are you|who r u|who are u|what are you)\??$/.test(t)?ownerText:null;
+}
+globalThis.ohmspireAssistant=Object.freeze({available,ask,whenReady,ownerReply});
 // When the chat really is connected to Ohmspire, say that instead of the
 // public page's note.
 function connected(){

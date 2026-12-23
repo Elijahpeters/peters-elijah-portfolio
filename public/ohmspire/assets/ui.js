@@ -260,6 +260,13 @@ if(box&&go&&out&&app){
   cancelAsk();
   const netlist=mode==='netlist';
   const assistant=globalThis.ohmspireAssistant;
+  const owner=mode==='description'?assistant?.ownerReply?.(text):null;
+  if(owner){
+   const user=document.createElement('p');user.className='studio-ask-out studio-you';user.textContent='You: '+text.slice(0,300);
+   const reply=document.createElement('p');reply.className='studio-ask-out';reply.textContent='Ohmspire: '+owner;
+   if(!keepInput)box.value='';sync();addTurn(user,reply);
+   return;
+  }
   if(mode==='description'&&assistant?.available()){
    if(text.length>2000){
     const warning=document.createElement('p');
