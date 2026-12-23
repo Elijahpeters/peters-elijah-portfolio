@@ -183,6 +183,14 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(!ctm)return null;
     const p=new DOMPoint(x,y).matrixTransform(ctm.inverse());
     let best=null;
+    // Drawing a wire: the pin ends are the targets.
+    if(app.dataset.wire==='on'){
+      for(const pin of pinSpots(svg)){
+        const d=Math.hypot(p.x-pin.x,p.y-pin.y);
+        if(d<=55&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+      }
+      return best;
+    }
     for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
       const body=symbols[g.dataset.kind]?.body, m=g.getAttribute('transform')?.match(/-?\d+/g)?.map(Number);
       if(!body||m?.length!==6)continue;
@@ -216,17 +224,46 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }
     return near;
   }
+  // Where each part's pins end on the drawing, from the symbol's own pin table.
+  function pinSpots(svg){
+    const out=[];
+    for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
+      const pins=symbols[g.dataset.kind]?.pins, m=g.getAttribute('transform')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+      if(!pins||m?.length!==6||g.dataset.kind==='ground')continue;
+      for(const [pin,{at}] of Object.entries(pins))out.push({ref:g.dataset.ref,pin,x:m[0]*at[0]+m[2]*at[1]+m[4],y:m[1]*at[0]+m[3]*at[1]+m[5]});
+    }
+    return out;
+  }
+  // Dots on every pin end while a wire is being drawn, on the displayed copies only.
+  let wireFrom=null;
+  function pinMarks(){
+    const ns='http://www.w3.org/2000/svg';
+    for(const svg of drawings){
+      svg.querySelector('.pin-marks')?.remove();
+      if(app.dataset.wire!=='on')continue;
+      const g=document.createElementNS(ns,'g');g.setAttribute('class','pin-marks');g.setAttribute('aria-hidden','true');
+      for(const spot of pinSpots(svg)){
+        const c=document.createElementNS(ns,'circle');
+        c.setAttribute('cx',String(spot.x));c.setAttribute('cy',String(spot.y));c.setAttribute('r','20');
+        c.setAttribute('class','pin-mark'+(wireFrom&&wireFrom.ref===spot.ref&&wireFrom.pin===spot.pin?' is-from':''));
+        g.append(c);
+      }
+      svg.append(g);
+    }
+  }
+  app.addEventListener('studio:wire-mode',({detail})=>{wireFrom=detail?.from??null;pinMarks();});
   function mark(hit){
     for(const svg of drawings){
       for(const el of svg.querySelectorAll('.is-picked'))el.classList.remove('is-picked');
       if(!hit)continue;
+      if(hit.kind==='pin'){for(const el of svg.querySelectorAll('.ss-symbols > g[data-ref]'))if(el.dataset.ref===hit.ref)el.classList.add('is-picked');continue;}
       const list=hit.kind==='part'?svg.querySelectorAll('.ss-symbols > g[data-ref]'):svg.querySelectorAll('.ss-wires > [data-wire]');
       for(const el of list)if((hit.kind==='part'?el.dataset.ref:el.dataset.wire)===hit.id)el.classList.add('is-picked');
     }
   }
   function choose(hit){
     mark(hit);
-    app.dispatchEvent(new CustomEvent('studio:pick',{detail:{kind:hit.kind,id:hit.id,type:hit.type}}));
+    app.dispatchEvent(new CustomEvent('studio:pick',{detail:{kind:hit.kind,id:hit.id,type:hit.type,ref:hit.ref,pin:hit.pin}}));
   }
   app.addEventListener('studio:pick-mark',({detail})=>mark(detail));
 
@@ -238,7 +275,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     stop.push(mountSchematicCanvas(schematic.querySelector('.zoom-stage'),zoomed,true));
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
       host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
-    drawings=[diagram,zoomed];
+    drawings=[diagram,zoomed];pinMarks();
     if(row===admitted)startFlow();
     if(!quiet&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       diagram.classList.add('drawing-reveal');
@@ -519,6 +556,19 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(old!=='0'&&count(old)===1)return editState('failed',{op,ref,message:old+' would be left connected to only one part. Connect another part to '+old+' first.'});
       if(net!=='0'&&count(net)===1)return editState('failed',{op,ref,message:net+' is a new node with only this pin on it. Connect a second part to it in the same step by adding or copying a part.'});
       fail='Studio couldn’t draw '+ref+' with that connection';
+    }else if(op==='join'){
+      // A wire drawn from one pin to another joins their two nodes into one.
+      const other=graph.components.find(p=>p.ref===request.toRef), {pin,toPin}=request;
+      if(!other||!Object.hasOwn(part.pins,pin)||!Object.hasOwn(other.pins,toPin))return;
+      const a=part.pins[pin], b=other.pins[toPin];
+      if(a===b)return editState('failed',{op,ref,message:ref+' '+pin+' and '+other.ref+' '+toPin+' are already connected.'});
+      // The joined node keeps the name of the pin the wire was drawn to, or 0 if either side is ground.
+      const keep=a==='0'?'0':b, drop=keep===a?b:a;
+      for(const p of graph.components)for(const k of Object.keys(p.pins))if(p.pins[k]===drop)p.pins[k]=keep;
+      const shorted=graph.components.find(p=>p.type!=='ground'&&new Set(Object.values(p.pins)).size<Object.keys(p.pins).length);
+      if(shorted)return editState('failed',{op,ref,message:'That wire would join two pins of '+shorted.ref+' together and short it out.'});
+      relayout=true;
+      fail='Studio couldn’t draw the circuit with that wire';
     }else if(op==='duplicate'||op==='add'){
       let fresh;
       if(op==='duplicate'){
@@ -563,7 +613,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','rotate','delete','value','connect','duplicate','add','undo','redo'].includes(detail.op))return;
+    if(!detail||!['move','rotate','delete','value','connect','join','duplicate','add','undo','redo'].includes(detail.op))return;
     if(!['undo','redo','add'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });

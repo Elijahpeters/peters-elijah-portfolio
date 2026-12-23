@@ -137,10 +137,10 @@ if(app&&right&&panel&&chart&&simrow&&typeof matchMedia==='function'){
  let sFrac=load(sKey);
  const sWidth=()=>right.getBoundingClientRect().width;
  const placeS=()=>{const on=sideMode()&&wide.matches;sEdge.hidden=!on;
-  if(on){const w=sWidth();if(sFrac)right.style.setProperty('--side-left',Math.round(clamp(sFrac*w,360,w-356))+'px');else right.style.removeProperty('--side-left');
+  if(on){const w=sWidth();if(sFrac)right.style.setProperty('--side-left',Math.round(clamp(sFrac*w,420,w-356))+'px');else right.style.removeProperty('--side-left');
    sEdge.style.left=(panel.offsetLeft+panel.offsetWidth+2)+'px';sEdge.style.top=panel.offsetTop+'px';sEdge.style.height=panel.offsetHeight+'px';}
   else right.style.removeProperty('--side-left');};
- const sSet=v=>{const w=sWidth();sFrac=clamp(v,360,w-356)/w;placeS();};
+ const sSet=v=>{const w=sWidth();sFrac=clamp(v,420,w-356)/w;placeS();};
  wire(sEdge,'x',()=>panel.getBoundingClientRect().width,sSet,()=>store(sKey,sFrac&&Math.round(sFrac*1000)/1000),()=>{sFrac=null;store(sKey,null);placeS();});
  right.append(sEdge);
  const all=()=>{paintP();paintC();placeS();};
@@ -1083,6 +1083,22 @@ if(app&&card&&runBtn){
  // before it shows; a change that doesn't pass leaves the circuit as it was.
  const editToggle=$('edit-schematic'), editBox=$('schem-edit');
  let drawnParts=null, editing=false, editRef=null, editBusy=false, editNote='', canUndo=false, canRedo=false;
+ // Drawing a wire: off, waiting for the first pin, or holding it until the second pin is clicked.
+ let wire=false, wireFrom=null, foldedForEdit=false;
+ const wireNote='Click a pin end (the dots), then the pin you want to wire it to.';
+ function setWire(on,from=null){
+  wire=on;wireFrom=on?from:null;
+  if(on)app.dataset.wire='on';else delete app.dataset.wire;
+  app.dispatchEvent(new CustomEvent('studio:wire-mode',{detail:{on,from:wireFrom}}));
+ }
+ // Editing gets the room: the chat folds away and the schematic grows, then both come back on Done.
+ function setBig(on){
+  app.classList.toggle('editing-big',on);
+  if(on&&!app.classList.contains('chat-folded')){document.querySelector('.studio-fold')?.click();foldedForEdit=true;}
+  else if(!on&&foldedForEdit){foldedForEdit=false;if(app.classList.contains('chat-folded'))document.querySelector('.studio-unfold')?.click();}
+  if(!on)setWire(false);
+  dispatchEvent(new Event('resize'));
+ }
  const editAsk=(event,detail)=>{if(event.isTrusted&&!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail}));};
  const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
  function editButton(label,svg,onClick,{text='',disabled=false,cls=''}={}){
@@ -1093,6 +1109,7 @@ if(app&&card&&runBtn){
   if(!editToggle||!editBox)return;
   editToggle.hidden=!drawnParts;
   if(!drawnParts){editing=false;editRef=null;}
+  if(app.classList.contains('editing-big')!==editing)setBig(editing);
   editToggle.setAttribute('aria-pressed',String(editing));
   editToggle.classList.toggle('is-on',editing);
   editBox.hidden=!editing;
@@ -1107,6 +1124,8 @@ if(app&&card&&runBtn){
   history.append(
    editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
    editButton('Redo',icon('m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3'),e=>editAsk(e,{op:'redo'}),{disabled:!canRedo}),
+   editButton(wire?'Stop drawing wires':'Draw a wire between two pins',icon('M4 18h5V6h6v12h5'),()=>{
+    setWire(!wire);editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));editNote=wire?wireNote:'';renderEdit();},{text:wire?'Wiring…':'Wire',cls:'edit-wire-btn'+(wire?' is-on':'')}),
    editButton('Finish editing',icon('M5 12l4 4 10-10'),()=>{editing=false;renderEdit();},{text:'Done',cls:'edit-done'}));
   head.append(title,history);editBox.append(head);
   if(part){
@@ -1178,14 +1197,22 @@ if(app&&card&&runBtn){
  }
  editToggle?.addEventListener('click',()=>{editing=!editing;editRef=null;editNote=editing?'Tap a part to move, turn, rewire or delete it. Tap it again to let go. Every change is checked before it shows.':'';renderEdit();});
  app.addEventListener('studio:drawn',e=>{drawnParts=e.detail?.parts??null;if(editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));renderEdit();});
- app.addEventListener('studio:pick',e=>{if(editing&&e.detail?.kind==='part'){editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
+ app.addEventListener('studio:pick',e=>{
+  if(!editing||!wire||e.detail?.kind!=='pin')return;
+  const {ref,pin}=e.detail,type=drawnParts?.find(p=>p.ref===ref)?.type,name=ref+' '+pinName(type,pin);
+  if(!wireFrom){setWire(true,{ref,pin,name});editNote='From '+name+'. Now click the pin to wire it to.';renderEdit();return;}
+  if(wireFrom.ref===ref&&wireFrom.pin===pin){setWire(true);editNote=wireNote;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();return;}
+  const from=wireFrom;setWire(true);
+  if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'join',ref:from.ref,pin:from.pin,toRef:ref,toPin:pin}}));
+ });
+ app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='part'){editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
   if(!editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:edit',e=>{
   const {phase,message,op}=e.detail??{};
   canUndo=!!e.detail?.canUndo;canRedo=!!e.detail?.canRedo;
   editBusy=phase==='drawing';
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
-   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
+   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='join'?'Wired. The drawing passed its check. Click two more pins for another wire.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
   renderEdit();
  });

@@ -495,3 +495,12 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
  .resize-waveform{margin:-4px 0 4px}
  .sim-chart.stretched :is(path,polyline,line){vector-effect:non-scaling-stroke}
 }
+/* Editing: the schematic takes the room; the simulator sits below it until Done. */
+.studio-app.editing-big #panel{height:auto!important;min-height:min(78vh,900px)!important}
+.studio-app.editing-big .resize-col,.studio-app.editing-big .resize-schematic,.studio-app.editing-big .layout-toggle{display:none!important}
+@media(min-width:1200px){.studio-app.editing-big[data-layout=side] .studio-right{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"unfold" "panel" "pedge" "simrow" "result"!important}.studio-app.editing-big[data-layout=side] .studio-right>.studio-result{position:static}}
+/* Drawing a wire: every pin end shows a dot; the first pin picked stays lit. */
+.shared-schematic .pin-mark{fill:color-mix(in srgb,var(--hot) 22%,transparent);stroke:var(--hot);stroke-width:5;pointer-events:none}
+.shared-schematic .pin-mark.is-from{fill:var(--hot)}
+.studio-app[data-wire=on] .shared-schematic{cursor:crosshair}
+.edit-wire-btn.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}
