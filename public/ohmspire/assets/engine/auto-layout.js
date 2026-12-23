@@ -342,64 +342,77 @@ function score(candidate) {
 globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget = 1500, keep = 4, more = false) {
   let lastError = 'No layout fits on the largest sheet';
   const started = performance.now(), seen = new Set(), found = [];
+  let drawn = graph;
   const attempt = (layout, tier, s) => {
-    const raw = JSON.stringify({graph, layout});
+    const raw = JSON.stringify({graph: drawn, layout});
     if (seen.has(raw)) return;
     seen.add(raw);
     try { const out = compile(raw, bank, deadline); found.push({out, tier, s: s ?? score(out)}); }
     catch (err) { lastError = String(err?.message || err).split('\n')[0]; }
   };
   const byScore = (a, b) => a.s - b.s;
-  const preferred = dividerLayout(graph) ?? bridgeLayout(graph);
-  if (preferred && performance.now() <= deadline) attempt(preferred, 0, -1);
-  for (const variant of variants) {
-    const now = performance.now();
-    if (now > deadline || (found.length >= 4 && now - started > budget)) break;
-    const layout = candidate(graph, variant, bank);
-    if (layout) attempt(layout, 1);
-  }
-  const first = found.slice().sort(byScore).slice(0, 4);
-  if (more || !found.length) {
-    for (const layout of ladderLayouts(graph)) { if (performance.now() > deadline) break; attempt(layout, 2); }
-    for (const variant of alternatives) {
-      if (performance.now() > deadline || found.filter(f => f.tier === 3).length >= 8) break;
-      const layout = candidate(graph, variant, bank);
-      if (layout) attempt(layout, 3);
+  let first = [];
+  const tiers = g => {
+    const preferred = dividerLayout(g) ?? bridgeLayout(g);
+    if (preferred && performance.now() <= deadline) attempt(preferred, 0, -1);
+    for (const variant of variants) {
+      const now = performance.now();
+      if (now > deadline || (found.length >= 4 && now - started > budget)) break;
+      const layout = candidate(g, variant, bank);
+      if (layout) attempt(layout, 1);
     }
-  }
-  if (more || !found.length) {
-    for (const [packRows, rowH, colW] of [[4, 550, 450], [5, 450, 450], [4, 500, 500], [5, 450, 550]]) {
-      for (const order of ['bary', 'reverse']) {
-        if (performance.now() > deadline || found.filter(f => f.tier === 4).length >= 3) break;
-        const layout = candidate(graph, {packRows, rowH, colW, margin: 150, order,
-          groundDrop: 400, groundShift: 100, skipRails: true, labelsAbove: true}, bank);
-        if (layout) attempt(layout, 4);
+    if (!first.length) first = found.slice().sort(byScore).slice(0, 4);
+    if (more || !found.length) {
+      for (const layout of ladderLayouts(g)) { if (performance.now() > deadline) break; attempt(layout, 2); }
+      for (const variant of alternatives) {
+        if (performance.now() > deadline || found.filter(f => f.tier === 3).length >= 8) break;
+        const layout = candidate(g, variant, bank);
+        if (layout) attempt(layout, 3);
       }
     }
-  }
-  if (more || !found.length) {
-    // For a full sheet, spend less space on margins and row gutters before
-    // declaring the graph undrawable. The normal routing checks still apply.
-    for (const packRows of [4, 5]) for (const order of ['bary', 'reverse']) {
-      if (performance.now() > deadline || found.filter(f => f.tier === 5).length >= 2) break;
-      const layout = candidate(graph, {packRows, rowH: 450, colW: 450, margin: 100, rowStart: 200, rowClearance: 150,
-        order, groundDrop: 400, groundShift: 150, skipRails: true, labelsAbove: true}, bank);
-      if (layout) attempt(layout, 5);
+    if (more || !found.length) {
+      for (const [packRows, rowH, colW] of [[4, 550, 450], [5, 450, 450], [4, 500, 500], [5, 450, 550]]) {
+        for (const order of ['bary', 'reverse']) {
+          if (performance.now() > deadline || found.filter(f => f.tier === 4).length >= 3) break;
+          const layout = candidate(g, {packRows, rowH, colW, margin: 150, order,
+            groundDrop: 400, groundShift: 100, skipRails: true, labelsAbove: true}, bank);
+          if (layout) attempt(layout, 4);
+        }
+      }
     }
-  }
-  if (more || !found.length) {
-    for (const [packRows, rowH, colW, order, labelsAbove, skipRails] of [
-      [4, 650, 560, 'bary', true, false], [5, 650, 600, 'bary', true, false],
-      [6, 600, 700, 'reverse', false, false], [5, 750, 640, 'reverse', true, true],
-      [6, 650, 650, 'given', true, false], [4, 720, 700, 'bary', false, true],
-      [5, 700, 750, 'bary', true, true], [6, 680, 750, 'bary', false, true],
-      [6, 750, 700, 'reverse', true, false], [5, 650, 780, 'given', false, false]
-    ]) {
-      if (performance.now() > deadline || found.filter(f => f.tier === 6).length >= 3) break;
-      const layout = candidate(graph, {packRows, rowH, colW, order, labelsAbove, skipRails, maxSheet: 4800,
-        margin: 150, rowStart: 250, rowClearance: 220, groundDrop: 400, groundShift: 150}, bank);
-      if (layout && Math.max(...layout.sheet) > 3200) attempt(layout, 6);
+    if (more || !found.length) {
+      // For a full sheet, spend less space on margins and row gutters before
+      // declaring the graph undrawable. The normal routing checks still apply.
+      for (const packRows of [4, 5]) for (const order of ['bary', 'reverse']) {
+        if (performance.now() > deadline || found.filter(f => f.tier === 5).length >= 2) break;
+        const layout = candidate(g, {packRows, rowH: 450, colW: 450, margin: 100, rowStart: 200, rowClearance: 150,
+          order, groundDrop: 400, groundShift: 150, skipRails: true, labelsAbove: true}, bank);
+        if (layout) attempt(layout, 5);
+      }
     }
+    if (more || !found.length) {
+      for (const [packRows, rowH, colW, order, labelsAbove, skipRails] of [
+        [4, 650, 560, 'bary', true, false], [5, 650, 600, 'bary', true, false],
+        [6, 600, 700, 'reverse', false, false], [5, 750, 640, 'reverse', true, true],
+        [6, 650, 650, 'given', true, false], [4, 720, 700, 'bary', false, true],
+        [5, 700, 750, 'bary', true, true], [6, 680, 750, 'bary', false, true],
+        [6, 750, 700, 'reverse', true, false], [5, 650, 780, 'given', false, false]
+      ]) {
+        if (performance.now() > deadline || found.filter(f => f.tier === 6).length >= 3) break;
+        const layout = candidate(g, {packRows, rowH, colW, order, labelsAbove, skipRails, maxSheet: 4800,
+          margin: 150, rowStart: 250, rowClearance: 220, groundDrop: 400, groundShift: 150}, bank);
+        if (layout && Math.max(...layout.sheet) > 3200) attempt(layout, 6);
+      }
+    }
+  };
+  tiers(graph);
+  // Placement and routing follow the order parts are listed in. When nothing fits, try
+  // again with the part that has the most pins listed second. The parts, values and
+  // connections stay exactly as given; only the list order (and so the drawing) changes.
+  if (!found.length) {
+    const pins = p => Object.keys(p.pins).length, parts = graph.components;
+    const big = parts.reduce((a, p) => pins(p) > pins(a) ? p : a, parts[0]);
+    if (pins(big) > 3 && parts.indexOf(big) > 1) { drawn = {...graph, components: [parts[0], big, ...parts.slice(1).filter(p => p !== big)]}; tiers(drawn); }
   }
   if (!found.length) throw new Error('Could not lay out this circuit automatically (' + lastError.slice(0, 100) + ')');
   if (!more) return found.sort(byScore).slice(0, keep).map(f => f.out);

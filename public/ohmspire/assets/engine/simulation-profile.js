@@ -240,10 +240,14 @@ const blocks={
     'Bdrive SRC VN V={v(ST,VN)}','Rdrive SRC YI 25','Vsy YI Y 0','Cout Y VN 20p','Vsp VP VPI 0','Bshift VPI VN I={max(i(Vsy),0)}','.ends FUNCSCH'
   ]],
   // Idealised op-amp: open-loop gain 100,000 with one pole at 100 Hz (10 MHz
-  // gain-bandwidth), no supply pins, output limited smoothly to ±14 V.
+  // gain-bandwidth), no supply pins, output limited smoothly to ±14 V. The pole
+  // node is clamped near ±30 V so the op-amp comes out of saturation within
+  // microseconds instead of unwinding a huge internal voltage (that slowed
+  // oscillators such as the Wien bridge well below 1/(2πRC)).
   opamp:['Ideal op-amp','OPIDEAL',[
     '.subckt OPIDEAL INP INN OUT',
-    'Bgain A 0 V={1e5*(v(INP)-v(INN))}','Rpole A P 1k','Cpole P 0 1.5915u',
+    'Bgain A 0 V={1e4*tanh(10*(v(INP)-v(INN)))}','Rpole A P 1k','Cpole P 0 1.5915u',
+    'Vchi CHI 0 30','Vclo CLO 0 -30','Dchi P CHI DCLAMP','Dclo CLO P DCLAMP','.model DCLAMP D(IS=1e-14 N=1)',
     'Bout O 0 V={14*tanh(v(P)/14)}','Vsense O OUT 0',
     '.ends OPIDEAL'
   ]],
@@ -331,6 +335,7 @@ function compileGeneric(graph,reject){
        Object.keys(r.pins).length!==supported[r.type].length)return reject('unsupported value or pin definition for '+r.ref);
     const ports=supported[r.type].map(k=>Object.hasOwn(r.pins,k)?r.pins[k]:null);
     const diodeConnected=r.type==='npn'&&r.pins.B===r.pins.C&&r.pins.E!==r.pins.B||
+      r.type==='pot'&&r.pins.one!==r.pins.two&&(r.pins.W===r.pins.one||r.pins.W===r.pins.two)||
       r.type==='opamp'&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)||
       r.type==='xfmr'&&r.pins.P1!==r.pins.P2&&r.pins.S1!==r.pins.S2||
       r.type==='dpdt'&&![r.pins.A1,r.pins.B1].includes(r.pins.COM1)&&![r.pins.A2,r.pins.B2].includes(r.pins.COM2)&&r.pins.COM1!==r.pins.COM2||
@@ -520,6 +525,17 @@ function compileGeneric(graph,reject){
       maxstep=Math.max(end/20000,Math.min(tstep,fast/20));
     }
   }
+  // Amplifier circuits with capacitors (oscillators, active filters): a coarse step
+  // shifts or damps the oscillation, so the solver step follows the fastest local RC,
+  // each capacitor with the smallest resistor on either of its nodes.
+  if(['opamp','lm358','tl072'].some(t=>byType(t).length)){
+    const rs=byType('resistor'),local=[];
+    for(const c of [...byType('capacitor'),...byType('ecap')]){
+      const near=rs.filter(x=>x.ports.some(n=>n!=='0'&&c.ports.includes(n))).map(x=>x.amount);
+      if(near.length&&c.amount)local.push(c.amount*Math.min(...near));
+    }
+    if(local.length)maxstep=Math.max(end/20000,Math.min(maxstep,Math.min(...local)/50));
+  }
   if(end/maxstep>20000||end/tstep>4800||pulses.length>4)return reject('the requested analysis exceeds the browser run limits');
   // ngspice linearizes on the output grid and omits an off-grid stop point,
   // even when its adaptive solver reached that stop. Fit whole intervals to
@@ -675,13 +691,13 @@ function compileGeneric(graph,reject){
       // pin shorts to GND through 10 Ω while the output is low. Supply draws 0.6 mA per volt
       // plus whatever the output sources. 0 V sense sources read the pin currents.
       const x='X5'+name, g=node(p.GND), q=x+'Q';
-      models.set('SW555',['.model SW555 SW(RON=1 ROFF=1e9 VT=0.5 VH=0.1)','.model SWD555 SW(RON=10 ROFF=1e9 VT=0.5 VH=0.1)']);
+      models.set('SW555',['.model SW555 SW(RON=1 ROFF=1e15 VT=0.5 VH=0.1)','.model SWD555 SW(RON=10 ROFF=1e9 VT=0.5 VH=0.1)']);
       lines.push('VQ'+name+'V '+node(p.VCC)+' '+x+'V 0','VQ'+name+'C '+node(p.CTRL)+' '+x+'C 0','VQ'+name+'D '+node(p.DIS)+' '+x+'D 0',
         'R'+name+'A '+x+'V '+x+'C 5k','R'+name+'B '+x+'C '+x+'L 5k','R'+name+'C '+x+'L '+g+' 5k',
         'B'+name+'S '+x+'S 0 V=u(v('+x+'L)-v('+node(p.TRIG)+'))*u(v('+node(p.RESET)+','+g+')-0.7)',
         'B'+name+'R '+x+'R 0 V=max(u(v('+node(p.THR)+')-v('+x+'C))*(1-u(v('+x+'L)-v('+node(p.TRIG)+'))),u(0.7-v('+node(p.RESET)+','+g+')))',
         'V'+name+'H '+x+'H 0 1','S'+name+'S '+q+' '+x+'H '+x+'S 0 SW555','S'+name+'R '+q+' 0 '+x+'R 0 SW555',
-        'C'+name+'Q '+q+' 0 1n','R'+name+'Q '+q+' 0 1e9',
+        'C'+name+'Q '+q+' 0 1n','R'+name+'Q '+q+' 0 1e15',
         'B'+name+'O '+x+'O '+g+' V=max(0,v('+x+'V,'+g+')-1.7)*u(v('+q+')-0.5)','R'+name+'O '+x+'O '+x+'P 10','VQ'+name+'O '+x+'P '+node(p.OUT)+' 0',
         'B'+name+'F '+x+'V '+g+' I=max(0,i(VQ'+name+'O))+6e-4*max(0,v('+x+'V,'+g+'))',
         'B'+name+'N '+x+'N 0 V=1-u(v('+q+')-0.5)','S'+name+'D '+x+'D '+g+' '+x+'N 0 SWD555');

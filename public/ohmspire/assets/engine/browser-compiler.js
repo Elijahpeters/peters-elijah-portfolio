@@ -143,6 +143,7 @@ function validateElectricalGraph(graph,bank){
     const nets=Object.values(pins);
     require(nets.every(n=>n==='0'||name(n)),'Invalid or reserved net name');
     const diodeConnected=type==='npn'&&pins.B===pins.C&&pins.E!==pins.B||
+      type==='pot'&&pins.one!==pins.two&&(pins.W===pins.one||pins.W===pins.two)||
       type==='opamp'&&pins.INP!==pins.INN&&(pins.OUT===pins.INN||pins.OUT===pins.INP)||
       type==='xfmr'&&pins.P1!==pins.P2&&pins.S1!==pins.S2||
       type==='dpdt'&&![pins.A1,pins.B1].includes(pins.COM1)&&![pins.A2,pins.B2].includes(pins.COM2)&&pins.COM1!==pins.COM2||

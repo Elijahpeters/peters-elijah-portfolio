@@ -513,3 +513,70 @@ test('motor spin-up example: the simulated shaft speed ramps to about 2,860 rpm,
   assert.ok(rpm(0.99) < rpm(0.59) / 3, 'coasts down after S1 opens');
   t.diagnostic(`motor: ${rpm(0.15).toFixed(0)} rpm at 150 ms, ${rpm(0.59).toFixed(0)} at 590 ms, ${rpm(0.99).toFixed(0)} at 990 ms`);
 });
+
+test('lab circuits: rheostat wiring, a slow 555 blinker and a Wien oscillator', { timeout: 120000 }, async t => {
+  const check = await boot();
+  // A potentiometer used as a rheostat: wiper tied to one end leaves half the track in series.
+  let r = await check({ title: 'Rheostat', components: [
+    { ref: 'V1', type: 'vdc', value: '5 V', pins: { P: 'VIN', N: '0' } },
+    { ref: 'RV1', type: 'pot', value: '10 kΩ at 50%', pins: { one: 'VIN', W: 'A', two: 'A' } },
+    { ref: 'R1', type: 'resistor', value: '1 kΩ', pins: { one: 'A', two: '0' } }, ground] });
+  assert.ok(Math.abs(r.net('A').at(-1) - 5 / 6) < 0.005, 'rheostat divider ' + r.net('A').at(-1));
+  // 555 astable with 10 µF: every cycle keeps the 0.693·(RA+2RB)·C period (145.5 ms) instead of speeding up.
+  r = await check({ title: '555 blinker 10 uF', transientStopUs: 1000000, components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'U1', type: 'ne555', value: 'NE555', pins: { GND: '0', TRIG: 'TH', OUT: 'OUT', RESET: 'VCC', CTRL: 'CV', THR: 'TH', DIS: 'DIS', VCC: 'VCC' } },
+    { ref: 'RA', type: 'resistor', value: '1 kΩ', pins: { one: 'VCC', two: 'DIS' } },
+    { ref: 'RB', type: 'resistor', value: '10 kΩ', pins: { one: 'DIS', two: 'TH' } },
+    { ref: 'C1', type: 'capacitor', value: '10 µF', pins: { one: 'TH', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'CV', two: '0' } },
+    { ref: 'RL', type: 'resistor', value: '1 kΩ', pins: { one: 'OUT', two: '0' } }, ground] });
+  const o = r.net('OUT'), rises = [];
+  for (let i = 1; i < r.time.length; i++) if (o[i - 1] < 3.5 && o[i] >= 3.5) rises.push(r.time[i]);
+  const periods = rises.slice(1).map((x, i) => x - rises[i]);
+  assert.ok(periods.length >= 5 && periods.every(p => Math.abs(p - 0.1465) < 0.003), 'periods ' + periods.map(p => (p * 1e3).toFixed(1)).join(' '));
+  // Wien bridge, R = 10 kΩ and C = 10 nF: 1/(2πRC) = 1592 Hz when the gain is just above 3.
+  r = await check({ title: 'Wien oscillator', transientStopUs: 50000, components: [
+    { ref: 'V1', type: 'vdc', value: '12 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'V2', type: 'vdc', value: '12 V', pins: { P: '0', N: 'VEE' } },
+    { ref: 'U1', type: 'tl072', value: 'TL072', pins: { INP: 'P', INN: 'N', OUT: 'OUT', VCC: 'VCC', VEE: 'VEE' } },
+    { ref: 'R1', type: 'resistor', value: '10 kΩ', pins: { one: 'OUT', two: 'X' } },
+    { ref: 'C1', type: 'capacitor', value: '10 nF', pins: { one: 'X', two: 'P' } },
+    { ref: 'R2', type: 'resistor', value: '10 kΩ', pins: { one: 'P', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'P', two: '0' } },
+    { ref: 'RF', type: 'resistor', value: '20.5 kΩ', pins: { one: 'OUT', two: 'N' } },
+    { ref: 'RG', type: 'resistor', value: '10 kΩ', pins: { one: 'N', two: '0' } }, ground] });
+  const w = r.net('OUT'), up = [];
+  for (let i = 1; i < r.time.length; i++) if (r.time[i] > 0.03 && w[i - 1] < 0 && w[i] >= 0) up.push(r.time[i - 1] + (r.time[i] - r.time[i - 1]) * -w[i - 1] / (w[i] - w[i - 1]));
+  const f = (up.length - 1) / (up.at(-1) - up[0]);
+  assert.ok(up.length > 10 && Math.abs(f - 1592) < 30, 'Wien frequency ' + f);
+  // Textbook 555 monostable as a lab sheet lists it (chip after the passives): it draws and gives 1.1·RC.
+  r = await check({ title: '555 monostable', transientStopUs: 300000, components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'S1', type: 'pbno', value: 'Held 10-20 ms', pins: { one: 'TRIG', two: '0' } },
+    { ref: 'R1', type: 'resistor', value: '10 kΩ', pins: { one: 'VCC', two: 'TRIG' } },
+    { ref: 'R2', type: 'resistor', value: '100 kΩ', pins: { one: 'VCC', two: 'THR' } },
+    { ref: 'C1', type: 'capacitor', value: '1 µF', pins: { one: 'THR', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'CTL', two: '0' } },
+    { ref: 'U1', type: 'ne555', value: 'NE555', pins: { GND: '0', TRIG: 'TRIG', OUT: 'VOUT', RESET: 'VCC', CTRL: 'CTL', THR: 'THR', DIS: 'THR', VCC: 'VCC' } },
+    { ref: 'R3', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } }, ground] });
+  const m = r.net('VOUT');
+  const on = r.time.find((x, i) => i && m[i - 1] < 4 && m[i] >= 4), off = r.time.find((x, i) => i && x > on && m[i - 1] >= 4 && m[i] < 4);
+  assert.ok(Math.abs(off - on - 0.11) < 0.004, 'monostable pulse ' + (off - on));
+  // Wien bridge on the ideal op-amp, gain 3.2 so it clips: it comes out of saturation quickly and stays near 1/(2πRC).
+  r = await check({ title: 'Wien on ideal op-amp', transientStopUs: 50000, components: [
+    { ref: 'R1', type: 'resistor', value: '10 kΩ', pins: { one: 'VOUT', two: 'A' } },
+    { ref: 'C1', type: 'capacitor', value: '10 nF', pins: { one: 'A', two: 'INP' } },
+    { ref: 'R2', type: 'resistor', value: '10 kΩ', pins: { one: 'INP', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'INP', two: '0' } },
+    { ref: 'R3', type: 'resistor', value: '10 kΩ', pins: { one: 'INN', two: '0' } },
+    { ref: 'R4', type: 'resistor', value: '22 kΩ', pins: { one: 'INN', two: 'VOUT' } },
+    { ref: 'U1', type: 'opamp', value: 'Ideal op-amp', pins: { INP: 'INP', INN: 'INN', OUT: 'VOUT' } },
+    { ref: 'V1', type: 'vdc', value: '100 mV', pins: { P: 'X', N: '0' } },
+    { ref: 'R5', type: 'resistor', value: '1000 kΩ', pins: { one: 'X', two: 'INP' } }, ground] });
+  const v = r.net('VOUT'), cross = [];
+  for (let i = 1; i < r.time.length; i++) if (r.time[i] > 0.025 && v[i - 1] < 0 && v[i] >= 0) cross.push(r.time[i - 1] + (r.time[i] - r.time[i - 1]) * -v[i - 1] / (v[i] - v[i - 1]));
+  const fi = (cross.length - 1) / (cross.at(-1) - cross[0]);
+  assert.ok(fi > 1520 && fi < 1600, 'ideal op-amp Wien ' + fi);
+  t.diagnostic(`rheostat ok; 555 periods ${periods.map(p => (p * 1e3).toFixed(1)).join(' ')} ms; monostable ${((off - on) * 1e3).toFixed(1)} ms; Wien ${f.toFixed(0)} / ${fi.toFixed(0)} Hz`);
+});

@@ -66,6 +66,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       insist(keys(p.pins,Object.keys(sy.pins)),'Graph pin roles do not match the verified symbol');
       const nets=Object.values(p.pins);
       const diodeConnected=p.type==='npn'&&p.pins.B===p.pins.C&&p.pins.E!==p.pins.B||
+        p.type==='pot'&&p.pins.one!==p.pins.two&&(p.pins.W===p.pins.one||p.pins.W===p.pins.two)||
         p.type==='opamp'&&p.pins.INP!==p.pins.INN&&(p.pins.OUT===p.pins.INN||p.pins.OUT===p.pins.INP)||
         p.type==='xfmr'&&p.pins.P1!==p.pins.P2&&p.pins.S1!==p.pins.S2||
       p.type==='dpdt'&&![p.pins.A1,p.pins.B1].includes(p.pins.COM1)&&![p.pins.A2,p.pins.B2].includes(p.pins.COM2)&&p.pins.COM1!==p.pins.COM2||
