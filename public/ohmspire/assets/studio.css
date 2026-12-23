@@ -455,7 +455,13 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .layout-toggle{display:none!important}
 @media(min-width:1200px){
  .panel[data-stage=shown] .layout-toggle{display:inline-flex!important}
- .studio-app[data-layout=side] .studio-right{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr);grid-template-areas:"panel result" "simrow result";column-gap:16px;align-items:start}
+ .studio-app[data-layout=side] .studio-right{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr);grid-template-areas:"unfold unfold" "panel result" "simrow result";column-gap:16px;align-items:start}
+ .studio-app[data-layout=side] .studio-right>.studio-unfold{grid-area:unfold;justify-self:start}
+ /* Side by side leaves the schematic less width: its header buttons show icons only (names on hover). */
+ .studio-app[data-layout=side] .panel-actions{flex-wrap:nowrap;gap:6px}
+ .studio-app[data-layout=side] .panel-actions .ghost{font-size:0;gap:0;width:44px;min-height:44px;padding:0;justify-content:center}
+ .studio-app[data-layout=side] .panel-actions .ghost svg{width:18px;height:18px}
+ .studio-app[data-layout=side] .panel-top{gap:10px}
  .studio-app[data-layout=side] .studio-right>.panel{grid-area:panel}
  .studio-app[data-layout=side] .studio-right>.simrow{grid-area:simrow}
  .studio-app[data-layout=side] .studio-right>.studio-result{grid-area:result;margin-top:0;position:sticky;top:16px}
