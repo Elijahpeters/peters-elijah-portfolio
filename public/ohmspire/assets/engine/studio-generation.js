@@ -510,7 +510,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }
-    if(!part&&op!=='add')return;
+    if(!part&&op!=='add'&&op!=='place')return;
     if(op==='move'){
       const dx=Math.sign(request.dx||0)*50, dy=Math.sign(request.dy||0)*50;
       if(!place||(!dx&&!dy))return;
@@ -569,6 +569,31 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(shorted)return editState('failed',{op,ref,message:'That wire would join two pins of '+shorted.ref+' together and short it out.'});
       relayout=true;
       fail='Studio couldn’t draw the circuit with that wire';
+    }else if(op==='place'){
+      // New parts from the editor's tray, each pin already wired to a node. Nodes the
+      // tray made up (N1, N2…) must reach at least two pins, or the drawing would refuse them.
+      const list=Array.isArray(request.parts)?request.parts.slice(0,6):[];
+      const net=/^(?:0|[A-Z][A-Z0-9_]{0,15})$/, stems={resistor:'R',capacitor:'C',ecap:'C',inductor:'L',pot:'RV',ldr:'R',ntc:'RT',diode:'D',schottky:'D',led:'D',zener:'D',
+        npn:'Q',pnp:'Q',nmos:'Q',pmos:'Q',njfet:'Q',pjfet:'Q',vdc:'V',vac:'V',pulse:'V',battery:'BT',isrc:'I',switch:'S',pbno:'SW',pbnc:'SW',spdt:'S',dpdt:'S',relay:'K',
+        lamp:'LP',buzzer:'BZ',motor:'M',xfmr:'T',bridge:'BR',opamp:'U',lm358:'U',tl072:'U',ne555:'U',vreg:'U',lm317:'U',and:'U',or:'U',nand:'U',nor:'U',xor:'U',not:'U',schmitt:'U'};
+      if(!list.length||list.some(p=>!stems[p?.type]||!p.pins||typeof p.value!=='string'||!p.value.trim()||!Object.values(p.pins).every(n=>typeof n==='string'&&net.test(n))))
+        return editState('failed',{op,message:'Every pin of the new part needs a wire before it can go in.'});
+      const taken=new Set(graph.components.map(p=>p.ref.toUpperCase()));
+      const xs=Object.values(layout.placements??{}).map(p=>p[0]),ys=Object.values(layout.placements??{}).map(p=>p[1]);
+      let x=Math.ceil((Math.max(0,...xs)+400)/50)*50;const y=Math.round((Math.min(...ys,300))/50)*50;
+      const refs=[];
+      for(const p of list){
+        let k=1;while(taken.has((stems[p.type]+k).toUpperCase()))k++;
+        const ref=stems[p.type]+k;taken.add(ref.toUpperCase());refs.push(ref);
+        graph.components.push({ref,type:p.type,value:p.value.trim(),pins:{...p.pins}});
+        if(layout.placements){layout.placements[ref]=[x,y,0];layout.label_at[ref]=[x+140,y-20];layout.sheet=[Math.max(layout.sheet[0],x+600),layout.sheet[1]];x+=300;}
+      }
+      const count=n=>graph.components.reduce((k,p)=>k+Object.values(p.pins).filter(v=>v===n).length,0);
+      const alone=[...new Set(list.flatMap(p=>Object.values(p.pins)))].filter(n=>n!=='0'&&count(n)<2);
+      if(alone.length)return editState('failed',{op,message:'Node '+alone.join(' and ')+' would reach only one pin. Wire it to something else first.'});
+      relayout=true;
+      fail='Studio couldn’t draw the circuit with '+refs.join(' and ')+' added. Check the values and the wiring';
+      request.placed=refs;
     }else if(op==='duplicate'||op==='add'){
       let fresh;
       if(op==='duplicate'){
@@ -606,15 +631,15 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     editState('drawing',{op,ref});
     try{
       done=await apply(row,{graph,layout,relayout,rerun:'if-ran',fail,record});
-      if(done)editState('done',{op,ref});
+      if(done)editState('done',{op,ref,placed:request.placed});
     }catch(err){
       if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
     }finally{drain();}
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','rotate','delete','value','connect','join','duplicate','add','undo','redo'].includes(detail.op))return;
-    if(!['undo','redo','add'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','rotate','delete','value','connect','join','place','duplicate','add','undo','redo'].includes(detail.op))return;
+    if(!['undo','redo','add','place'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 

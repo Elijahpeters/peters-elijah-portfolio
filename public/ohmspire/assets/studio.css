@@ -504,3 +504,11 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .shared-schematic .pin-mark.is-from{fill:var(--hot)}
 .studio-app[data-wire=on] .shared-schematic{cursor:crosshair}
 .edit-wire-btn.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}
+/* The tray of new parts waiting for wires. */
+.edit-tray{margin:10px 0 0;padding:10px 12px;border:1px dashed var(--gline);border-radius:14px}
+.edit-tray-head{margin:0 0 6px;font-size:13px;color:var(--sub)}
+.edit-tray-item{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 0}
+.edit-tray-name{font-weight:600;margin-right:4px}
+.edit-tray-pin{min-height:36px;font-size:13px}
+.edit-tray-pin.is-wired{border-color:var(--hot)}
+.edit-tray-pin.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}

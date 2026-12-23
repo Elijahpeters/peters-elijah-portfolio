@@ -1162,27 +1162,106 @@ if(app&&card&&runBtn){
    }
   }
   if(!part){
+   // Add any part Studio can draw. It waits in the tray until each pin is wired by clicking.
    const form=document.createElement('form');form.className='edit-add';
-   const types=[['resistor','Resistor','1 kΩ'],['capacitor','Capacitor','10 µF'],['ecap','Electrolytic capacitor','100 µF'],['inductor','Inductor','1 mH'],
-    ['diode','Diode',''],['led','LED',''],['switch','Switch','Closed'],['lamp','Lamp','12 V 5 W'],['battery','Battery','9 V']];
-   const nets=drawnNets();
-   const sel=(id,items,label)=>{const l=document.createElement('label');l.htmlFor=id;l.textContent=label;const s=document.createElement('select');s.id=id;s.disabled=editBusy;
-    for(const [v,t] of items){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}return [l,s];};
-   const [tl,ts]=sel('edit-add-type',types.map(([v,t])=>[v,t]),'Add a part');
+   const types=Object.keys(partDefaults).filter(t=>globalThis.ohmspireStudioText?.partName[t]).sort((a,b)=>partLabel(a).localeCompare(partLabel(b)));
+   const l=document.createElement('label');l.htmlFor='edit-add-type';l.textContent='Add a part';
+   const ts=document.createElement('select');ts.id='edit-add-type';ts.disabled=editBusy;
+   for(const t of types){const o=document.createElement('option');o.value=t;o.textContent=partLabel(t);o.selected=t===addType;ts.append(o);}
    const vl=document.createElement('label');vl.htmlFor='edit-add-value';vl.textContent='Value';
-   const vi=document.createElement('input');vi.id='edit-add-value';vi.value=types[0][2];vi.maxLength=24;vi.autocomplete='off';vi.disabled=editBusy;
-   ts.addEventListener('change',()=>{const t=types.find(x=>x[0]===ts.value);vi.value=t?.[2]??'';vi.disabled=editBusy||!t?.[2];});
-   const netItems=nets.map(n=>[n,n==='0'?'0 (ground)':n]);
-   const [al,as]=sel('edit-add-from',netItems,'From'),[bl,bs]=sel('edit-add-to',netItems,'To');
-   if(bs.options.length>1)bs.selectedIndex=bs.options.length-1;
+   const vi=document.createElement('input');vi.id='edit-add-value';vi.value=partDefaults[addType];vi.maxLength=32;vi.autocomplete='off';vi.disabled=editBusy;
+   ts.addEventListener('change',()=>{addType=ts.value;vi.value=partDefaults[addType];});
    const add=document.createElement('button');add.type='submit';add.className='edit-btn edit-set';add.textContent='Add';add.disabled=editBusy;
-   form.addEventListener('submit',e=>{e.preventDefault();editAsk(e,{op:'add',type:ts.value,value:vi.value,nets:[as.value,bs.value]});});
+   form.addEventListener('submit',e=>{e.preventDefault();addToTray(ts.value,vi.value);});
    const pair=(...xs)=>{const d=document.createElement('div');d.className='edit-field';d.append(...xs);return d;};
-   form.append(pair(tl,ts),pair(vl,vi),pair(al,as),pair(bl,bs),add);
+   form.append(pair(l,ts),pair(vl,vi),add);
    editBox.append(form);
   }
+  if(tray.length)editBox.append(renderTray());
   const msg=document.createElement('p');msg.className='edit-msg';msg.setAttribute('aria-live','polite');msg.textContent=editNote;editBox.append(msg);
  }
+ // The tray: new parts waiting for their pins to be wired. A part goes into the circuit
+ // once every pin has a wire; parts wired only to each other go in together.
+ const partDefaults={resistor:'1 kΩ',capacitor:'10 µF',ecap:'100 µF',inductor:'1 mH',pot:'10 kΩ at 50%',ldr:'LDR at 100 lux',ntc:'10 kΩ NTC at 50 degC',
+  diode:'Silicon diode',schottky:'Schottky',led:'LED',zener:'5.1 V Zener',npn:'NPN BJT',pnp:'PNP BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',
+  njfet:'N-channel JFET',pjfet:'P-channel JFET',vdc:'5 V',vac:'5 V peak',battery:'9 V',isrc:'1 mA',switch:'Closed',pbno:'Released',pbnc:'Released',
+  relay:'12 V relay',lamp:'12 V 5 W',buzzer:'5 V 30 mA buzzer',motor:'12 V motor',xfmr:'2:1',bridge:'Bridge rectifier',opamp:'Ideal op-amp',
+  lm358:'LM358',tl072:'TL072',ne555:'NE555',vreg:'7805',lm317:'LM317',not:'SN74LVC1G04',schmitt:'SN74LVC1G14',and:'SN74LVC1G08',or:'SN74LVC1G32',nand:'SN74LVC1G00',nor:'SN74LVC1G02',xor:'SN74LVC1G86'};
+ const partLabel=t=>{const n=globalThis.ohmspireStudioText?.partName[t]??t;return n.charAt(0).toUpperCase()+n.slice(1);};
+ let tray=[], trayId=0, addType='resistor', placing=null;
+ const symbolPins=t=>Object.keys(globalThis.reviewPolicy?.symbols?.[t]?.pins??{});
+ function freshNet(){const used=new Set([...drawnNets(),...tray.flatMap(i=>Object.values(i.pins))]);let k=1;while(used.has('N'+k))k++;return 'N'+k;}
+ function addToTray(type,value){
+  const pins=symbolPins(type);
+  if(!pins.length||!String(value).trim()){editNote='Give the new part a value, for example '+(partDefaults[type]??'1 kΩ')+'.';renderEdit();return;}
+  const item={id:++trayId,type,value:String(value).trim(),pins:Object.fromEntries(pins.map(p=>[p,null]))};
+  tray.push(item);
+  setWire(true,{tray:item.id,pin:pins[0],name:'new '+partLabel(type).toLowerCase()+' '+pinName(type,pins[0])});
+  editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
+  editNote='Now click the dot on the drawing that '+pinName(type,pins[0])+' of the new '+partLabel(type).toLowerCase()+' connects to.';
+  renderEdit();
+ }
+ function nextLoose(item){return Object.keys(item.pins).find(p=>!item.pins[p]);}
+ function trayProblems(){return tray.flatMap(i=>Object.keys(i.pins).filter(p=>!i.pins[p]).map(p=>'the new '+partLabel(i.type).toLowerCase()+'’s '+pinName(i.type,p)+' isn’t wired yet'));}
+ function commitTray(){
+  if(placing||editBusy)return;
+  const counts=new Map();
+  for(const p of drawnParts??[])for(const n of Object.values(p.pins))counts.set(n,(counts.get(n)??0)+1);
+  let ready=tray.filter(i=>!nextLoose(i));
+  for(;;){
+   const c=new Map(counts);for(const i of ready)for(const n of Object.values(i.pins))c.set(n,(c.get(n)??0)+1);
+   const keep=ready.filter(i=>Object.values(i.pins).every(n=>n==='0'||(c.get(n)??0)>=2));
+   if(keep.length===ready.length)break;ready=keep;
+  }
+  if(!ready.length)return;
+  placing=ready.map(i=>i.id);
+  app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'place',parts:ready.map(({type,value,pins})=>({type,value,pins:{...pins}}))}}));
+ }
+ // Wire a tray pin to a node: from a dot on the drawing, or to another tray pin (a new node).
+ function wireTray(id,pin,net){
+  const item=tray.find(i=>i.id===id);if(!item)return;
+  item.pins[pin]=net;
+  const next=nextLoose(item);
+  if(next){setWire(true,{tray:id,pin:next,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,next)});
+   editNote='Wired. Now click the dot that '+pinName(item.type,next)+' connects to.';}
+  else{setWire(true);editNote='All pins wired. Adding it and checking the drawing…';}
+  renderEdit();commitTray();
+ }
+ function renderTray(){
+  const box=document.createElement('div');box.className='edit-tray';
+  const h=document.createElement('p');h.className='edit-tray-head';h.textContent='New parts, not in the circuit yet';box.append(h);
+  for(const item of tray){
+   const row=document.createElement('div');row.className='edit-tray-item';
+   const name=document.createElement('span');name.className='edit-tray-name';name.textContent=partLabel(item.type)+' · '+item.value;row.append(name);
+   for(const [pin,net] of Object.entries(item.pins)){
+    const active=wireFrom?.tray===item.id&&wireFrom.pin===pin;
+    const b=document.createElement('button');b.type='button';b.className='edit-btn edit-tray-pin'+(net?' is-wired':'')+(active?' is-on':'');
+    b.textContent=pinName(item.type,pin)+(net?': '+(net==='0'?'ground':net):': click a dot');
+    b.setAttribute('aria-pressed',String(active));b.disabled=editBusy;
+    b.addEventListener('click',()=>{
+     if(wireFrom&&!wireFrom.tray&&wireFrom.net){wireTray(item.id,pin,wireFrom.net);return;}
+     if(wireFrom?.tray&&!(wireFrom.tray===item.id&&wireFrom.pin===pin)){
+      const other=tray.find(i=>i.id===wireFrom.tray);
+      if(other&&other!==item){const n=other.pins[wireFrom.pin]??item.pins[pin]??freshNet();other.pins[wireFrom.pin]=n;wireTray(item.id,pin,n);return;}
+     }
+     setWire(true,{tray:item.id,pin,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,pin)});
+     editNote='Click the dot that '+pinName(item.type,pin)+' connects to, or another new part’s pin to join them.';renderEdit();
+    });
+    row.append(b);
+   }
+   const x=document.createElement('button');x.type='button';x.className='edit-btn edit-danger';x.setAttribute('aria-label','Remove the new '+partLabel(item.type).toLowerCase());x.title=x.getAttribute('aria-label');
+   x.innerHTML=icon('M6 6l12 12M18 6 6 18');x.addEventListener('click',()=>{tray=tray.filter(i=>i!==item);if(wireFrom?.tray===item.id)setWire(true);editNote='';renderEdit();});
+   row.append(x);box.append(row);
+  }
+  return box;
+ }
+ // Simulate waits while a new part still has a loose pin, and says which.
+ runBtn?.addEventListener('click',e=>{
+  const problems=trayProblems();
+  if(!problems.length)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  editNote='Simulate waits until the circuit is complete: '+problems.join('; ')+'.';renderEdit();
+ },true);
  function drawnNets(){
   const nets=[...new Set((drawnParts??[]).flatMap(p=>Object.values(p.pins??{})))];
   return ['0',...nets.filter(n=>n!=='0').sort()];
@@ -1199,8 +1278,9 @@ if(app&&card&&runBtn){
  app.addEventListener('studio:drawn',e=>{drawnParts=e.detail?.parts??null;if(editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));renderEdit();});
  app.addEventListener('studio:pick',e=>{
   if(!editing||!wire||e.detail?.kind!=='pin')return;
-  const {ref,pin}=e.detail,type=drawnParts?.find(p=>p.ref===ref)?.type,name=ref+' '+pinName(type,pin);
-  if(!wireFrom){setWire(true,{ref,pin,name});editNote='From '+name+'. Now click the pin to wire it to.';renderEdit();return;}
+  const {ref,pin}=e.detail,drawn=drawnParts?.find(p=>p.ref===ref),type=drawn?.type,name=ref+' '+pinName(type,pin),net=drawn?.pins?.[pin];
+  if(wireFrom?.tray){if(net)wireTray(wireFrom.tray,wireFrom.pin,net);return;}
+  if(!wireFrom){setWire(true,{ref,pin,name,net});editNote='From '+name+'. Now click the pin to wire it to'+(tray.length?', or a new part’s pin.':'.');renderEdit();return;}
   if(wireFrom.ref===ref&&wireFrom.pin===pin){setWire(true);editNote=wireNote;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();return;}
   const from=wireFrom;setWire(true);
   if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'join',ref:from.ref,pin:from.pin,toRef:ref,toPin:pin}}));
@@ -1214,6 +1294,10 @@ if(app&&card&&runBtn){
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
    op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='join'?'Wired. The drawing passed its check. Click two more pins for another wire.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
+  if(op==='place'&&phase!=='drawing'){
+   if(phase==='done'){tray=tray.filter(i=>!placing?.includes(i.id));editNote='Added '+(e.detail.placed??[]).join(' and ')+'. The drawing passed its check.'+(tray.length?' Keep wiring the new parts below.':'');}
+   placing=null;
+  }
   renderEdit();
  });
  app.addEventListener('studio:retune',({detail:d})=>{
