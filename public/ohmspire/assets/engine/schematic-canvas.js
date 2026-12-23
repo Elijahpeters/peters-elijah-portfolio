@@ -60,10 +60,12 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
       extent={left,top,right,bottom,cx:(left+right)/2,cy:(top+bottom)/2};
     }
     const viewW=viewport.clientWidth;
-    const maxH=expanded?Math.max(200,Math.min(650,innerHeight*.62)):Math.max(200,Math.min(510,innerHeight*.52));
-    const minH=expanded?Math.min(300,maxH):Math.min(180,maxH);
+    // Phones get most of the screen height; full screen gets all of it below the toolbar.
+    const phone=!expanded&&matchMedia('(max-width:719px)').matches;
+    const maxH=expanded?Math.max(200,Math.min(650,innerHeight*.62)):phone?Math.max(260,Math.min(900,innerHeight*.74)):Math.max(200,Math.min(760,innerHeight*.66));
+    const minH=expanded?Math.min(300,maxH):phone?Math.min(240,maxH):Math.min(180,maxH);
     const ideal=(viewW-28)*(extent.bottom-extent.top)/(extent.right-extent.left)+28;
-    viewport.style.height=clamp(ideal,minH,maxH)+'px';
+    viewport.style.height=(full?Math.max(200,innerHeight-toolbar.offsetHeight):clamp(ideal,minH,maxH))+'px';
     const viewH=viewport.clientHeight;
     if(!viewW||!viewH||(w===viewW&&h===viewH))return;
     const old=fit, priorCenter=old?[(w/2-x)/scale,(h/2-y)/scale]:null;
@@ -87,7 +89,30 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
     if(!fit)return;
     x+=dx;y+=dy;atFit=false;constrain();paint();
   }
-  Object.assign(project,{'zoom-in':()=>zoom(1.25),'zoom-out':()=>zoom(.8),fit:center,reset});
+  // Full screen: the browser's own full screen where it allows it (Android, desktop),
+  // otherwise the drawing covers the page (iPhone has no element full screen).
+  let full=false;
+  const root=document.documentElement;
+  function setFull(on){
+    if(full===on)return;
+    full=on;host.classList.toggle('is-full',on);root.classList.toggle('schem-full',on&&!document.fullscreenElement);
+    const button=toolbar.querySelector('[data-canvas=full]');
+    if(button){button.textContent=on?'Close':'Full';button.setAttribute('aria-label',on?'Close full screen':'Full screen');}
+    w=0;h=0;atFit=true;measure();
+  }
+  function toggleFull(){
+    if(full){
+      if(document.fullscreenElement===host)document.exitFullscreen().catch(()=>setFull(false));else setFull(false);
+      return;
+    }
+    if(host.requestFullscreen&&document.fullscreenEnabled)host.requestFullscreen().then(()=>setFull(true),()=>setFull(true));
+    else setFull(true);
+  }
+  const onFullChange=()=>{if(document.fullscreenElement===host)setFull(true);else if(full&&!root.classList.contains('schem-full'))setFull(false);};
+  const onKey=event=>{if(event.key==='Escape'&&full&&!document.fullscreenElement)setFull(false);};
+  document.addEventListener('fullscreenchange',onFullChange);document.addEventListener('keydown',onKey);
+  if(!expanded)controls.push(['full','Full','Full screen']);
+  Object.assign(project,{'zoom-in':()=>zoom(1.25),'zoom-out':()=>zoom(.8),fit:center,reset,full:toggleFull});
   for(const [id,label,name] of controls){
     const button=document.createElement('button');
     button.type='button';button.dataset.canvas=id;button.textContent=label;
@@ -147,6 +172,8 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   measure();
   return ()=>{
     observer.disconnect();window.removeEventListener('resize',measure);
+    document.removeEventListener('fullscreenchange',onFullChange);document.removeEventListener('keydown',onKey);
+    if(full){if(document.fullscreenElement===host)document.exitFullscreen().catch(()=>{});root.classList.remove('schem-full');}
     if(frame)cancelAnimationFrame(frame);
   };
 };

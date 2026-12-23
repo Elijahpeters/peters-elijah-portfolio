@@ -195,6 +195,21 @@ if(box&&go&&out&&app){
  }
  for(const t of tabs)t.addEventListener('click',()=>setView(t.dataset.view));
  setView('chat');
+ // Wider screens: the chat column folds away so the schematic and simulator get the
+ // width, and comes back with the draft and the conversation as they were.
+ const fold=document.createElement('button'),unfold=document.createElement('button');
+ fold.type=unfold.type='button';fold.className='studio-fold';unfold.className='studio-unfold';
+ fold.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg><span>Hide chat</span>';
+ unfold.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Show chat</span>';
+ fold.setAttribute('aria-expanded','true');fold.setAttribute('aria-label','Hide the chat to give the schematic and simulator more room');
+ unfold.hidden=true;
+ function setFold(on){
+  app.classList.toggle('chat-folded',on);fold.setAttribute('aria-expanded',String(!on));unfold.hidden=!on;
+  if(on)unfold.focus({preventScroll:true});else document.getElementById('studio-ask')?.focus({preventScroll:true});
+ }
+ fold.addEventListener('click',()=>setFold(true));unfold.addEventListener('click',()=>setFold(false));
+ const askTop=document.querySelector('.studio-ask-top'),right=document.querySelector('.studio-right');
+ if(typeof askTop?.append==='function'&&typeof right?.prepend==='function'){askTop.append(fold);right.prepend(unfold);}
  const examples=document.querySelector('.studio-examples');
  // Where the Ohmspire preview is available, plain-language requests go to it. Its
  // answer is only a proposal: the same approval, drawing, gate and solver follow.

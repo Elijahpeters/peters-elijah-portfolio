@@ -330,3 +330,30 @@ section.graph-generator[aria-label]>.button{margin:0}
 .simcard:focus-within{box-shadow:var(--shadow),0 0 0 1px color-mix(in srgb,var(--hot) 30%,transparent)}
 .sim-live-msg,.edit-msg{transition:color .2s}
 @media(max-width:700px){.panel-actions{gap:6px}.panel-actions .ghost{min-height:44px;padding:0 14px}}
+/* Schematic window: edge to edge on phones, and a full-screen mode on every screen. */
+@media(max-width:719px){
+ .studio-app[data-view=schematic] #panel{margin-inline:calc(6px - max(5vw,16px));border-radius:20px}
+ .studio-app #panel .schem-pane{padding:6px 4px 4px}
+ .studio-app #panel .panel-top{padding-left:16px}
+}
+.drawing:fullscreen,.drawing.is-full{display:flex;flex-direction:column;background:var(--bg);padding:0}
+.drawing.is-full .schematic-toolbar{padding:max(10px,env(safe-area-inset-top)) 12px 10px;justify-content:flex-end;background:color-mix(in srgb,var(--surface) 90%,transparent)}
+.drawing.is-full .schematic-viewport{flex:1}
+html.schem-full,html.schem-full body{overflow:hidden}
+html.schem-full .drawing.is-full{position:fixed;inset:0;z-index:100}
+html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;backdrop-filter:none!important;transform:none!important;filter:none!important;contain:none!important;animation:none!important}
+/* Chat column folds away on wider screens; phones use the tabs instead. */
+.studio-fold,.studio-unfold{display:none}
+@media(min-width:720px){
+ .studio-ask-top{display:flex;align-items:center;gap:10px}
+ .studio-fold{display:inline-flex;align-items:center;gap:6px;margin-left:auto;min-height:36px;padding:0 12px;border:1px solid var(--gline);border-radius:999px;background:transparent;color:var(--sub);font:600 13px/1 var(--sans);cursor:pointer}
+ .studio-fold:hover{color:var(--ink);background:color-mix(in srgb,var(--hot) 10%,transparent)}
+ .studio-unfold:not([hidden]){display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 16px;margin:0 0 12px;border:1px solid var(--gline);border-radius:999px;background:var(--surface);color:var(--ink);font:600 14px/1 var(--sans);cursor:pointer;box-shadow:var(--shadow)}
+ .studio-fold:focus-visible,.studio-unfold:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+ .studio-app.chat-folded{grid-template-columns:minmax(0,1fr)}
+ .studio-app.chat-folded .studio-left{display:none}
+}
+@media(max-width:719px){
+ .studio-app[data-view=simulator] .studio-result{margin-inline:calc(6px - max(5vw,16px))}
+ .studio-app .simcard{padding:14px 12px 12px;border-radius:20px}
+}
