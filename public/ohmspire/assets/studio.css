@@ -443,3 +443,31 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 /* The typing box shows focus with the ring around the whole rounded box, so the
    square outline on the text area inside it is not drawn as well. */
 .studio-app .studio-askbox textarea:focus,.studio-app .studio-askbox textarea:focus-visible{outline:none}
+.studio-askbox{scroll-margin-bottom:110px}
+/* Upright phones and tablets: the bottom icon bar steps aside while you type,
+   so it never sits over the typing box or the keyboard. */
+@media(max-width:1000px){
+ body:has(.studio-askbox textarea:focus) .tabs{opacity:0;pointer-events:none;transform:translate(-50%,24px)}
+ .tabs{transition:opacity .2s,transform .2s}
+ .studio-app{padding-bottom:24px}
+}
+/* Layout choice: simulator beside the schematic on wide screens. */
+.layout-toggle{display:none!important}
+@media(min-width:1200px){
+ .panel[data-stage=shown] .layout-toggle{display:inline-flex!important}
+ .studio-app[data-layout=side] .studio-right{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr);grid-template-areas:"panel result" "simrow result";column-gap:16px;align-items:start}
+ .studio-app[data-layout=side] .studio-right>.panel{grid-area:panel}
+ .studio-app[data-layout=side] .studio-right>.simrow{grid-area:simrow}
+ .studio-app[data-layout=side] .studio-right>.studio-result{grid-area:result;margin-top:0;position:sticky;top:16px}
+ .studio-app[data-layout=side] .studio-right:has(#simcard[hidden]){grid-template-columns:minmax(0,1fr)}
+ .studio-app[data-layout=side] .layout-toggle{background:color-mix(in srgb,var(--hot) 10%,var(--surface))}
+}
+/* Icon strip: each icon shows its name beside it on hover or keyboard focus,
+   on the open side of the strip. */
+@media(min-width:1001px),(orientation:landscape) and (max-height:600px){
+ .tabs>a,.tabs>.tb{position:relative}
+ .tabs>a::after,.tabs>.tb::after{content:attr(aria-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translate(-4px,-50%);padding:6px 10px;border-radius:10px;background:var(--ink);color:var(--bg);font:600 12.5px/1 var(--sans);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;box-shadow:0 8px 20px -10px #10203d80;z-index:7}
+ .rail-right .tabs>a::after,.rail-right .tabs>.tb::after{left:auto;right:calc(100% + 12px);transform:translate(4px,-50%)}
+ .tabs>a:hover::after,.tabs>.tb:hover::after,.tabs>a:focus-visible::after,.tabs>.tb:focus-visible::after{opacity:1;transform:translate(0,-50%)}
+ .rail-dragging .tabs>*::after,.rail-folded .rail-flip::after{display:none}
+}

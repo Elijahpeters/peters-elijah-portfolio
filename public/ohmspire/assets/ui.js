@@ -21,7 +21,7 @@ if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function')
  const key='ohmspire-rail-folded',root=document.documentElement,flip=document.createElement('button');
  flip.type='button';flip.className='tb rail-flip';
  const paint=on=>{root.classList.toggle('rail-folded',on);flip.setAttribute('aria-expanded',String(!on));
-  flip.setAttribute('aria-label',on?'Show menu':'Hide menu');flip.title=on?'Show menu':'Hide menu';
+  flip.setAttribute('aria-label',on?'Show menu':'Hide menu');
   flip.innerHTML=on?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span>'
    :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(root.classList.contains('rail-right')?'M9 6l6 6-6 6':'M15 6l-6 6 6 6')+'"/></svg>';};
  let folded=false;try{folded=localStorage.getItem(key)==='1';}catch{}
@@ -34,16 +34,30 @@ if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function')
  grip.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
  let side='left';try{if(localStorage.getItem(sideKey)==='right')side='right';}catch{}
  const place=(s,save)=>{side=s;root.classList.toggle('rail-right',s==='right');
-  const other=s==='right'?'left':'right';grip.setAttribute('aria-label','Move menu to the '+other);grip.title='Drag or tap to move the menu to the '+other;
+  const other=s==='right'?'left':'right';grip.setAttribute('aria-label','Move menu to the '+other);
   if(save){try{localStorage.setItem(sideKey,s);}catch{}}paint(folded);};
  place(side,false);
+ // Up and down: the strip keeps the height you drop it at (as a share of the
+ // screen), stays clear of the top bar and on screen, and the arrow keys move it too.
+ const yKey='ohmspire-rail-y',railMode=matchMedia('(min-width:1001px),(orientation:landscape) and (max-height:600px)');
+ let yFrac=null;try{const v=parseFloat(localStorage.getItem(yKey));if(v>=0&&v<=1)yFrac=v;}catch{}
+ const clampY=c=>{const h=rail.offsetHeight||0,top=72+h/2,bottom=innerHeight-12-h/2;return bottom<top?innerHeight/2:Math.min(bottom,Math.max(top,c));};
+ const placeY=()=>{if(!railMode.matches||folded||yFrac===null){rail.style.top='';return;}rail.style.top=clampY(yFrac*innerHeight)+'px';};
+ const saveY=c=>{yFrac=Math.round(clampY(c)/innerHeight*1000)/1000;try{localStorage.setItem(yKey,String(yFrac));}catch{}placeY();};
+ const centreY=()=>{const r=rail.getBoundingClientRect();return r.top+r.height/2;};
+ placeY();addEventListener('resize',placeY);railMode.addEventListener?.('change',placeY);
+ flip.addEventListener('click',placeY);
+ grip.addEventListener('keydown',e=>{if(!railMode.matches)return;
+  const step=e.key==='ArrowUp'?-40:e.key==='ArrowDown'?40:0;
+  if(step){e.preventDefault();saveY(centreY()+step);}
+  else if(e.key==='Home'){e.preventDefault();yFrac=null;try{localStorage.removeItem(yKey);}catch{}placeY();}});
  let drag=null;
- grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,id:e.pointerId,moved:false};grip.setPointerCapture?.(e.pointerId);});
- grip.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x;
-  if(!drag.moved&&Math.abs(dx)<8)return;drag.moved=true;root.classList.add('rail-dragging');rail.style.transform='translate('+dx+'px,-50%)';});
- const drop=e=>{if(!drag||e.pointerId!==drag.id)return;const moved=drag.moved;drag=null;
+ grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,c:centreY(),id:e.pointerId,moved:false};grip.setPointerCapture?.(e.pointerId);});
+ grip.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<8)return;drag.moved=true;root.classList.add('rail-dragging');rail.style.transform='translate('+dx+'px,calc(-50% + '+dy+'px))';});
+ const drop=e=>{if(!drag||e.pointerId!==drag.id)return;const {moved,c,y}=drag;drag=null;
   root.classList.remove('rail-dragging');rail.style.transform='';
-  if(moved){e.preventDefault();place(e.clientX>innerWidth/2?'right':'left',true);grip.dataset.dragged='1';}};
+  if(moved){e.preventDefault();place(e.clientX>innerWidth/2?'right':'left',true);if(railMode.matches)saveY(c+e.clientY-y);grip.dataset.dragged='1';}};
  grip.addEventListener('pointerup',drop);
  grip.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag=null;root.classList.remove('rail-dragging');rail.style.transform='';}});
  grip.addEventListener('click',()=>{if(grip.dataset.dragged){delete grip.dataset.dragged;return;}place(side==='right'?'left':'right',true);});
@@ -53,6 +67,21 @@ if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function')
 document.getElementById('closeS')?.addEventListener('click',closeS);
 dlg?.addEventListener('click',e=>{if(e.target===dlg)closeS()});
 }
+
+// Circuit Studio layout: the simulator under the schematic (default) or beside it.
+// The choice is offered only where the screen is wide enough, and remembered.
+{const app=document.querySelector('.studio-app'),toggle=document.getElementById('layout-toggle');
+if(app&&toggle){
+ const key='ohmspire-studio-layout',label=toggle.querySelector('span');
+ const paint=side=>{if(side)app.dataset.layout='side';else delete app.dataset.layout;
+  toggle.setAttribute('aria-pressed',String(side));
+  if(label)label.textContent=side?'Stacked':'Side by side';
+  toggle.title=side?'Put the simulator back under the schematic':'Show the simulator beside the schematic';};
+ let side=false;try{side=localStorage.getItem(key)==='side';}catch{}
+ paint(side);
+ toggle.addEventListener('click',()=>{side=!side;paint(side);try{localStorage.setItem(key,side?'side':'stacked');}catch{}
+  dispatchEvent(new Event('resize'));});
+}}
 
 {
 /* ask-rules:start */
