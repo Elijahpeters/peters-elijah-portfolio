@@ -332,7 +332,9 @@ section.graph-generator[aria-label]>.button{margin:0}
 @media(max-width:700px){.panel-actions{gap:6px}.panel-actions .ghost{min-height:44px;padding:0 14px}}
 /* Schematic window: edge to edge on phones, and a full-screen mode on every screen. */
 @media(max-width:719px){
- .studio-app[data-view=schematic] #panel{margin-inline:calc(6px - max(5vw,16px));border-radius:20px}
+ /* Narrow the page margin itself, so every tab stays centred; .studio-app clips sideways overflow. */
+ main.shell:has(.studio-app){width:calc(100% - 16px)}
+ .studio-app #panel{border-radius:20px}
  .studio-app #panel .schem-pane{padding:6px 4px 4px}
  .studio-app #panel .panel-top{padding-left:16px}
 }
@@ -354,6 +356,5 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
  .studio-app.chat-folded .studio-left{display:none}
 }
 @media(max-width:719px){
- .studio-app[data-view=simulator] .studio-result{margin-inline:calc(6px - max(5vw,16px))}
  .studio-app .simcard{padding:14px 12px 12px;border-radius:20px}
 }
