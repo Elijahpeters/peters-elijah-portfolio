@@ -12,6 +12,23 @@ for(const r of document.querySelectorAll('input[name=theme]'))r.addEventListener
 function closeS(){if(!dlg)return;if(dlg.close)dlg.close();else dlg.removeAttribute('open')}
 function openS(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');document.querySelector('input[name=theme]:checked')?.focus()}
 for(const id of ['openS','openS2'])document.getElementById(id)?.addEventListener('click',openS);
+// The Studio icon bar has its own Feedback button; it opens the same feedback box.
+document.getElementById('openF2')?.addEventListener('click',()=>document.getElementById('openF')?.click());
+// Circuit Studio: on wide or sideways screens the icon bar is a slim strip on the left
+// that folds down to one small button and remembers the choice.
+{const rail=document.querySelector('.tabs');
+if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function'){
+ const key='ohmspire-rail-folded',root=document.documentElement,flip=document.createElement('button');
+ flip.type='button';flip.className='tb rail-flip';
+ const paint=on=>{root.classList.toggle('rail-folded',on);flip.setAttribute('aria-expanded',String(!on));
+  flip.setAttribute('aria-label',on?'Show menu':'Hide menu');flip.title=on?'Show menu':'Hide menu';
+  flip.innerHTML=on?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span>'
+   :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';};
+ let folded=false;try{folded=localStorage.getItem(key)==='1';}catch{}
+ paint(folded);
+ flip.addEventListener('click',()=>{folded=!folded;paint(folded);try{localStorage.setItem(key,folded?'1':'0');}catch{}});
+ rail.append(flip);
+}}
 document.getElementById('closeS')?.addEventListener('click',closeS);
 dlg?.addEventListener('click',e=>{if(e.target===dlg)closeS()});
 }

@@ -358,3 +358,34 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 @media(max-width:719px){
  .studio-app .simcard{padding:14px 12px 12px;border-radius:20px}
 }
+/* Circuit Studio: the site bar steps back so the work has the screen.
+   The name sits pressed into the page and scrolls away; the sections live in the icon bar. */
+:root{--emb-hi:#ffffffcc;--emb-lo:#10203d24}
+:root[data-theme=dark]{--emb-hi:#ffffff14;--emb-lo:#000000b3}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--emb-hi:#ffffff14;--emb-lo:#000000b3}}
+.site-head{position:static;margin-top:8px}
+.site-head .bar{background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;min-height:44px;padding:4px 6px}
+.site-head nav,.site-head .ends{display:none}
+.site-head .brand{font-size:17px;color:color-mix(in srgb,var(--ink) 38%,var(--bg));text-shadow:0 1px 0 var(--emb-hi),0 -1px 0 var(--emb-lo)}
+.site-head .brand i{color:inherit}
+.site-head .brand svg{color:color-mix(in srgb,var(--ink) 26%,var(--bg));filter:drop-shadow(0 1px 0 var(--emb-hi)) drop-shadow(0 -1px 0 var(--emb-lo))}
+.studio-app{margin-top:8px}
+/* Upright phones and tablets: one icon bar at the bottom (now with Feedback). */
+.rail-flip{display:none!important}
+@media(max-width:380px){.tabs a,.tabs .tb{width:46px}}
+/* Wide or sideways screens: a slim strip on the left that folds away. */
+@media(min-width:1001px),(orientation:landscape) and (max-height:600px){
+ .tabs{display:flex;flex-direction:column;position:fixed;z-index:6;left:max(10px,env(safe-area-inset-left));right:auto;top:50%;bottom:auto;transform:translateY(-50%);gap:4px;padding:5px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:0 10px 30px #10203d1f}
+ .tabs a,.tabs .tb{display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;background:none;border-radius:999px;color:var(--sub);cursor:pointer;transition:background .2s,color .2s,transform .2s}
+ .tabs a:hover,.tabs .tb:hover{color:var(--ink);background:color-mix(in srgb,var(--hot) 10%,transparent)}
+ .tabs a[aria-current]{background:var(--surface);color:var(--hot);box-shadow:0 1px 4px #10203d26}
+ .tabs a:focus-visible,.tabs .tb:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+ .tabs svg{width:20px;height:20px}
+ .rail-flip{display:grid!important;margin-top:4px;border-top:1px solid var(--gline)!important;border-radius:0 0 999px 999px!important}
+ body{padding-left:66px;padding-bottom:0}
+ .rail-folded .tabs{padding:3px}
+ .rail-folded .tabs>:not(.rail-flip){display:none}
+ .rail-folded .tabs{top:auto;bottom:max(14px,env(safe-area-inset-bottom));transform:none;border-radius:999px}
+ .rail-folded .rail-flip{display:inline-flex!important;align-items:center;gap:6px;margin:0;border-top:0!important;border-radius:999px!important;width:auto;height:38px;padding:0 12px 0 10px;color:var(--ink);font:600 13px/1 var(--sans)}
+ .rail-folded body{padding-left:0}
+}
