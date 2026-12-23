@@ -542,6 +542,23 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       place[0]+=dx;place[1]+=dy;
       const label=layout.label_at?.[ref];if(label){label[0]+=dx;label[1]+=dy;}
       fail='There’s no room to move '+ref+' that way without touching another part or wire';
+      // The drawing nudges a label off any wire it lands on, sometimes far from its part.
+      // Try it where it was, then beside the part on each side, and keep the spot it moves least from.
+      if(label)try{
+        const tries=[[...label]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y]));
+        const signal=new AbortController().signal;let best=null;
+        for(const at of tries){
+          const attempt=structuredClone(layout);attempt.label_at[ref]=[...at];
+          let c;try{c=await globalThis.compilePrivateSchematic(JSON.stringify({graph,layout:attempt}),signal,false);}catch{continue;}
+          const m=String(c?.svg??'').match(new RegExp('data-label="'+ref+'"><text x="(-?\\d+)" y="(-?\\d+)"'));
+          if(!m)continue;
+          const drawn=[Number(m[1]),Number(m[2])], d=Math.hypot(drawn[0]-at[0],drawn[1]-at[1]);
+          if(!best||d<best.d)best={d,drawn};
+          // A small nudge where it was is fine; only look elsewhere when it lands far away.
+          if(best.d<=60)break;
+        }
+        if(best){label[0]=best.drawn[0];label[1]=best.drawn[1];}
+      }catch{}
     }else if(op==='rotate'){
       if(!place)return;
       place[2]=turn(place[2]+90);

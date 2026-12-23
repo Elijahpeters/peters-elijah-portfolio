@@ -1106,6 +1106,7 @@ if(app&&card&&runBtn){
   b.innerHTML=svg+(text?'<span>'+text+'</span>':'');b.disabled=disabled||editBusy;b.addEventListener('click',onClick);return b;
  }
  function renderEdit(){
+  try{syncRunNote();}catch{}
   if(!editToggle||!editBox)return;
   editToggle.hidden=!drawnParts;
   if(!drawnParts){editing=false;editRef=null;}
@@ -1220,7 +1221,17 @@ if(app&&card&&runBtn){
   renderEdit();
  }
  function nextLoose(item){return Object.keys(item.pins).find(p=>!item.pins[p]);}
- function trayProblems(){return tray.flatMap(i=>Object.keys(i.pins).filter(p=>!i.pins[p]).map(p=>'the new '+partLabel(i.type).toLowerCase()+'’s '+pinName(i.type,p)+' isn’t wired yet'));}
+ // A part taken out of the circuit keeps its name (R2); one just added is "the new resistor".
+ const trayName=i=>i.ref?i.ref:'the new '+partLabel(i.type).toLowerCase();
+ const trayPinName=(i,p)=>(i.ref?i.ref:'new '+partLabel(i.type).toLowerCase())+' '+pinName(i.type,p);
+ function trayProblems(){return tray.flatMap(i=>Object.keys(i.pins).filter(p=>!i.pins[p]).map(p=>trayName(i)+'’s '+pinName(i.type,p)+' isn’t wired yet'));}
+ // The line beside Simulate says it waits while a part below has a loose pin.
+ const waitText='Wire the parts below before simulating';let heldNote=null;
+ function syncRunNote(){
+  const el=document.getElementById('series-unavailable');if(!el)return;
+  if(trayProblems().length){if(el.textContent!==waitText){heldNote=el.textContent;el.textContent=waitText;}}
+  else if(heldNote!==null){if(el.textContent===waitText)el.textContent=heldNote;heldNote=null;}
+ }
  function commitTray(){
   if(placing||editBusy)return;
   const counts=new Map();
@@ -1240,14 +1251,14 @@ if(app&&card&&runBtn){
   const item=tray.find(i=>i.id===id);if(!item)return;
   item.pins[pin]=net;
   const next=nextLoose(item);
-  if(next){setWire(true,{tray:id,pin:next,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,next)});
+  if(next){setWire(true,{tray:id,pin:next,name:trayPinName(item,next)});
    editNote='Wired. Now click the dot that '+pinName(item.type,next)+' connects to.';}
   else{setWire(true);editNote='All pins wired. Adding it and checking the drawing…';}
   renderEdit();commitTray();
  }
  function renderTray(){
   const box=document.createElement('div');box.className='edit-tray';
-  const h=document.createElement('p');h.className='edit-tray-head';h.textContent='New parts, not in the circuit yet';box.append(h);
+  const h=document.createElement('p');h.className='edit-tray-head';h.textContent='Parts not in the circuit yet';box.append(h);
   for(const item of tray){
    const row=document.createElement('div');row.className='edit-tray-item';
    const name=document.createElement('span');name.className='edit-tray-name';name.textContent=(item.ref?item.ref+' · ':'')+partLabel(item.type)+' · '+item.value;row.append(name);
@@ -1262,13 +1273,13 @@ if(app&&card&&runBtn){
       const other=tray.find(i=>i.id===wireFrom.tray);
       if(other&&other!==item){const n=other.pins[wireFrom.pin]??item.pins[pin]??freshNet();other.pins[wireFrom.pin]=n;wireTray(item.id,pin,n);return;}
      }
-     setWire(true,{tray:item.id,pin,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,pin)});
+     setWire(true,{tray:item.id,pin,name:trayPinName(item,pin)});
      editNote='Click the dot that '+pinName(item.type,pin)+' connects to, or another new part’s pin to join them.';renderEdit();
     });
     row.append(b);
    }
-   const x=document.createElement('button');x.type='button';x.className='edit-btn edit-danger';x.setAttribute('aria-label','Remove the new '+partLabel(item.type).toLowerCase());x.title=x.getAttribute('aria-label');
-   x.innerHTML=icon('M6 6l12 12M18 6 6 18');x.addEventListener('click',()=>{tray=tray.filter(i=>i!==item);if(wireFrom?.tray===item.id)setWire(true);editNote='';renderEdit();});
+   const x=document.createElement('button');x.type='button';x.className='edit-btn edit-danger';x.setAttribute('aria-label',item.ref?'Remove '+item.ref:'Remove the new '+partLabel(item.type).toLowerCase());x.title=x.getAttribute('aria-label');
+   x.innerHTML=icon('M6 6l12 12M18 6 6 18');x.addEventListener('click',()=>{tray=tray.filter(i=>i!==item);if(!tray.length)setWire(false);else if(wireFrom?.tray===item.id)setWire(true);editNote='';renderEdit();});
    row.append(x);box.append(row);
   }
   return box;
@@ -1317,7 +1328,7 @@ if(app&&card&&runBtn){
   if(op==='delete'&&phase!=='drawing'&&pendingCut){
    if(phase==='done'){const item={id:++trayId,...pendingCut};tray.push(item);editNet=null;
     const loose=Object.keys(item.pins).find(p=>!item.pins[p]);
-    setWire(true,{tray:item.id,pin:loose,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,loose)});
+    setWire(true,{tray:item.id,pin:loose,name:trayPinName(item,loose)});
     editNote='Disconnected. It waits below; click a dot to wire its '+pinName(item.type,loose)+' again, or remove it.';}
    else editNote=(message??'That couldn’t be disconnected.').replace(/\.?$/,'.')+' Use Move to wire that pin somewhere else instead.';
    pendingCut=null;
