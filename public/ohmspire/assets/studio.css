@@ -512,3 +512,6 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .edit-tray-pin{min-height:36px;font-size:13px}
 .edit-tray-pin.is-wired{border-color:var(--hot)}
 .edit-tray-pin.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}
+/* Dragging a part while editing. */
+.studio-app.editing-big:not([data-wire=on]) .shared-schematic .ss-symbols>g{cursor:grab}
+.shared-schematic .ss-symbols>g.is-dragging{color:var(--hot);opacity:.85;cursor:grabbing}

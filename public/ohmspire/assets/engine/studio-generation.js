@@ -275,6 +275,29 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     stop.push(mountSchematicCanvas(schematic.querySelector('.zoom-stage'),zoomed,true));
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
       host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
+    // While editing, a part can be dragged to a new spot; it snaps to the 50-unit grid.
+    for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]]){
+      let held=null;
+      host.addEventListener('schematic:press',e=>{
+        if(!app.classList.contains('editing-big')||app.dataset.wire==='on')return;
+        const hit=pick(svg,e.detail.x,e.detail.y);if(hit?.kind!=='part')return;
+        const g=[...svg.querySelectorAll('.ss-symbols > g[data-ref]')].find(x=>x.dataset.ref===hit.id), ctm=svg.getScreenCTM?.();
+        if(!g||!ctm)return;
+        e.preventDefault();held={hit,g,base:g.getAttribute('transform')??'',scale:Math.hypot(ctm.a,ctm.b)||1,dx:0,dy:0};
+      });
+      host.addEventListener('schematic:drag',e=>{
+        if(!held)return;
+        held.dx=Math.round(e.detail.dx/held.scale/50)*50;held.dy=Math.round(e.detail.dy/held.scale/50)*50;
+        held.g.setAttribute('transform',`translate(${held.dx} ${held.dy}) ${held.base}`);held.g.classList.add('is-dragging');
+      });
+      host.addEventListener('schematic:drop',e=>{
+        if(!held)return;
+        const h=held;held=null;h.g.setAttribute('transform',h.base);h.g.classList.remove('is-dragging');
+        if(!e.detail.moved||(!h.dx&&!h.dy))return;
+        choose(h.hit);
+        app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'move',ref:h.hit.id,dx:h.dx/50,dy:h.dy/50,steps:true}}));
+      });
+    }
     drawings=[diagram,zoomed];pinMarks();
     if(row===admitted)startFlow();
     if(!quiet&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -512,7 +535,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }
     if(!part&&op!=='add'&&op!=='place')return;
     if(op==='move'){
-      const dx=Math.sign(request.dx||0)*50, dy=Math.sign(request.dy||0)*50;
+      // Arrow buttons move one grid step; a drag moves any whole number of steps.
+      const step=v=>request.steps?Math.max(-40,Math.min(40,Math.round(Number(v)||0))):Math.sign(v||0);
+      const dx=step(request.dx)*50, dy=step(request.dy)*50;
       if(!place||(!dx&&!dy))return;
       place[0]+=dx;place[1]+=dy;
       const label=layout.label_at?.[ref];if(label){label[0]+=dx;label[1]+=dy;}
@@ -583,8 +608,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       let x=Math.ceil((Math.max(0,...xs)+400)/50)*50;const y=Math.round((Math.min(...ys,300))/50)*50;
       const refs=[];
       for(const p of list){
-        let k=1;while(taken.has((stems[p.type]+k).toUpperCase()))k++;
-        const ref=stems[p.type]+k;taken.add(ref.toUpperCase());refs.push(ref);
+        // A part that was disconnected comes back under its own name when that is free.
+        let ref=typeof p.ref==='string'&&/^[A-Z][A-Z0-9_]{0,15}$/i.test(p.ref)&&!taken.has(p.ref.toUpperCase())?p.ref:null;
+        if(!ref){let k=1;while(taken.has((stems[p.type]+k).toUpperCase()))k++;ref=stems[p.type]+k;}
+        taken.add(ref.toUpperCase());refs.push(ref);
         graph.components.push({ref,type:p.type,value:p.value.trim(),pins:{...p.pins}});
         if(layout.placements){layout.placements[ref]=[x,y,0];layout.label_at[ref]=[x+140,y-20];layout.sheet=[Math.max(layout.sheet[0],x+600),layout.sheet[1]];x+=300;}
       }

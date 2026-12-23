@@ -142,14 +142,21 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   const span=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
   // A press that barely moves is a tap on the drawing (to pick a part), not a pan.
-  let tap=null;
+  let tap=null, drag=null;
   viewport.addEventListener('pointerdown',event=>{
     if(!fit||pointers.size>=2||(event.pointerType==='mouse'&&event.button!==0))return;
+    // The page may claim a press (to drag a part while editing) instead of panning.
+    if(!pointers.size){
+      const press=new CustomEvent('schematic:press',{cancelable:true,detail:{x:event.clientX,y:event.clientY}});
+      host.dispatchEvent(press);
+      if(press.defaultPrevented){drag={id:event.pointerId,x:event.clientX,y:event.clientY};viewport.setPointerCapture(event.pointerId);return;}
+    }
     tap=pointers.size?null:{id:event.pointerId,x:event.clientX,y:event.clientY};
     pointers.set(event.pointerId,location(event));viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
   });
   viewport.addEventListener('pointermove',event=>{
+    if(drag?.id===event.pointerId){host.dispatchEvent(new CustomEvent('schematic:drag',{detail:{dx:event.clientX-drag.x,dy:event.clientY-drag.y}}));return;}
     if(!pointers.has(event.pointerId))return;
     const before=pointers.get(event.pointerId), after=location(event);
     if(pointers.size===1)pan(after[0]-before[0],after[1]-before[1]);
@@ -161,6 +168,12 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
     pointers.set(event.pointerId,after);
   });
   const release=event=>{
+    if(drag?.id===event.pointerId){
+      const dx=event.clientX-drag.x,dy=event.clientY-drag.y,moved=Math.hypot(dx,dy)>=6;drag=null;
+      host.dispatchEvent(new CustomEvent('schematic:drop',{detail:{dx,dy,moved:moved&&event.type==='pointerup'}}));
+      if(!moved&&event.type==='pointerup')host.dispatchEvent(new CustomEvent('schematic:tap',{detail:{x:event.clientX,y:event.clientY}}));
+      return;
+    }
     if(event.type==='pointerup'&&tap?.id===event.pointerId&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<6)
       host.dispatchEvent(new CustomEvent('schematic:tap',{detail:{x:event.clientX,y:event.clientY}}));
     if(tap?.id===event.pointerId||pointers.size>1)tap=null;

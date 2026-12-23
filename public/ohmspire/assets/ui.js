@@ -1084,7 +1084,7 @@ if(app&&card&&runBtn){
  const editToggle=$('edit-schematic'), editBox=$('schem-edit');
  let drawnParts=null, editing=false, editRef=null, editBusy=false, editNote='', canUndo=false, canRedo=false;
  // Drawing a wire: off, waiting for the first pin, or holding it until the second pin is clicked.
- let wire=false, wireFrom=null, foldedForEdit=false;
+ let wire=false, wireFrom=null, foldedForEdit=false, editNet=null, pendingCut=null;
  const wireNote='Click a pin end (the dots), then the pin you want to wire it to.';
  function setWire(on,from=null){
   wire=on;wireFrom=on?from:null;
@@ -1119,7 +1119,8 @@ if(app&&card&&runBtn){
   editBox.replaceChildren();
   const head=document.createElement('div');head.className='edit-head';
   const title=document.createElement('p');title.className='edit-title';
-  title.textContent=part?'Editing '+part.ref+' · '+(globalThis.ohmspireStudioText?.partName[part.type]??part.type):'Tap a part on the drawing to edit it';
+  if(part||!drawnNets().includes(editNet))editNet=null;
+  title.textContent=part?'Editing '+part.ref+' · '+(globalThis.ohmspireStudioText?.partName[part.type]??part.type):editNet?'Wire on node '+(editNet==='0'?'0 (ground)':editNet):'Tap a part or a wire on the drawing to edit it';
   const history=document.createElement('div');history.className='edit-history';
   history.append(
    editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
@@ -1161,7 +1162,24 @@ if(app&&card&&runBtn){
     form.append(lab,input,set);editBox.append(form);
    }
   }
-  if(!part){
+  if(!part&&editNet){
+   // A wire: each pin on this node can be moved to another dot, or disconnected.
+   const list=document.createElement('div');list.className='edit-wires';
+   for(const p of drawnParts??[])for(const [pin,net] of Object.entries(p.pins??{})){
+    if(net!==editNet||p.type==='ground')continue;
+    const row=document.createElement('div');row.className='edit-wire';
+    const name=document.createElement('span');name.textContent=p.ref+' '+pinName(p.type,pin);
+    const mv=document.createElement('button');mv.type='button';mv.className='edit-btn';mv.textContent='Move';mv.disabled=editBusy;
+    mv.setAttribute('aria-label','Move the wire from '+p.ref+' '+pinName(p.type,pin)+' to another pin');
+    mv.addEventListener('click',()=>{setWire(true,{ref:p.ref,pin,name:p.ref+' '+pinName(p.type,pin),net,move:true});editNote='Click the dot to move '+p.ref+' '+pinName(p.type,pin)+' to.';renderEdit();});
+    const cut=document.createElement('button');cut.type='button';cut.className='edit-btn edit-danger';cut.textContent='Disconnect';cut.disabled=editBusy;
+    cut.setAttribute('aria-label','Disconnect '+p.ref+' '+pinName(p.type,pin)+' from this wire');
+    cut.addEventListener('click',e=>{pendingCut={ref:p.ref,type:p.type,value:p.value,pins:{...p.pins,[pin]:null}};editAsk(e,{op:'delete',ref:p.ref});});
+    row.append(name,mv,cut);list.append(row);
+   }
+   editBox.append(list);
+  }
+  if(!part&&!editNet){
    // Add any part Studio can draw. It waits in the tray until each pin is wired by clicking.
    const form=document.createElement('form');form.className='edit-add';
    const types=Object.keys(partDefaults).filter(t=>globalThis.ohmspireStudioText?.partName[t]).sort((a,b)=>partLabel(a).localeCompare(partLabel(b)));
@@ -1215,7 +1233,7 @@ if(app&&card&&runBtn){
   }
   if(!ready.length)return;
   placing=ready.map(i=>i.id);
-  app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'place',parts:ready.map(({type,value,pins})=>({type,value,pins:{...pins}}))}}));
+  app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'place',parts:ready.map(({ref,type,value,pins})=>({ref,type,value,pins:{...pins}}))}}));
  }
  // Wire a tray pin to a node: from a dot on the drawing, or to another tray pin (a new node).
  function wireTray(id,pin,net){
@@ -1232,7 +1250,7 @@ if(app&&card&&runBtn){
   const h=document.createElement('p');h.className='edit-tray-head';h.textContent='New parts, not in the circuit yet';box.append(h);
   for(const item of tray){
    const row=document.createElement('div');row.className='edit-tray-item';
-   const name=document.createElement('span');name.className='edit-tray-name';name.textContent=partLabel(item.type)+' · '+item.value;row.append(name);
+   const name=document.createElement('span');name.className='edit-tray-name';name.textContent=(item.ref?item.ref+' · ':'')+partLabel(item.type)+' · '+item.value;row.append(name);
    for(const [pin,net] of Object.entries(item.pins)){
     const active=wireFrom?.tray===item.id&&wireFrom.pin===pin;
     const b=document.createElement('button');b.type='button';b.className='edit-btn edit-tray-pin'+(net?' is-wired':'')+(active?' is-on':'');
@@ -1280,12 +1298,14 @@ if(app&&card&&runBtn){
   if(!editing||!wire||e.detail?.kind!=='pin')return;
   const {ref,pin}=e.detail,drawn=drawnParts?.find(p=>p.ref===ref),type=drawn?.type,name=ref+' '+pinName(type,pin),net=drawn?.pins?.[pin];
   if(wireFrom?.tray){if(net)wireTray(wireFrom.tray,wireFrom.pin,net);return;}
+  if(wireFrom?.move){const from=wireFrom;setWire(false);editNet=null;if(net&&!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'connect',ref:from.ref,pin:from.pin,net}}));return;}
   if(!wireFrom){setWire(true,{ref,pin,name,net});editNote='From '+name+'. Now click the pin to wire it to'+(tray.length?', or a new part’s pin.':'.');renderEdit();return;}
   if(wireFrom.ref===ref&&wireFrom.pin===pin){setWire(true);editNote=wireNote;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();return;}
   const from=wireFrom;setWire(true);
   if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'join',ref:from.ref,pin:from.pin,toRef:ref,toPin:pin}}));
  });
- app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='part'){editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
+ app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='net'){editNet=editNet===e.detail.id?null:e.detail.id;editRef=null;editNote=editNet?'Move a pin to another dot, or disconnect it. A disconnected part waits below until you wire it again.':'';if(!editNet)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
+ app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='part'){editNet=null;editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
   if(!editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:edit',e=>{
   const {phase,message,op}=e.detail??{};
@@ -1294,8 +1314,16 @@ if(app&&card&&runBtn){
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
    op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='join'?'Wired. The drawing passed its check. Click two more pins for another wire.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
+  if(op==='delete'&&phase!=='drawing'&&pendingCut){
+   if(phase==='done'){const item={id:++trayId,...pendingCut};tray.push(item);editNet=null;
+    const loose=Object.keys(item.pins).find(p=>!item.pins[p]);
+    setWire(true,{tray:item.id,pin:loose,name:'new '+partLabel(item.type).toLowerCase()+' '+pinName(item.type,loose)});
+    editNote='Disconnected. It waits below; click a dot to wire its '+pinName(item.type,loose)+' again, or remove it.';}
+   else editNote=(message??'That couldn’t be disconnected.').replace(/\.?$/,'.')+' Use Move to wire that pin somewhere else instead.';
+   pendingCut=null;
+  }
   if(op==='place'&&phase!=='drawing'){
-   if(phase==='done'){tray=tray.filter(i=>!placing?.includes(i.id));editNote='Added '+(e.detail.placed??[]).join(' and ')+'. The drawing passed its check.'+(tray.length?' Keep wiring the new parts below.':'');}
+   if(phase==='done'){tray=tray.filter(i=>!placing?.includes(i.id));if(!tray.length)setWire(false);editNote='Added '+(e.detail.placed??[]).join(' and ')+'. The drawing passed its check.'+(tray.length?' Keep wiring the new parts below.':'');}
    placing=null;
   }
   renderEdit();
