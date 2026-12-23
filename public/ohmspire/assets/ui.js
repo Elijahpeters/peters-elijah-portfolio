@@ -218,7 +218,7 @@ if(box&&go&&out&&app){
  fold.type=unfold.type='button';fold.className='studio-fold';unfold.className='studio-unfold';
  fold.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg><span>Hide chat</span>';
  unfold.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Show chat</span>';
- fold.setAttribute('aria-expanded','true');fold.setAttribute('aria-label','Hide the chat to give the schematic and simulator more room');
+ fold.title='Hide chat';fold.setAttribute('aria-expanded','true');fold.setAttribute('aria-label','Hide the chat to give the schematic and simulator more room');
  unfold.hidden=true;
  function setFold(on){
   app.classList.toggle('chat-folded',on);fold.setAttribute('aria-expanded',String(!on));unfold.hidden=!on;

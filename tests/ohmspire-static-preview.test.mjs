@@ -85,7 +85,8 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     }
     assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/engine\/assistant-client\.js"/ : path === 'circuit-studio/index.html' ? /src="\.\.\/assets\/engine\/chat-scroll\.js"/ : /src="(?:\.\/|(?:\.\.\/)+)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
-    assert.equal((html.match(/data-upcoming>/g) ?? []).length, 2);
+    // Circuit Studio no longer shows the Coming Later chips; other pages keep two.
+    assert.equal((html.match(/data-upcoming>/g) ?? []).length, path === 'circuit-studio/index.html' ? 0 : 2);
     assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b/i);
     // The one way to send anything is the feedback box, which posts only to this site.
     assert.match(html, /id="openF"/);
