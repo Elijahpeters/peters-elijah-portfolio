@@ -336,7 +336,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
       resetSimulation();
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
-      status.textContent=checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
+      const fault=globalThis.studioWiringFault?.(result.project.design_inputs.components);
+      status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
+        checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
       updateWaveExport('not_run',canSimulate?undefined:unavailable);
       announce();
       // Simulate becomes clickable only now, after the strict gate passed.
@@ -410,7 +412,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       resetSimulation();
       const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
       reason.textContent=selected?'Ready to simulate':unavailable;
-      row.status.textContent=checkedText+(selected?(admitted.analysisNote?' '+admitted.analysisNote:''):' '+unavailable);
+      const fault=globalThis.studioWiringFault?.(result.project.design_inputs.components);
+      row.status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
+        checkedText+(selected?(admitted.analysisNote?' '+admitted.analysisNote:''):' '+unavailable);
       updateWaveExport('not_run',selected?undefined:unavailable);
       announce();
       if(selected&&(rerun==='always'||rerun==='if-ran'&&ran))sim.run();

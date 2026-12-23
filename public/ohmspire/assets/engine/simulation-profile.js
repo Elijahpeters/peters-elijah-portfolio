@@ -790,7 +790,44 @@ function referenceProbe(graph,deck){
   lines.splice(at+1,0,...control.before);
   return {set,names:control.names,deck:lines.join('\n')};
 }
+// A diode that conducts straight from the + side of a voltage source to its − side,
+// with only wires, switches, relay contacts or MOSFET channels in the way, shorts that
+// source whenever the path closes. The drawing can match the graph and still be wrong.
+const wiringDiodes=new Set(['diode','schottky','led','zener']), wiringSources=new Set(['vdc','battery','pulse','vac']);
+function wiringFault(rows){
+  if(!Array.isArray(rows))return null;
+  const parts=rows.filter(r=>r&&typeof r.ref==='string'&&r.pins&&typeof r.pins==='object');
+  const links=[];
+  for(const r of parts){
+    const p=r.pins;
+    if(r.type==='nmos'||r.type==='pmos')links.push([p.D,p.S,r.ref]);
+    else if(['switch','pbno','pbnc'].includes(r.type))links.push([p.one,p.two,r.ref]);
+    else if(r.type==='spdt')links.push([p.COM,p.A,r.ref],[p.COM,p.B,r.ref]);
+    else if(r.type==='dpdt')links.push([p.COM1,p.A1,r.ref],[p.COM1,p.B1,r.ref],[p.COM2,p.A2,r.ref],[p.COM2,p.B2,r.ref]);
+    else if(r.type==='relay')links.push([p.COM,p.NO,r.ref],[p.COM,p.NC,r.ref]);
+  }
+  const reach=start=>{
+    const seen=new Map([[start,[]]]),queue=[start];
+    while(queue.length){const n=queue.shift();for(const [a,b,ref] of links){const m=a===n?b:b===n?a:null;if(m!=null&&!seen.has(m)){seen.set(m,[...seen.get(n),ref]);queue.push(m);}}}
+    return seen;
+  };
+  for(const s of parts.filter(r=>wiringSources.has(r.type))){
+    const plus=reach(s.pins.P),minus=reach(s.pins.N);
+    for(const d of parts.filter(r=>wiringDiodes.has(r.type))){
+      if(!plus.has(d.pins.A)||!minus.has(d.pins.K))continue;
+      const via=[...new Set([...plus.get(d.pins.A),...minus.get(d.pins.K)])];
+      const coil=parts.some(r=>(r.type==='inductor'||r.type==='relay')&&Object.values(r.pins).some(n=>n===d.pins.A||n===d.pins.K));
+      return d.ref+' would short '+s.ref+' ('+s.value+')'+(via.length?' whenever '+via.join(' and ')+' conduct'+(via.length===1?'s':''):'')+
+        ': its anode is on the + side and its cathode reaches the − side'+(via.length?' through '+via.join(' and '):' directly')+', with nothing to limit the current'+
+        (coil?'. A flyback diode belongs across the coil, with its cathode on the supply side':'. Add a resistor or load in that path, or turn the diode round');
+    }
+  }
+  return null;
+}
+globalThis.studioWiringFault=wiringFault;
 globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
+  const fault=wiringFault(graph?.components);
+  if(fault){explain(fault);return null;}
   const analysis=admit(graph,reason=>{explain(reason);return null;});
   if(!analysis)return null;
   const deck=()=>analysis.deck??makeDeck(graph);

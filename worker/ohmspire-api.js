@@ -1002,6 +1002,65 @@ function pmosCheck(parts){
  }
  return null;
 }
+// Wiring the drawing check cannot see: the drawing can match the graph and the
+// graph can still be wrong. Both checks send the proposal back once with the reason.
+// 1. A diode that conducts straight from the + side of a voltage source to its − side,
+//    with only switches, relay contacts or MOSFET channels in the way, shorts it.
+const wiringDiodes=new Set(['diode','schottky','led','zener']),wiringSources=new Set(['vdc','battery','pulse','vac']);
+function diodeShort(parts){
+ const links=[];
+ for(const p of parts){
+  const t=p.terminals;
+  if(p.type==='nmos'||p.type==='pmos')links.push([t[0],t[2],p.ref]);
+  else if(['switch','pbno','pbnc'].includes(p.type))links.push([t[0],t[1],p.ref]);
+  else if(p.type==='spdt')links.push([t[0],t[1],p.ref],[t[0],t[2],p.ref]);
+  else if(p.type==='dpdt')links.push([t[0],t[1],p.ref],[t[0],t[2],p.ref],[t[3],t[4],p.ref],[t[3],t[5],p.ref]);
+  else if(p.type==='relay')links.push([t[2],t[3],p.ref],[t[2],t[4],p.ref]);
+ }
+ const reach=start=>{
+  const seen=new Map([[start,[]]]),queue=[start];
+  while(queue.length){const n=queue.shift();for(const [a,b,ref] of links){const m=a===n?b:b===n?a:null;if(m!=null&&!seen.has(m)){seen.set(m,[...seen.get(n),ref]);queue.push(m);}}}
+  return seen;
+ };
+ for(const s of parts.filter(p=>wiringSources.has(p.type))){
+  const plus=reach(s.terminals[0]),minus=reach(s.terminals[1]);
+  for(const d of parts.filter(p=>wiringDiodes.has(p.type))){
+   const [a,k]=d.terminals;
+   if(!plus.has(a)||!minus.has(k))continue;
+   const via=[...new Set([...plus.get(a),...minus.get(k)])];
+   const coil=parts.some(p=>(p.type==='inductor'||p.type==='relay')&&p.terminals.some(n=>n===a||n===k));
+   return d.ref+' shorts the supply '+s.ref+(via.length?' whenever '+via.join(' and ')+' conduct'+(via.length===1?'s':''):'')+
+    ': its anode is on the + side and its cathode reaches the − side'+(via.length?' through '+via.join(' and '):' directly')+' with nothing to limit the current'+
+    (coil?'; a flyback diode goes across the coil (or the whole load), with its cathode on the supply side and its anode on the switched end':'; put a resistor or load in that path, or turn the diode round');
+  }
+ }
+ return null;
+}
+// 2. Parts the user asked for "in series" (or "in parallel") must be wired that way.
+const relationUnit=String.raw`(MΩ|Mohms?|kΩ|kohms?|k|Ω|[Oo]hms?|mH|µH|μH|uH|H|mF|µF|μF|uF|nF|pF)`;
+const relationRx=new RegExp(String.raw`(\d+(?:\.\d+)?)\s*`+relationUnit+String.raw`(?![A-Za-z])(?:\s+(?:resistor|resistance|inductor|inductance|coil|choke|capacitor))?\s+(?:connected\s+|wired\s+|placed\s+)?in\s+(series|parallel)\s+(?:with|to)\s+(?:an?\s+|the\s+)?(\d+(?:\.\d+)?)\s*`+relationUnit+String.raw`(?![A-Za-z])`,'g');
+function unitPart(n,u){
+ for(const [type,list] of Object.entries(valueUnits)){
+  const hit=list.find(([name])=>name===u||name.toLowerCase()===u.toLowerCase()&&/ohm/i.test(u));
+  if(hit)return {type,want:Number(n)*hit[1]};
+ }
+ return null;
+}
+function relationCheck(request,parts){
+ for(const m of String(request).matchAll(relationRx)){
+  const x=unitPart(m[1],m[2]),y=unitPart(m[4],m[5]);
+  if(!x||!y)continue;
+  const find=({type,want})=>{const all=parts.filter(p=>p.type===type&&Math.abs(p.value-want)<=Math.abs(want)*1e-6);return all.length===1?all[0]:null;};
+  const a=find(x),b=find(y);
+  if(!a||!b||a===b)continue;
+  const shared=a.terminals.filter(n=>b.terminals.includes(n)).length;
+  const what=a.ref+' ('+shownValue(a.type,a.value)+') and '+b.ref+' ('+shownValue(b.type,b.value)+')';
+  if(m[3]==='series'&&shared===2)return what+' are wired in parallel, but the request says in series; connect them end to end so the same current flows through both';
+  if(m[3]==='series'&&shared===0)return what+' are not connected to each other, but the request says in series; connect them end to end, sharing one node';
+  if(m[3]==='parallel'&&shared<2)return what+' must be in parallel, as the request says; connect both of their ends to the same two nodes';
+ }
+ return null;
+}
 // Node names the user wrote next to a part's connections ("220 Ω from IN to OUT") must reach the graph unchanged.
 const nodeWord=String.raw`([A-Z][A-Z0-9_]{0,15})`;
 const notNodes=new Set(['GND','GROUND','AC','DC','RC','RL','LC','RLC','PWM','LED','NPN','PNP','BJT','MOSFET','IC','SPICE','OK','I','A0']);
@@ -1093,6 +1152,8 @@ async function validate(value,env,input){
  if(target?.error)return {error:target.error};
  const gateRule=pmosCheck(proposal.parts);
  if(gateRule)return {error:gateRule};
+ const wiring=relationCheck(request,proposal.parts)??diodeShort(proposal.parts);
+ if(wiring)return {error:wiring};
  const kept=requestedNodes(request,proposal.parts);
  if(kept.length)return {error:'the user named node'+(kept.length>1?'s ':' ')+kept.join(', ')+'; use exactly '+(kept.length>1?'those names':'that name')+' for the same connections instead of renaming '+(kept.length>1?'them':'it')};
  const inventory=explicitPartCount(String(input?.userTurns?.at(-1)??''));
