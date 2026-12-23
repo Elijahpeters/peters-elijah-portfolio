@@ -31,6 +31,16 @@ body:before{content:"";position:absolute;inset:0 0 auto;height:760px;z-index:-1;
 .export-items{border-radius:22px;padding:10px;border-color:var(--gline);box-shadow:var(--shadow);animation:pop .3s cubic-bezier(.2,1.2,.4,1)}
 .export-items p:first-child,.export-items p:nth-last-child(2){text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink)}
 .export-items button{border-radius:14px}
+.export-items p.export-head{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink);margin:10px 8px 6px}
+.export-items button:disabled{opacity:.45;cursor:default}
+.wave-pick{border:1px solid var(--gline);border-radius:14px;margin:2px 4px 6px;padding:6px 8px 8px;min-width:0}
+.wave-pick legend{font-size:12px;color:var(--sub);padding:0 4px}
+.wave-pick-tools{display:flex;gap:6px;margin:0 0 4px}
+.export-items .wave-pick-tools button{display:inline-block;width:auto;min-height:32px;padding:4px 12px;border:1px solid var(--gline);border-radius:999px;font-size:13px}
+.wave-pick-list{max-height:220px;overflow:auto;display:grid;gap:2px;overscroll-behavior:contain}
+.wave-pick-list label{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.35;min-height:32px;padding:6px 2px;cursor:pointer}
+.wave-pick-list input{margin:2px 0 0;flex:none;width:16px;height:16px;accent-color:var(--accent)}
+.export-items{max-height:min(78vh,640px);overflow:auto;overscroll-behavior:contain}
 .graph-generator{margin:10px 22px;border-radius:20px;border-color:var(--gline);background:color-mix(in srgb,var(--surface) 70%,transparent)}
 .graph-generator summary{padding:0 18px}
 .graph-generator textarea{border-radius:14px}

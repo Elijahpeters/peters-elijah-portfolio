@@ -29,10 +29,54 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[], flowOn=true, flowPaused=false, flowStop=[];
   let resetSimulation=()=>{};
   const waveButton=menu.querySelector('[data-export=waveform]');
+  const csvButton=menu.querySelector('[data-export=waveform-csv]');
+  const ascButton=menu.querySelector('[data-export=asc]');
+  const picker=menu.querySelector('#wave-pick'), pickList=picker?.querySelector('.wave-pick-list');
   const waveNotice=menu.querySelector('.export-items .muted');
+  // Remembers which traces the user unticked, by what they measure, so a rerun keeps the choice.
+  const unticked=new Set();
+  const traceKey=t=>t.kind==='node'?'v:'+t.net:t.kind+':'+t.ref+':'+(t.label??'');
+  function traceName(t){
+    if(t.kind==='node')return 'V('+t.net+')';
+    const label=t.label??(t.kind==='speed'?'Shaft speed':'Current');
+    return t.ref+' '+label.charAt(0).toLowerCase()+label.slice(1);
+  }
+  function chosenTraces(){
+    const list=run?.waveforms?.probes?.list??[];
+    return list.filter(t=>!unticked.has(traceKey(t)));
+  }
+  function refreshPickButtons(phase){
+    const ready=phase==='completed'&&Boolean(run?.waveforms?.probe);
+    const count=ready?chosenTraces().length:0;
+    if(waveButton)waveButton.disabled=!ready||!count;
+    if(csvButton)csvButton.disabled=!ready||!count;
+    return {ready,count};
+  }
+  function buildPicker(phase){
+    if(!picker||!pickList)return;
+    const list=phase==='completed'?run?.waveforms?.probes?.list??[]:[];
+    picker.hidden=!list.length;
+    pickList.replaceChildren(...list.map(t=>{
+      const row=document.createElement('label');
+      const box=document.createElement('input');box.type='checkbox';box.checked=!unticked.has(traceKey(t));
+      box.addEventListener('change',()=>{box.checked?unticked.delete(traceKey(t)):unticked.add(traceKey(t));updateWaveExport('completed');});
+      const unit=t.kind==='speed'?'rpm':t.unit;
+      row.append(box,' '+traceName(t)+(unit?' ('+unit+')':''));
+      return row;
+    }));
+  }
+  picker?.addEventListener('click',event=>{
+    const pick=event.target.closest?.('[data-pick]')?.dataset.pick;if(!pick)return;
+    for(const t of run?.waveforms?.probes?.list??[])pick==='all'?unticked.delete(traceKey(t)):unticked.add(traceKey(t));
+    buildPicker('completed');updateWaveExport('completed');
+  });
   function updateWaveExport(phase,note){
-    if(waveButton)waveButton.disabled=phase!=='completed';
-    if(waveNotice)waveNotice.textContent=note??({completed:'Waveform data is ready for this schematic.',running:'Simulation running…',failed:'No waveform was produced.',startup_failed:'No waveform was produced.'}[phase]??'Run Simulate to export waveform data.');
+    if(ascButton)ascButton.disabled=!admitted?.canSimulate;
+    if(phase!=='completed'||!pickList?.children.length||note!==undefined)buildPicker(phase);
+    const {count}=refreshPickButtons(phase);
+    const total=run?.waveforms?.probes?.list?.length??0;
+    const done=phase==='completed'?(total?(count?count+' of '+total+' waveforms chosen.':'Tick at least one waveform to export.'):'Waveform data is ready for this schematic.'):null;
+    if(waveNotice)waveNotice.textContent=note??done??({running:'Simulation running…',failed:'No waveform was produced.',startup_failed:'No waveform was produced.'}[phase]??'Run Simulate to choose and export waveforms.');
   }
   const checkedText='Schematic valid.';
   const sim=mountSeriesSimulation({
@@ -505,20 +549,43 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const current=()=>id===epoch&&row===admitted;
     if(!row||app.dataset.integrity!=='valid')return;
     const selectedRun=run;
-    if(type==='waveform'&&(selectedRun?.row!==row||selectedRun.phase!=='completed'||!selectedRun.waveforms))return;
+    if(type.startsWith('waveform')&&(selectedRun?.row!==row||selectedRun.phase!=='completed'||!selectedRun.waveforms))return;
+    if(type==='asc'&&!row.canSimulate)return;
     menu.open=false;
     try{
       const verified=await gate.verify({svg:row.svg,project:row.project});
       if(!current())return;
       if(verified.revision!==row.revision)throw new Error('Outdated revision');
       const filename=row.example+'.'+type;
-      if(type==='waveform'){
+      if(type==='waveform'||type==='waveform-csv'){
         if(run!==selectedRun||selectedRun.provenance.circuit_revision!==verified.revision)return;
         const {points,unit,probe,probes}=selectedRun.waveforms;
-        const result={format:'ohmspire-waveforms-v1',provenance:selectedRun.provenance,assumptions:row.analysisNote,
-          time_unit:'s',primary_unit:unit,points,
-          traces:probe&&probes?{time:probe.time,columns:probes.list.map(({name,label,unit,ref,net,sign})=>({name,label,unit,ref,net,values:probe.columns[name].map(x=>x*(sign??1))}))}:null};
-        download(new Blob([JSON.stringify(result)+'\n'],{type:'application/json'}),row.example+'-waveform.json');
+        const chosen=probes?chosenTraces():[];
+        if(probe&&probes&&!chosen.length)return;
+        // Speed is solved in rad/s; files carry rpm, the unit the page shows.
+        const scale=t=>(t.sign??1)*(t.kind==='speed'?60/(2*Math.PI):1);
+        const unitOf=t=>t.kind==='speed'?'rpm':t.unit;
+        if(type==='waveform-csv'){
+          if(!probe||!probes)return;
+          const cell=v=>{const text=String(v);return /[",\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;};
+          const lines=[['time (s)',...chosen.map(t=>traceName(t)+' ('+unitOf(t)+')')].map(cell).join(',')];
+          const cols=chosen.map(t=>({values:probe.columns[t.name],k:scale(t)}));
+          for(let i=0;i<probe.time.length;i++)lines.push([probe.time[i],...cols.map(c=>c.values[i]*c.k)].join(','));
+          download(new Blob([lines.join('\n')+'\n'],{type:'text/csv'}),row.example+'-waveforms.csv');
+        }else{
+          const result={format:'ohmspire-waveforms-v1',provenance:selectedRun.provenance,assumptions:row.analysisNote,
+            time_unit:'s',primary_unit:unit,points,
+            traces:probe&&probes?{time:probe.time,columns:chosen.map(t=>({name:t.name,title:traceName(t),label:t.label,unit:unitOf(t),ref:t.ref,net:t.net,values:probe.columns[t.name].map(x=>x*scale(t))}))}:null};
+          download(new Blob([JSON.stringify(result)+'\n'],{type:'application/json'}),row.example+'-waveform.json');
+        }
+      }else if(type==='asc'){
+        const profile=globalThis.resolveStudioSimulation(verified.project.design_inputs);
+        if(!profile||!globalThis.ohmspireAscExport)throw new Error('No netlist');
+        const netNames={};
+        for(const t of profile.probes?.list??[]){const m=t.kind==='node'&&/^v\((\S+)\)$/.exec(t.expr);if(m)netNames[m[1]]=t.net;}
+        const out=globalThis.ohmspireAscExport({deck:profile.makeDeck(),graph:verified.project.design_inputs,svg:verified.root,title:name.textContent||row.example,netNames});
+        // LTspice reads its own files as plain text; Windows line endings match what it writes.
+        download(new Blob([out.text.replace(/\n/g,'\r\n')],{type:'text/plain'}),row.example+'.asc');
       }else if(type==='svg')download(new Blob([verified.svg],{type:'image/svg+xml'}),filename);
       else if(type==='json'){
         const phase=run?.row===row?run.phase:'not_run';
