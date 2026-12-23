@@ -15,7 +15,7 @@ for(const id of ['openS','openS2'])document.getElementById(id)?.addEventListener
 // The Studio icon bar has its own Feedback button; it opens the same feedback box.
 document.getElementById('openF2')?.addEventListener('click',()=>document.getElementById('openF')?.click());
 // Circuit Studio: on wide or sideways screens the icon bar is a slim strip on the left
-// that folds down to one small button and remembers the choice.
+// or right edge that folds down to one small button and remembers both choices.
 {const rail=document.querySelector('.tabs');
 if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function'){
  const key='ohmspire-rail-folded',root=document.documentElement,flip=document.createElement('button');
@@ -23,10 +23,31 @@ if(rail&&document.querySelector('.studio-app')&&typeof rail.append==='function')
  const paint=on=>{root.classList.toggle('rail-folded',on);flip.setAttribute('aria-expanded',String(!on));
   flip.setAttribute('aria-label',on?'Show menu':'Hide menu');flip.title=on?'Show menu':'Hide menu';
   flip.innerHTML=on?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span>'
-   :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';};
+   :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(root.classList.contains('rail-right')?'M9 6l6 6-6 6':'M15 6l-6 6 6 6')+'"/></svg>';};
  let folded=false;try{folded=localStorage.getItem(key)==='1';}catch{}
  paint(folded);
  flip.addEventListener('click',()=>{folded=!folded;paint(folded);try{localStorage.setItem(key,folded?'1':'0');}catch{}});
+ // The strip can sit on the left or the right edge. Drag the grip to the other
+ // side, or tap it, and the choice is remembered.
+ const sideKey='ohmspire-rail-side',grip=document.createElement('button');
+ grip.type='button';grip.className='tb rail-grip';
+ grip.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+ let side='left';try{if(localStorage.getItem(sideKey)==='right')side='right';}catch{}
+ const place=(s,save)=>{side=s;root.classList.toggle('rail-right',s==='right');
+  const other=s==='right'?'left':'right';grip.setAttribute('aria-label','Move menu to the '+other);grip.title='Drag or tap to move the menu to the '+other;
+  if(save){try{localStorage.setItem(sideKey,s);}catch{}}paint(folded);};
+ place(side,false);
+ let drag=null;
+ grip.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,id:e.pointerId,moved:false};grip.setPointerCapture?.(e.pointerId);});
+ grip.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x;
+  if(!drag.moved&&Math.abs(dx)<8)return;drag.moved=true;root.classList.add('rail-dragging');rail.style.transform='translate('+dx+'px,-50%)';});
+ const drop=e=>{if(!drag||e.pointerId!==drag.id)return;const moved=drag.moved;drag=null;
+  root.classList.remove('rail-dragging');rail.style.transform='';
+  if(moved){e.preventDefault();place(e.clientX>innerWidth/2?'right':'left',true);grip.dataset.dragged='1';}};
+ grip.addEventListener('pointerup',drop);
+ grip.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag=null;root.classList.remove('rail-dragging');rail.style.transform='';}});
+ grip.addEventListener('click',()=>{if(grip.dataset.dragged){delete grip.dataset.dragged;return;}place(side==='right'?'left':'right',true);});
+ rail.prepend(grip);
  rail.append(flip);
 }}
 document.getElementById('closeS')?.addEventListener('click',closeS);
@@ -232,6 +253,20 @@ if(box&&go&&out&&app){
  // answer is only a proposal: the same approval, drawing, gate and solver follow.
  let asking=null, previous=null;
  const turns=[];
+ // Chat bubbles: who said it stays in the text for screen readers, and the
+ // bubble's side and colour show it on screen.
+ const whoSaid=[['You: ','you'],['Ohmspire: ','ohmspire']];
+ function markSpeakers(){
+  for(const p of out.querySelectorAll('.studio-ask-out')){
+   const first=p.firstChild;
+   if(first?.nodeType!==3)continue;
+   const hit=whoSaid.find(([prefix])=>first.data.startsWith(prefix));
+   if(!hit)continue;
+   const tag=document.createElement('span');tag.className='sr';tag.textContent=hit[0];
+   first.data=first.data.slice(hit[0].length);p.insertBefore(tag,first);p.dataset.who=hit[1];
+  }
+ }
+ if(typeof MutationObserver==='function')new MutationObserver(markSpeakers).observe(out,{childList:true,subtree:true,characterData:true});
  function addTurn(...nodes){
   const entry=document.createElement('div');
   entry.className='studio-chat-turn';
@@ -307,7 +342,7 @@ if(box&&go&&out&&app){
     progress.stop('');
     const why=String(err?.message||'no reply').replace(/\.$/,'').slice(0,300);
     const message=document.createElement('p'),again=document.createElement('button');
-    message.className='studio-ask-out';
+    message.className='studio-ask-out studio-ask-error';
     message.textContent=(/^Ohmspire/.test(why)?why:'Ohmspire didn’t answer this time ('+why+')')+'.';
     again.type='button';again.className='button';again.textContent='Try again';again.dataset.studioRetry='';
     again.addEventListener('click',()=>{if(asking||entry!==out.lastElementChild)return;send({request:text,keepInput:true,mode:'description'});});
