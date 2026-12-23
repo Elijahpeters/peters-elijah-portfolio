@@ -78,7 +78,7 @@ if(bot&&box&&go&&out){
  box.addEventListener('blur',()=>{if(bot.dataset.mood==='curious')mood('smile');bot.style.setProperty('--ly','0px')});
  box.addEventListener('input',()=>{fit();sync()});
  // Circuit Studio's address, taken from the page's own nav so it works wherever the page is served.
- const studioUrl=()=>document.querySelector('a[href*="circuit-studio"]')?.href||'/ohmspire/circuit-studio/';
+ const studioUrl=()=>document.querySelector('a[href*="circuit-studio"],a[aria-label="Circuit Studio"]')?.href||'/ohmspire/circuit-studio/';
  const mentionsStudio=t=>/\bstudio\b/i.test(String(t).replace(/pcb studio/gi,''));
  function studioLink(){const a=document.createElement('a');a.className='ask-open';a.href=studioUrl();a.textContent='Open Circuit Studio';return a;}
  function addTurn(role,text){
