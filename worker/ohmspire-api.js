@@ -1088,6 +1088,23 @@ function requestedDiodeFamilies(request){
 function noDeviceModel(name){
  return {result:{kind:'unsupported',message:'Studio doesn’t have a verified simulation model for '+name+'. No schematic was generated. A generic diode would give a different result.'}};
 }
+// The model often fills an edge time nobody asked for with 0 or a fraction of a
+// microsecond. Below 1 µs, drop it so the source keeps Studio's default 0.1 µs edge;
+// above that, round to whole microseconds. Edge times the user typed are read from
+// the request later and still win, so an out-of-range request is still refused.
+function tidyEdges(value){
+ if(!Array.isArray(value?.parts))return value;
+ return {...value,parts:value.parts.map(p=>{
+  if(!p||p.type!=='pulse')return p;
+  const q={...p};
+  for(const k of ['pulseRiseUs','pulseFallUs']){
+   const x=q[k];
+   if(typeof x!=='number'||!Number.isFinite(x)||Number.isInteger(x)&&x>=1)continue;
+   if(x<1)delete q[k];else q[k]=Math.round(x);
+  }
+  return q;
+ })};
+}
 async function validate(value,env,input){
  if(!value||!['chat','clarify','proposal','unsupported'].includes(value.kind)||typeof value.message!=='string'||!value.message.trim())return {error:'the answer was not in the expected form'};
  const request=String(input?.userTurns?.at(-1)??'');
@@ -1124,7 +1141,7 @@ async function validate(value,env,input){
   const rows=spec.rows.filter(x=>x.sineHz!==undefined&&x.value===p.value&&sameIntentPins(p.terminals.map(cleanNet),x.terminals,false));
   return rows.length===1?{...p,sineHz:rows[0].sineHz}:p;
  })}:value;
- const named=bindRequestedRefs(valueWithSine,spec);
+ const named=bindRequestedRefs(tidyEdges(valueWithSine),spec);
  if(named.error)return {error:named.error};
  const levels=bindPulseLevels(named.value,request);
  if(levels.error)return {error:levels.error};

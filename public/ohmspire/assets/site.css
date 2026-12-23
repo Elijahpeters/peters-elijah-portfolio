@@ -129,6 +129,13 @@ th{font-weight:600}
  .scorecards .eyebrow{font-size:12px}
  .tabs a,.tabs .tb{width:52px}
 }
+/* Help page */
+.help .story-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.help article{scroll-margin-top:24px}
+.help-eg{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.help-eg li{padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--hot) 8%,transparent);color:var(--ink);font-size:15px}
+@media(max-width:760px){.help .story-grid{grid-template-columns:1fr}}
+@media(max-width:430px){.tabs a,.tabs .tb{width:46px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
 @media(max-width:1000px){.site-head .bar{padding-right:18px}}

@@ -374,7 +374,8 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .studio-app{margin-top:8px}
 /* Upright phones and tablets: one icon bar at the bottom (now with Feedback). */
 .rail-flip{display:none!important}
-@media(max-width:380px){.tabs a,.tabs .tb{width:46px}}
+@media(max-width:430px){.tabs a,.tabs .tb{width:44px}}
+@media(max-width:360px){.tabs a,.tabs .tb{width:40px}}
 /* Wide or sideways screens: a slim strip on the left that folds away. */
 @media(min-width:1001px),(orientation:landscape) and (max-height:600px){
  .tabs{display:flex;flex-direction:column;position:fixed;z-index:6;left:max(10px,env(safe-area-inset-left));right:auto;top:50%;bottom:auto;transform:translateY(-50%);gap:4px;padding:5px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:0 10px 30px #10203d1f}

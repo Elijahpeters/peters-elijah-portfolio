@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const preview = join(root, 'public', 'ohmspire');
 const specs = join(root, 'tests', 'fixtures');
-const routes = ['', 'circuit-studio/', 'circuit-studio/editor/', 'engineering-validation/', 'about/'];
+const routes = ['', 'circuit-studio/', 'circuit-studio/editor/', 'engineering-validation/', 'about/', 'help/'];
 const documents = routes.map(route => route + 'index.html');
 const read = file => readFileSync(join(preview, file), 'utf8');
 const digest = path => createHash('sha256').update(readFileSync(join(preview, path))).digest('hex');
@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 50);
+  assert.equal(expected.size, 51);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -85,8 +85,8 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     }
     assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/engine\/assistant-client\.js"/ : path === 'circuit-studio/index.html' ? /src="\.\.\/assets\/engine\/chat-scroll\.js"/ : /src="(?:\.\/|(?:\.\.\/)+)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
-    // Circuit Studio no longer shows the Coming Later chips; other pages keep two.
-    assert.equal((html.match(/data-upcoming>/g) ?? []).length, path === 'circuit-studio/index.html' ? 0 : 2);
+    // Only PCB Studio is still coming later; Studio and Help show no chips.
+    assert.equal((html.match(/data-upcoming>/g) ?? []).length, ['circuit-studio/index.html', 'help/index.html'].includes(path) ? 0 : 1);
     assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b/i);
     // The one way to send anything is the feedback box, which posts only to this site.
     assert.match(html, /id="openF"/);
