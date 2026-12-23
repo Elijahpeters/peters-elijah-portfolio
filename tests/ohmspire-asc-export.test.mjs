@@ -151,3 +151,23 @@ test('.asc export renames nodes inside behavioural expressions', () => {
   const drawn = netlistOf(parseAsc(result.out.text));
   assert.ok(drawn.some(l => /^BK1A \S+ 0 V=abs\(v\(C,\S+\)\)$/.test(l)), drawn.join('\n'));
 });
+
+test('a layout drawn from a reordered list still returns the parts in the order given', () => {
+  const scope = vm.createContext({ console, performance, structuredClone, URL, TextEncoder, TextDecoder, crypto });
+  scope.globalThis = scope; scope.self = scope;
+  for (const f of ['netlist-input.js', 'compiler-symbols.js', 'browser-compiler.js', 'auto-layout.js'])
+    vm.runInContext(file(f), scope, { filename: f });
+  // A lab-sheet 555 monostable with the chip near the end: it only fits once the chip is placed early.
+  const graph = scope.ohmspireCircuitInput.parseGraph({ schema: 1, title: '555 monostable', components: [
+    { ref: 'V1', type: 'vdc', value: '9 V', pins: { P: 'VCC', N: '0' } },
+    { ref: 'S1', type: 'pbno', value: 'Held 10-20 ms', pins: { one: 'TRIG', two: '0' } },
+    { ref: 'R1', type: 'resistor', value: '10 kΩ', pins: { one: 'VCC', two: 'TRIG' } },
+    { ref: 'R2', type: 'resistor', value: '100 kΩ', pins: { one: 'VCC', two: 'THR' } },
+    { ref: 'C1', type: 'capacitor', value: '1 µF', pins: { one: 'THR', two: '0' } },
+    { ref: 'C2', type: 'capacitor', value: '10 nF', pins: { one: 'CTL', two: '0' } },
+    { ref: 'U1', type: 'ne555', value: 'NE555', pins: { GND: '0', TRIG: 'TRIG', OUT: 'VOUT', RESET: 'VCC', CTRL: 'CTL', THR: 'THR', DIS: 'THR', VCC: 'VCC' } },
+    { ref: 'R3', type: 'resistor', value: '1 kΩ', pins: { one: 'VOUT', two: '0' } }, ground] });
+  const out = scope.ohmspireAutoLayout(graph, scope.ohmspireCompilerSymbols, scope.ohmspireCompile, performance.now() + 15000, 1500, 4);
+  assert.ok(out.length);
+  for (const c of out) assert.equal(JSON.stringify(c.project.design_inputs), JSON.stringify(graph), 'the page compares this with what it sent');
+});

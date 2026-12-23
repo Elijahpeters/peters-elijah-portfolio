@@ -347,7 +347,16 @@ globalThis.ohmspireAutoLayout = function (graph, bank, compile, deadline, budget
     const raw = JSON.stringify({graph: drawn, layout});
     if (seen.has(raw)) return;
     seen.add(raw);
-    try { const out = compile(raw, bank, deadline); found.push({out, tier, s: s ?? score(out)}); }
+    try {
+      const out = compile(raw, bank, deadline);
+      // A drawing made from the reordered list still hands back the parts in the
+      // order the user gave, so the page's check sees exactly the submitted graph.
+      if (drawn !== graph) {
+        const byRef = new Map(out.project.design_inputs.components.map(p => [p.ref, p]));
+        out.project.design_inputs = {...out.project.design_inputs, components: graph.components.map(p => byRef.get(p.ref))};
+      }
+      found.push({out, tier, s: s ?? score(out)});
+    }
     catch (err) { lastError = String(err?.message || err).split('\n')[0]; }
   };
   const byScore = (a, b) => a.s - b.s;
