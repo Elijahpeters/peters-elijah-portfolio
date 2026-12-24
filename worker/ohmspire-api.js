@@ -1424,6 +1424,11 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   // A second Groq call in the same minute is often over its token limit.
   const backup=order[order.indexOf(fixer)+1];
   if(a?.http&&fixer===groqModel&&backup){fixer=backup;a=await call(fixer,1,fix,'correction',0)??a;}
+  // With no backup, wait out Groq's per-minute limit if the deadline allows it.
+  else if(a?.http===429&&fixer===groqModel&&a.retryAfterMs!==null&&now()+a.retryAfterMs+config.minCallMs<=deadline){
+   await pause(a.retryAfterMs,cancel).catch(()=>{});
+   a=await call(fixer,1,fix,'correction',0)??a;
+  }
   if(a){
    corrected=true;
    if(last.timingMismatch&&!a.cancelled&&!a.result){
