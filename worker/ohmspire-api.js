@@ -1336,7 +1336,7 @@ async function ask(env,input,model,{timeoutMs,cancel,progress,log=()=>{}}){
    const schema=home?groqHomeShape:groqShape;
    upstream=await fetch(groqEndpoint,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+env.GROQ_API_KEY},redirect:'manual',signal,
     body:JSON.stringify({model,messages:[{role:'system',content:system},{role:'user',content:user}],
-     reasoning_effort:env.OHMSPIRE_GROQ_REASONING||'low',include_reasoning:false,max_completion_tokens:groqAllowance(env,system+user+JSON.stringify(schema),home),
+     reasoning_effort:env.OHMSPIRE_GROQ_REASONING||'medium',include_reasoning:false,max_completion_tokens:groqAllowance(env,system+user+JSON.stringify(schema),home),
      response_format:{type:'json_schema',json_schema:{name:'ohmspire_reply',strict:true,schema}}})});
   }else{
   upstream=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},redirect:'manual',signal,
