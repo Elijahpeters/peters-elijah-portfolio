@@ -171,8 +171,8 @@ section.graph-generator[aria-label]>.button{margin:0}
 @keyframes part-hot{50%{filter:drop-shadow(0 0 10px #ff8a00)}}
 .shared-schematic .burn-flash{fill:#ffcf4d;opacity:0;animation:burn-flash .9s ease-out}
 @keyframes burn-flash{0%{opacity:.85;transform-box:fill-box;transform-origin:center;transform:scale(.4)}100%{opacity:0;transform-box:fill-box;transform-origin:center;transform:scale(1.6)}}
-.shared-schematic .burn-smoke{fill:#8a8f99;opacity:0;animation:burn-smoke 2.2s ease-out infinite}
-@keyframes burn-smoke{0%{opacity:0;transform:translate(0,0) scale(.6)}20%{opacity:.55}100%{opacity:0;transform:translate(10px,-170px) scale(1.7)}}
+.shared-schematic .burn-smoke{fill:#a7acb5;opacity:0;animation:burn-smoke 2.2s ease-out infinite}
+@keyframes burn-smoke{0%{opacity:0;transform:translate(0,0) scale(.6)}20%{opacity:.8}100%{opacity:0;transform:translate(40px,-260px) scale(2)}}
 .shared-schematic .burn-smoke{transform-box:fill-box;transform-origin:center}
 .shared-schematic .burn-fx.is-calm .burn-smoke{animation:none;opacity:.35}.shared-schematic .burn-fx.is-calm .burn-flash{display:none}
 .shared-schematic .burn-tag rect{fill:#e2381b}.shared-schematic .burn-fx.is-hot .burn-tag rect{fill:#e08600}

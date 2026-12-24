@@ -1080,7 +1080,7 @@ if(app&&card&&runBtn){
     if(q.state==='burnt'){
      const flash=document.createElementNS(ns,'circle');for(const [k,v] of Object.entries({cx:x,cy:y,r:140,class:'burn-flash'}))flash.setAttribute(k,v);fx.append(flash);
      for(let i=0;i<4;i++){const c=document.createElementNS(ns,'circle');
-      for(const [k,v] of Object.entries({cx:x-45+i*30,cy:y-60,r:26+i*4,class:'burn-smoke','style':'animation-delay:'+(i*0.55).toFixed(2)+'s'}))c.setAttribute(k,v);fx.append(c);}
+      for(const [k,v] of Object.entries({cx:x+110+(i%2)*40,cy:y-20-i*10,r:30+i*5,class:'burn-smoke','style':'animation-delay:'+(i*0.55).toFixed(2)+'s'}))c.setAttribute(k,v);fx.append(c);}
     }
     const w=q.state==='burnt'?190:150, tag=document.createElementNS(ns,'g');tag.setAttribute('class','burn-tag');
     const r=document.createElementNS(ns,'rect'), t=document.createElementNS(ns,'text');
