@@ -270,26 +270,34 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       let n;
       if(w.localName==='line')n=['x1','y1','x2','y2'].map(k=>Number(w.getAttribute(k)));
       else{const d=(w.getAttribute('d')??'').match(/-?\d+(?:\.\d+)?/g)?.map(Number);if(!d||d.length<4)continue;n=[d[0],d[1],d.at(-2),d.at(-1)];}
-      if(n.every(Number.isFinite))out.push({net:w.dataset.wire,a:[n[0],n[1]],b:[n[2],n[3]],line:w.localName==='line'});
+      if(n.every(Number.isFinite))out.push({net:w.dataset.wire,a:[n[0],n[1]],b:[n[2],n[3]],line:w.localName==='line',el:w});
     }
     return out;
   }
   // Scissors: the piece of wire under the tap is removed, and the pins that piece
   // held on are split off onto their own node. A piece inside a loop splits nothing.
+  const cutPending=new Set();
   function cutAt(svg,x,y){
     const ctm=svg.getScreenCTM?.();if(!ctm)return null;
     const p=new DOMPoint(x,y).matrixTransform(ctm.inverse());
     const segs=wireSegments(svg);
     const far=s=>{const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],l=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((p.x-s.a[0])*dx+(p.y-s.a[1])*dy)/l));return Math.hypot(p.x-s.a[0]-t*dx,p.y-s.a[1]-t*dy);};
     let best=null,bd=Infinity;
-    for(const s of segs){const d=far(s);if(d<bd){bd=d;best=s;}}
-    if(!best||bd>40)return {miss:true};
+    // The reach is about a fingertip on screen, however far the drawing is zoomed out.
+    const k=Math.hypot(ctm.a,ctm.b)||1;
+    const segKey=s=>s.net+'|'+Math.round(s.a[0])+','+Math.round(s.a[1])+'|'+Math.round(s.b[0])+','+Math.round(s.b[1]);
+    for(const s of segs){if(cutPending.has(segKey(s)))continue;const d=far(s);if(d<bd){bd=d;best=s;}}
+    if(!best||bd>Math.max(40,26/k))return {miss:true};
     const key=q=>Math.round(q[0])+','+Math.round(q[1]), up=new Map();
     const root=k=>{while(up.has(k)&&up.get(k)!==k)k=up.get(k);return k;};
     const join=(a,b)=>{const ra=root(a),rb=root(b);if(ra!==rb)up.set(ra,rb);};
-    for(const s of segs)if(s.net===best.net&&s!==best){const a=key(s.a),b=key(s.b);if(!up.has(a))up.set(a,a);if(!up.has(b))up.set(b,b);join(a,b);}
+    for(const s of segs)if(s.net===best.net&&s!==best&&!cutPending.has(segKey(s))){const a=key(s.a),b=key(s.b);if(!up.has(a))up.set(a,a);if(!up.has(b))up.set(b,b);join(a,b);}
     const ka=key(best.a),kb=key(best.b);
-    if(root(ka)===root(kb))return {net:best.net,loop:true};
+    if(!up.has(ka))up.set(ka,ka);if(!up.has(kb))up.set(kb,kb);
+    // A piece on a loop of wire: it is cut (shown dashed), but the node is still joined the
+    // other way round, so nothing splits until a second piece of that loop is cut too.
+    const hold=()=>{cutPending.add(segKey(best));for(const d of drawings)for(const w of wireSegments(d))if(segKey(w)===segKey(best))w.el.classList.add('is-cut');return {net:best.net,loop:true};};
+    if(root(ka)===root(kb))return hold();
     const parts=admitted?.project?.design_inputs?.components??[], sideA=[],sideB=[];
     for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
       const part=parts.find(q=>q.ref===g.dataset.ref), pins=symbols[g.dataset.kind]?.pins, m=g.getAttribute('transform')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
@@ -300,7 +308,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(r===root(ka))sideA.push([part.ref,pin]);else if(r===root(kb))sideB.push([part.ref,pin]);
       }
     }
-    if(!sideA.length||!sideB.length)return {net:best.net,loop:true};
+    if(!sideA.length||!sideB.length)return hold();
     return {net:best.net,away:sideA.length<sideB.length?sideA:sideB};
   }
   // Node labels: dropped when their node is gone, and put back on their wire after a change moves it.
@@ -449,6 +457,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
 
   function show(row,quiet=false){
     stopFlow();
+    cutPending.clear();
     schematic.innerHTML='<div class="paper"><div class="paperbar"><b>Electrical schematic</b><span>VALIDATED CONNECTIVITY</span></div><div class="drawing"></div><div class="paperfoot"><span>ORTHOGONAL ROUTING</span></div></div><details class="enlarge"><summary>Enlarge schematic</summary><div class="zoom-stage" aria-label="Expanded schematic detail"></div></details>';
     const diagram=document.importNode(row.root,true), zoomed=document.importNode(row.root,true);
     stop.push(mountSchematicCanvas(schematic.querySelector('.drawing'),diagram));
@@ -464,7 +473,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(app.dataset.tool==='cut'){
           const cut=cutAt(svg,detail.x,detail.y);
           if(cut?.away)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'cut',net:cut.net,away:cut.away}}));
-          else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop}}));
+          else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop,net:cut?.net==='0'?'0 V':cut?.net}}));
           return;
         }
         const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);

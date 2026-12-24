@@ -1497,7 +1497,7 @@ if(app&&card&&runBtn){
   if(f&&(!wireFrom||wireFrom.ref!==f.ref||wireFrom.pin!==f.pin))setWire(true,{ref:f.ref,pin:f.pin,name:f.ref+' '+pinName(drawn?.type,f.pin),net:drawn?.pins?.[f.pin]});
   editNote=(e.detail?.count>1?'Another corner added.':'Corner added.')+' Drag on from it to the next corner, or onto the pin or wire it goes to.';renderEdit();});
  app.addEventListener('studio:cut-miss',e=>{if(!editing)return;
-  editNote=e.detail?.loop?'That piece of wire is part of a loop, so cutting it there splits nothing. Cut another piece.':'Tap right on a wire to cut it.';renderEdit();});
+  editNote=e.detail?.loop?'Cut that piece, shown dashed. Node '+e.detail.net+' is still joined the other way round its loop of wire, so cut one more piece of that loop to split it.':'No wire there. Tap on a wire to cut it.';renderEdit();});
  // Keys, as in a SPICE editor. They work only while editing and not while typing in a field.
  addEventListener('keydown',e=>{
   if(!editing||e.defaultPrevented||e.altKey)return;

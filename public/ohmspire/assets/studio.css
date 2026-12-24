@@ -552,6 +552,7 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .edit-tool.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}
 .edit-tool:disabled{opacity:.45}
 .studio-app[data-tool=cut] .shared-schematic{cursor:crosshair}
+.shared-schematic .ss-wires>.is-cut{stroke-dasharray:14 18;opacity:.45}
 .studio-app[data-tool=cut] .shared-schematic .ss-wires>[data-wire]:hover{color:#d9822b}
 @media (max-width:640px){.edit-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.edit-toolbar .edit-tool{justify-content:center}}
 /* Wide screens: while editing, the tools sit in a panel beside the drawing. */
