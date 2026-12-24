@@ -1106,7 +1106,20 @@ if(app&&card&&runBtn){
  // Editing gets the room: the chat folds away and the schematic grows, then both come back on Done.
  function setPlace(type){
   placeType=type;
-  if(type)app.dataset.place='on';else delete app.dataset.place;
+  if(type){app.dataset.place='on';delete app.dataset.tool;}else delete app.dataset.place;
+ }
+ // The editor's tools, as in a SPICE editor: select, wire, cut and label. Placing a part is its own step.
+ let paletteOpen=true;
+ const toolNotes={select:'Tap a part or a wire to edit it, or drag a part to move it.',wire:wireNote,
+  cut:'Tap a piece of wire to cut it. The pins on the far side get a node of their own.',label:'Tap a wire to name its node.'};
+ const toolNow=()=>wire?'wire':app.dataset.tool==='cut'?'cut':app.dataset.tool==='label'?'label':'select';
+ function setTool(t){
+  setPlace(null);
+  if(t!=='wire')setWire(false);
+  if(t==='cut'||t==='label')app.dataset.tool=t;else delete app.dataset.tool;
+  if(t==='wire')setWire(true);
+  if(t!=='select'){editRef=null;if(t!=='label')editNet=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));}
+  editNote=toolNotes[t];
  }
  function setBig(on){
   app.classList.toggle('editing-big',on);
@@ -1114,7 +1127,7 @@ if(app&&card&&runBtn){
   app.dispatchEvent(new CustomEvent('studio:wire-mode',{detail:{on:wire,from:wireFrom}}));
   if(on&&!app.classList.contains('chat-folded')){document.querySelector('.studio-fold')?.click();foldedForEdit=true;}
   else if(!on&&foldedForEdit){foldedForEdit=false;if(app.classList.contains('chat-folded'))document.querySelector('.studio-unfold')?.click();}
-  if(!on)setWire(false);
+  if(!on){setWire(false);delete app.dataset.tool;}
   dispatchEvent(new Event('resize'));
  }
  const editAsk=(event,detail)=>{if(event.isTrusted&&!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail}));};
@@ -1143,10 +1156,22 @@ if(app&&card&&runBtn){
   history.append(
    editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
    editButton('Redo',icon('m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3'),e=>editAsk(e,{op:'redo'}),{disabled:!canRedo}),
-   editButton(wire?'Stop drawing wires':'Draw a wire between two pins',icon('M4 18h5V6h6v12h5'),()=>{
-    setWire(!wire);setPlace(null);editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));editNote=wire?wireNote:'';renderEdit();},{text:wire?'Wiring…':'Wire',cls:'edit-wire-btn'+(wire?' is-on':'')}),
    editButton('Finish editing',icon('M5 12l4 4 10-10'),()=>{editing=false;renderEdit();},{text:'Done',cls:'edit-done'}));
   head.append(title,history);editBox.append(head);
+  const bar=document.createElement('div');bar.className='edit-toolbar';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Editing tools');
+  const now=toolNow(), tool=(t,label,d,text,key)=>{
+   const b=editButton(label+' ('+key+')',icon(d),()=>{setTool(t===now&&t!=='select'?'select':t);renderEdit();},{text,cls:'edit-tool'+(t===now&&!placeType?' is-on':'')});
+   b.setAttribute('aria-pressed',String(t===now&&!placeType));return b;};
+  const parts=editButton((paletteOpen?'Hide':'Show')+' the parts list (P)',icon('M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z'),()=>{paletteOpen=!paletteOpen;renderEdit();},{text:'Parts',cls:'edit-tool'+(paletteOpen?' is-on':'')});
+  parts.setAttribute('aria-expanded',String(paletteOpen));
+  const gnd=editButton('Place the ground symbol (G)',icon('M12 4v8M6 12h12M8.5 15.5h7M10.5 19h3'),()=>{setTool('select');setPlace('ground');editNote='Now tap the drawing where ground goes.';renderEdit();},
+   {text:'Ground',cls:'edit-tool'+(placeType==='ground'?' is-on':''),disabled:hasGround});
+  bar.append(parts,
+   tool('select','Select and move','M5 3l13 8-6 1.5L9 19z','Select','Esc'),
+   tool('wire',wire?'Stop drawing wires':'Draw a wire between two pins','M4 18h5V6h6v12h5',wire?'Wiring…':'Wire','W'),
+   tool('cut','Cut a wire','M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.1 7.9 20 20M8.1 16.1 20 4','Cut','X'),
+   tool('label','Name a node','M3 12V4h8l10 10-8 8zM7.5 7.5h.01','Label','N'),gnd);
+  editBox.append(bar);
   if(part){
    const tools=document.createElement('div');tools.className='edit-tools';
    const pad=document.createElement('div');pad.className='edit-pad';pad.setAttribute('role','group');pad.setAttribute('aria-label','Move '+part.ref);
@@ -1198,9 +1223,20 @@ if(app&&card&&runBtn){
     row.append(name,mv,cut);list.append(row);
    }
    editBox.append(list);
+   if(editNet!=='0'){
+    const form=document.createElement('form');form.className='edit-value edit-label';
+    const id='edit-label-'+editNet;
+    const lab=document.createElement('label');lab.htmlFor=id;lab.textContent='Label';
+    const input=document.createElement('input');input.id=id;input.autocomplete='off';input.spellcheck=false;input.maxLength=16;input.disabled=editBusy;
+    input.placeholder='VOUT';input.value=/^N\d+$/.test(editNet)||looseNet(editNet)?'':editNet;
+    const set=document.createElement('button');set.type='submit';set.className='edit-btn edit-set';set.textContent='Set';set.disabled=editBusy;
+    form.addEventListener('submit',e=>{e.preventDefault();if(!input.value.trim())return;editAsk(e,{op:'label',net:editNet,name:input.value});});
+    form.append(lab,input,set);editBox.append(form);
+    if(toolNow()==='label')queueMicrotask(()=>{if(document.activeElement===document.body||!editBox.contains(document.activeElement))input.focus();});
+   }
   }
   // The parts list stays open while editing, so parts can be placed one after another.
-  if(!editNet)editBox.append(renderPalette());
+  if(!editNet&&paletteOpen)editBox.append(renderPalette());
   if(drawnDraft?.problems?.length)editBox.append(renderProblems());
   const msg=document.createElement('p');msg.className='edit-msg';msg.setAttribute('aria-live','polite');msg.textContent=editNote;editBox.append(msg);
  }
@@ -1221,6 +1257,22 @@ if(app&&card&&runBtn){
   ['Switches and loads',['switch','pbno','pbnc','relay','lamp','buzzer','motor','xfmr']]];
  const kindName=t=>t==='ground'?'Ground (0 V)':partLabel(t);
  // The palette: every part Studio can draw, searchable. Pick one, then tap the drawing where it goes.
+ // Each part in the list shows its own schematic symbol, drawn from the same art as the drawing.
+ const iconCache=new Map();
+ function partIcon(t){
+  const sym=globalThis.reviewPolicy?.symbols?.[t];
+  if(!sym?.art||!Array.isArray(sym.body))return null;
+  if(!iconCache.has(t)){
+   const xs=[sym.body[0],sym.body[2]],ys=[sym.body[1],sym.body[3]];
+   for(const {at} of Object.values(sym.pins??{}))if(Array.isArray(at)){xs.push(at[0]);ys.push(at[1]);}
+   const x0=Math.min(...xs)-20,y0=Math.min(...ys)-20,w=Math.max(...xs)+20-x0,h=Math.max(...ys)+20-y0,side=Math.max(w,h);
+   // The HTML parser puts an svg tag in the SVG namespace by itself.
+   const tpl=document.createElement('template');
+   tpl.innerHTML='<svg class="edit-part-icon" aria-hidden="true" fill="none" stroke="currentColor" viewBox="'+[x0-(side-w)/2,y0-(side-h)/2,side,side].join(' ')+'" stroke-width="'+Math.max(7,side/26)+'">'+sym.art+'</svg>';
+   iconCache.set(t,tpl.content.firstElementChild);
+  }
+  return iconCache.get(t).cloneNode(true);
+ }
  function renderPalette(){
   const box=document.createElement('div');box.className='edit-palette';
   const top=document.createElement('div');top.className='edit-palette-top';
@@ -1234,7 +1286,8 @@ if(app&&card&&runBtn){
    const h=document.createElement('p');h.className='edit-palette-head';h.textContent=title;sec.append(h);
    for(const t of types){
     if(t!=='ground'&&!(t in partDefaults)||t!=='ground'&&!globalThis.ohmspireStudioText?.partName[t])continue;
-    const b=document.createElement('button');b.type='button';b.className='edit-btn edit-part'+(placeType===t?' is-on':'');b.textContent=kindName(t);
+    const b=document.createElement('button');b.type='button';b.className='edit-btn edit-part'+(placeType===t?' is-on':'');
+    const art=partIcon(t), nm=document.createElement('span');nm.textContent=kindName(t);if(art)b.append(art);b.append(nm);
     b.dataset.type=t;b.setAttribute('aria-pressed',String(placeType===t));b.disabled=editBusy||t==='ground'&&hasGround;
     if(t==='ground'&&hasGround)b.title='The drawing already has its ground symbol';
     b.addEventListener('click',()=>{
@@ -1323,8 +1376,31 @@ if(app&&card&&runBtn){
   setPlace(null);
   app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'add-at',type,value,x:e.detail.x,y:e.detail.y}}));
  });
+ app.addEventListener('studio:cut-miss',e=>{if(!editing)return;
+  editNote=e.detail?.loop?'That piece of wire is part of a loop, so cutting it there splits nothing. Cut another piece.':'Tap right on a wire to cut it.';renderEdit();});
+ // Keys, as in a SPICE editor. They work only while editing and not while typing in a field.
+ addEventListener('keydown',e=>{
+  if(!editing||e.defaultPrevented||e.altKey)return;
+  const t=e.target;if(t instanceof HTMLElement&&(t.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(t.tagName)))return;
+  const k=e.key.length===1?e.key.toLowerCase():e.key, mod=e.ctrlKey||e.metaKey;
+  const ask=detail=>{e.preventDefault();editAsk(e,detail);};
+  if(mod&&k==='z'&&!e.shiftKey)return canUndo&&ask({op:'undo'});
+  if(mod&&(k==='y'||k==='z'&&e.shiftKey))return canRedo&&ask({op:'redo'});
+  if(mod&&k==='r')return editRef&&ask({op:'rotate',ref:editRef});
+  if(mod&&k==='e')return editRef&&ask({op:'mirror',ref:editRef});
+  if(mod)return;
+  if((k==='Delete'||k==='Backspace')&&editRef)return ask({op:'delete',ref:editRef});
+  const tools={w:'wire',F3:'wire',x:'cut',n:'label',F4:'label',Escape:'select'};
+  if(tools[k]){e.preventDefault();setTool(tools[k]==='select'||toolNow()!==tools[k]?tools[k]:'select');if(k==='Escape'){editRef=null;editNet=null;}renderEdit();return;}
+  if(k==='p'){e.preventDefault();paletteOpen=!paletteOpen;renderEdit();return;}
+  const quick={r:'resistor',c:'capacitor',l:'inductor',d:'diode',v:'vdc',g:'ground'}[k];
+  if(quick&&!e.shiftKey){
+   if(quick==='ground'&&hasGround)return;
+   e.preventDefault();setTool('select');setPlace(quick);editNote='Now tap the drawing where the '+(quick==='ground'?'ground':kindName(quick).toLowerCase())+' goes. Esc cancels.';renderEdit();
+  }
+ });
  app.addEventListener('studio:edit-open',()=>{editing=true;editRef=null;editNote='Pick a part from the list, then tap the drawing where it goes.';renderEdit();});
- app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='net'){editNet=editNet===e.detail.id?null:e.detail.id;editRef=null;editNote=editNet?'Move a pin to another dot, or disconnect it. A disconnected pin stays on the drawing with an open end.':'';if(!editNet)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
+ app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='net'){editNet=editNet===e.detail.id&&toolNow()!=='label'?null:e.detail.id;editRef=null;editNote=editNet&&toolNow()==='label'?'Type a name for this node. A name another node already has joins the two.':editNet?'Move a pin to another dot, or disconnect it. A disconnected pin stays on the drawing with an open end.':'';if(!editNet)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='part'){editNet=null;editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
   if(!editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:edit',e=>{
@@ -1339,7 +1415,12 @@ if(app&&card&&runBtn){
    editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}
   if(op==='loose'&&phase==='done')editNote='Disconnected. That pin stays on the drawing with an open end.';
   if(op==='mirror'&&phase==='done')editNote='Flipped.';
-  if(phase==='done'&&wasDraft&&e.detail.draft===false)editNote='The circuit is complete and passed its check, so Simulate is ready.';
+  if(op==='cut'&&phase==='done'){const away=(e.detail.cut?.away??[]).map(([r,q])=>r+' '+pinName(drawnParts?.find(p=>p.ref===r)?.type,q));
+   editNote='Cut. '+(away.length===1?away[0]+' now has an open end, shown as a ring.':away.join(', ')+' are now on a node of their own.')+' Undo puts the wire back.';}
+  if(op==='label'&&phase==='done'){const n=e.detail.named;editNet=null;
+   editNote=(e.detail.merged?'Labelled '+n+'. Another node already had that name, so the two are now joined.':'Labelled '+n+'.')+
+    (e.detail.unlabelled?.includes(n)?' The name is set, but it shows on the drawing once that node has a wire with room for it.':'');}
+  if(phase==='done'&&wasDraft&&e.detail.draft===false)editNote=(op==='label'?editNote+' ':'')+'The circuit is complete and passed its check, so Simulate is ready.';
   renderEdit();
  });
  app.addEventListener('studio:retune',({detail:d})=>{

@@ -531,3 +531,21 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .edit-problems ul{margin:0;padding-left:18px;font-size:13.5px;color:var(--sub)}
 .shared-schematic .pin-mark.is-loose{fill:none;stroke:#d9822b;stroke-width:6}
 .studio-app[data-place=on] .drawing{cursor:crosshair}
+/* Parts list: each part shows its symbol, like a SPICE editor's component dock. */
+.edit-part{display:inline-flex;align-items:center;gap:8px;padding-left:8px}
+.edit-part-icon{width:26px;height:26px;flex:none;overflow:visible}
+.edit-part-icon text{fill:currentColor;stroke:none;font:700 54px/1 var(--sans)}
+.edit-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.edit-tool.is-on{background:var(--hot);color:var(--on);border-color:var(--hot)}
+.edit-tool:disabled{opacity:.45}
+.studio-app[data-tool=cut] .shared-schematic{cursor:crosshair}
+.studio-app[data-tool=cut] .shared-schematic .ss-wires>[data-wire]:hover{color:#d9822b}
+@media (max-width:640px){.edit-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.edit-toolbar .edit-tool{justify-content:center}}
+/* Wide screens: while editing, the tools sit in a panel beside the drawing. */
+@media (min-width:1000px){
+ .studio-app.editing-big .panel-stage{grid-template-columns:minmax(280px,340px) minmax(0,1fr);align-items:start}
+ .studio-app.editing-big .panel-stage>.schem-pane{grid-column:2;grid-row:1}
+ .studio-app.editing-big .panel-stage>.schem-edit{grid-column:1;grid-row:1;margin:12px 0 12px 12px;max-height:calc(100vh - 140px);overflow:auto;position:sticky;top:12px}
+ .studio-app.editing-big .edit-palette-list{max-height:none}
+ .studio-app.editing-big .edit-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+}

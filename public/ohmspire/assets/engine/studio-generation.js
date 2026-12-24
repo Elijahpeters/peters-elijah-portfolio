@@ -248,6 +248,100 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }
     return out;
   }
+  // Wire pieces on the drawing as grid segments, with the node each belongs to.
+  function wireSegments(svg){
+    const out=[];
+    for(const w of svg.querySelectorAll('.ss-wires > [data-wire]')){
+      let n;
+      if(w.localName==='line')n=['x1','y1','x2','y2'].map(k=>Number(w.getAttribute(k)));
+      else{const d=(w.getAttribute('d')??'').match(/-?\d+(?:\.\d+)?/g)?.map(Number);if(!d||d.length<4)continue;n=[d[0],d[1],d.at(-2),d.at(-1)];}
+      if(n.every(Number.isFinite))out.push({net:w.dataset.wire,a:[n[0],n[1]],b:[n[2],n[3]],line:w.localName==='line'});
+    }
+    return out;
+  }
+  // Scissors: the piece of wire under the tap is removed, and the pins that piece
+  // held on are split off onto their own node. A piece inside a loop splits nothing.
+  function cutAt(svg,x,y){
+    const ctm=svg.getScreenCTM?.();if(!ctm)return null;
+    const p=new DOMPoint(x,y).matrixTransform(ctm.inverse());
+    const segs=wireSegments(svg);
+    const far=s=>{const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],l=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((p.x-s.a[0])*dx+(p.y-s.a[1])*dy)/l));return Math.hypot(p.x-s.a[0]-t*dx,p.y-s.a[1]-t*dy);};
+    let best=null,bd=Infinity;
+    for(const s of segs){const d=far(s);if(d<bd){bd=d;best=s;}}
+    if(!best||bd>40)return {miss:true};
+    const key=q=>Math.round(q[0])+','+Math.round(q[1]), up=new Map();
+    const root=k=>{while(up.has(k)&&up.get(k)!==k)k=up.get(k);return k;};
+    const join=(a,b)=>{const ra=root(a),rb=root(b);if(ra!==rb)up.set(ra,rb);};
+    for(const s of segs)if(s.net===best.net&&s!==best){const a=key(s.a),b=key(s.b);if(!up.has(a))up.set(a,a);if(!up.has(b))up.set(b,b);join(a,b);}
+    const ka=key(best.a),kb=key(best.b);
+    if(root(ka)===root(kb))return {net:best.net,loop:true};
+    const parts=admitted?.project?.design_inputs?.components??[], sideA=[],sideB=[];
+    for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
+      const part=parts.find(q=>q.ref===g.dataset.ref), pins=symbols[g.dataset.kind]?.pins, m=g.getAttribute('transform')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+      if(!part||!pins||m?.length!==6)continue;
+      for(const [pin,{at}] of Object.entries(pins)){
+        if(part.pins[pin]!==best.net)continue;
+        const k=key([m[0]*at[0]+m[2]*at[1]+m[4],m[1]*at[0]+m[3]*at[1]+m[5]]), r=root(k);
+        if(r===root(ka))sideA.push([part.ref,pin]);else if(r===root(kb))sideB.push([part.ref,pin]);
+      }
+    }
+    if(!sideA.length||!sideB.length)return {net:best.net,loop:true};
+    return {net:best.net,away:sideA.length<sideB.length?sideA:sideB};
+  }
+  // Node labels: dropped when their node is gone, and put back on their wire after a change moves it.
+  function pruneLabels(graph,layout){
+    if(!layout?.net_labels)return;
+    const nets=new Set(graph.components.flatMap(p=>Object.values(p.pins)));
+    for(const n of Object.keys(layout.net_labels))if(n==='0'||looseNet.test(n)||!nets.has(n))delete layout.net_labels[n];
+    if(!Object.keys(layout.net_labels).length)delete layout.net_labels;
+  }
+  function labelSpots(svg,net){
+    const segs=wireSegments(svg).filter(s=>s.net===net&&s.line), deg=new Map(), flat=new Map();
+    const key=q=>q[0]+','+q[1];
+    for(const s of segs)for(const q of [s.a,s.b]){deg.set(key(q),(deg.get(key(q))??0)+1);if(s.a[1]===s.b[1])flat.set(key(q),(flat.get(key(q))??0)+1);}
+    const pts=[...deg.keys()].map(k=>k.split(',').map(Number));
+    if(!pts.length)return [];
+    const cx=pts.reduce((t,q)=>t+q[0],0)/pts.length, cy=pts.reduce((t,q)=>t+q[1],0)/pts.length;
+    const rank=q=>{const k=key(q);return (deg.get(k)===2&&flat.get(k)===2?0:deg.get(k)===2?1:2)*1e6+Math.hypot(q[0]-cx,q[1]-cy);};
+    return pts.sort((a,b)=>rank(a)-rank(b)).slice(0,10);
+  }
+  async function placeLabels(names,fail){
+    const placed=[];
+    for(const name of names){
+      const row=admitted, svg=drawings[0];
+      if(!row||!svg)break;
+      let ok=false;
+      for(const at of labelSpots(svg,name)){
+        for(const offset of [[12,-12],[12,52]]){
+          const layout=structuredClone(row.project.layout);
+          layout.net_labels={...(layout.net_labels??{}),[name]:{at,offset}};
+          try{if(await applyOnce(row,{graph:structuredClone(row.project.design_inputs),layout,relayout:false,rerun:'if-ran',fail,record:false,draft:true})){ok=true;break;}}
+          catch(err){if(err?.name==='AbortError')throw err;}
+          if(admitted!==row)break;
+        }
+        if(ok||admitted!==row)break;
+      }
+      if(ok)placed.push(name);
+    }
+    return placed;
+  }
+  async function apply(row,args){
+    pruneLabels(args.graph,args.layout);
+    const want=[...new Set([...Object.keys(args.layout?.net_labels??{}),...(args.labels??[])])];
+    let done;
+    try{done=await applyOnce(row,args);}
+    catch(err){
+      if(err?.name==='AbortError'||!args.layout?.net_labels||admitted!==row)throw err;
+      // A label no longer sits on its wire after this change: draw without it, then put it back.
+      const bare=structuredClone(args.layout);delete bare.net_labels;
+      done=await applyOnce(row,{...args,layout:bare});
+    }
+    if(!done)return done;
+    const nets=new Set((admitted?.project?.design_inputs?.components??[]).flatMap(p=>Object.values(p.pins)));
+    const missing=want.filter(n=>nets.has(n)&&!admitted?.project?.layout?.net_labels?.[n]);
+    if(missing.length){const placed=await placeLabels(missing,args.fail);args.unlabelled=missing.filter(n=>!placed.includes(n));}
+    return admitted&&admitted!==row?{...done,project:admitted.project}:done;
+  }
   // Dots on every pin end while a wire is being drawn, on the displayed copies only.
   let wireFrom=null;
   function pinMarks(){
@@ -299,6 +393,12 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           const ctm=svg.getScreenCTM?.();if(!ctm)return;
           const q=new DOMPoint(detail.x,detail.y).matrixTransform(ctm.inverse());
           app.dispatchEvent(new CustomEvent('studio:place-at',{detail:{x:q.x,y:q.y}}));return;
+        }
+        if(app.dataset.tool==='cut'){
+          const cut=cutAt(svg,detail.x,detail.y);
+          if(cut?.away)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'cut',net:cut.net,away:cut.away}}));
+          else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop}}));
+          return;
         }
         const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
     // While editing, a part can be dragged to a new spot; it snaps to the 50-unit grid.
@@ -545,7 +645,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       return result;
     }finally{if(tuning===controller)tuning=null;}
   }
-  async function apply(row,{graph,layout,relayout,rerun,fail,record=true,draft=false}){
+  async function applyOnce(row,{graph,layout,relayout,rerun,fail,record=true,draft=false}){
     if(draft&&draftProblems(graph).length)return drawDraft(row,{graph,layout,record,fail});
     const id=epoch, live=()=>id===epoch&&admitted===row;
     const controller=tuning=new AbortController();
@@ -627,7 +727,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(tuning){queued={kind:'edit',...request};return;}
     const {op,ref}=request;
     let graph=structuredClone(row.project.design_inputs), layout=structuredClone(row.project.layout);
-    let relayout=false, fail, record=true, done;
+    let relayout=false, fail, record=true, done, labels=[];
     const part=graph.components.find(p=>p.ref===ref), place=layout?.placements?.[ref];
     if(op==='undo'||op==='redo'){
       const from=op==='undo'?history:future, to=op==='undo'?future:history;
@@ -642,7 +742,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }
-    if(!part&&!['add','place','add-at'].includes(op))return;
+    if(!part&&!['add','place','add-at','cut','label'].includes(op))return;
     if(op==='move'){
       // Arrow buttons move one grid step; a drag moves any whole number of steps.
       const step=v=>request.steps?Math.max(-40,Math.min(40,Math.round(Number(v)||0))):Math.sign(v||0);
@@ -794,6 +894,39 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(type!=='ground')await bestLabel(graph,layout,newRef);
       fail='Studio couldn’t put '+newRef+' there';
       request.placed=[newRef];
+    }else if(op==='cut'){
+      // Split a node in two: the pins on the far side of the cut get a node of their own.
+      const net=request.net, on=[];
+      for(const p of graph.components)for(const [q,n] of Object.entries(p.pins))if(n===net)on.push(p.ref+'.'+q);
+      let away=Array.isArray(request.away)?request.away.map(x=>Array.isArray(x)?x[0]+'.'+x[1]:'').filter(k=>on.includes(k)):[];
+      if(!away.length||away.length>=on.length)return editState('failed',{op,message:'Nothing to cut there.'});
+      // Ground keeps node 0, so the side without the ground symbol is the one that moves.
+      const groundSide=k=>graph.components.find(p=>p.ref===k.split('.')[0])?.type==='ground';
+      if(away.some(groundSide))away=on.filter(k=>!away.includes(k));
+      let fresh;
+      if(away.length===1)fresh=freshLoose(graph);
+      else{const used=new Set(graph.components.flatMap(p=>Object.values(p.pins)));let k=1;while(used.has('N'+k))k++;fresh='N'+k;}
+      for(const k of away){const [r,q]=k.split('.');graph.components.find(p=>p.ref===r).pins[q]=fresh;}
+      request.cut={net,away:away.map(k=>k.split('.'))};
+      fail='Studio couldn’t draw the circuit with that wire cut';
+    }else if(op==='label'){
+      // Name a node. Giving it a name another node already has joins the two, as in a SPICE editor.
+      const net=request.net, name=String(request.name??'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+      const nets=new Set(graph.components.flatMap(p=>Object.values(p.pins)));
+      if(typeof net!=='string'||!nets.has(net))return;
+      if(net==='0'||name==='0'||name==='GND')return editState('failed',{op,message:'Ground is always node 0, so it keeps that name. To join a node to ground, draw a wire to the ground symbol.'});
+      if(!/^[A-Z][A-Z0-9_]{0,15}$/.test(name)||looseNet.test(name)||name==='SCHEMATIC_RETURN')
+        return editState('failed',{op,message:'A label starts with a letter and uses only letters, numbers and _, up to 16 characters, for example VOUT.'});
+      if(name!==net){
+        for(const p of graph.components){
+          const own=Object.values(p.pins);
+          if(own.includes(net)&&own.includes(name))return editState('failed',{op,message:'That would join two pins of '+p.ref+' to the same node.'});
+        }
+        for(const p of graph.components)for(const q of Object.keys(p.pins))if(p.pins[q]===net)p.pins[q]=name;
+      }
+      if(layout.net_labels){delete layout.net_labels[net];delete layout.net_labels[name];}
+      request.merged=name!==net&&nets.has(name);request.named=name;labels=[name];
+      fail='Studio couldn’t draw the circuit with that label';
     }else if(op==='value'){
       const value=String(request.value??'').trim();
       if(!value||value===part.value)return;
@@ -802,16 +935,17 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }else return;
     editState('drawing',{op,ref});
     try{
-      done=await apply(row,{graph,layout,relayout,rerun:'if-ran',fail,record,draft:true});
-      if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft});
+      const args={graph,layout,relayout,rerun:'if-ran',fail,record,draft:true,labels};
+      done=await apply(row,args);
+      if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft,cut:request.cut,named:request.named,merged:request.merged,unlabelled:args.unlabelled??[]});
     }catch(err){
       if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
     }finally{drain();}
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','undo','redo'].includes(detail.op))return;
-    if(!['undo','redo','add','place','add-at'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo'].includes(detail.op))return;
+    if(!['undo','redo','add','place','add-at','cut','label'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 
