@@ -522,7 +522,7 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 .panel-blank{margin-top:4px}
 .edit-palette{display:grid;gap:10px;margin-top:10px}
 .edit-palette-top input{width:100%;min-height:44px;padding:0 14px;border:1px solid var(--gline);border-radius:12px;background:var(--surface);color:var(--ink);font:500 15px/1 var(--sans)}
-.edit-palette-list{display:grid;gap:8px;max-height:min(38vh,320px);overflow:auto;padding-right:4px;overscroll-behavior:contain}
+.edit-palette-list{display:grid;gap:8px;max-height:min(38vh,320px);overflow:auto;padding-right:4px}
 .edit-palette-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .edit-palette-head{flex-basis:100%;margin:2px 0 0;font:700 11.5px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
 .edit-part{min-height:40px;font-size:13.5px}
@@ -548,8 +548,10 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
 @media (min-width:1000px){
  .studio-app.editing-big .panel-stage{grid-template-columns:minmax(280px,340px) minmax(0,1fr);align-items:start}
  .studio-app.editing-big .panel-stage>.schem-pane{grid-column:2;grid-row:1}
- .studio-app.editing-big .panel-stage>.schem-edit{grid-column:1;grid-row:1;margin:12px 0 12px 12px;max-height:calc(100vh - 140px);overflow:auto;position:sticky;top:12px}
- .studio-app.editing-big .edit-palette-list{max-height:none}
+ .studio-app.editing-big .panel-stage>.schem-edit{grid-column:1;grid-row:1;margin:12px 0 12px 12px;max-height:calc(100vh - 140px);max-height:calc(100dvh - 140px);overflow:auto;overscroll-behavior:auto;position:sticky;top:12px}
+ /* Beside the drawing the whole tool panel scrolls as one, so the parts list is not a scroller of its own.
+    Chrome 144 stopped a finger on a non-scrolling list from scrolling the panel around it. */
+ .studio-app.editing-big .edit-palette-list{max-height:none;overflow:visible}
  .studio-app.editing-big .edit-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 /* Wiring on a phone: the line follows the finger from the pin it started on. */
