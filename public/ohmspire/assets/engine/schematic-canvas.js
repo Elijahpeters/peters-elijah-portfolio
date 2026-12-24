@@ -52,12 +52,20 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   function reset(){center();}
   function measure(){
     if(!host.isConnected || !host.clientWidth)return;
+    const editingNow=!!host.closest('.editing-big');
+    if(extent&&extent.editing!==editingNow){extent=null;w=0;atFit=true;}
     if(!extent){
       const b=diagram.getBBox();
-      if(!b.width||!b.height)return;
-      const pad=18; // SVG logical units: allow for strokes and junction emphasis.
-      const left=b.x-sheetX-pad,top=b.y-sheetY-pad,right=left+b.width+2*pad,bottom=top+b.height+2*pad;
-      extent={left,top,right,bottom,cx:(left+right)/2,cy:(top+bottom)/2};
+      // While the drawing is being edited, or is still empty, the whole sheet is in view,
+      // so there is room to tap where a new part goes.
+      if(!b.width||!b.height||host.closest('.editing-big')){
+        if(!sheetW||!sheetH)return;
+        extent={left:0,top:0,right:sheetW,bottom:sheetH,cx:sheetW/2,cy:sheetH/2,editing:editingNow};
+      }else{
+        const pad=18; // SVG logical units: allow for strokes and junction emphasis.
+        const left=b.x-sheetX-pad,top=b.y-sheetY-pad,right=left+b.width+2*pad,bottom=top+b.height+2*pad;
+        extent={left,top,right,bottom,cx:(left+right)/2,cy:(top+bottom)/2,editing:editingNow};
+      }
     }
     const viewW=viewport.clientWidth;
     // Phones get most of the screen height; full screen gets all of it below the toolbar.
