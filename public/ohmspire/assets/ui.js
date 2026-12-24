@@ -1165,7 +1165,7 @@ if(app&&card&&runBtn){
   const parts=editButton((paletteOpen?'Hide':'Show')+' the parts list (P)',icon('M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z'),()=>{paletteOpen=!paletteOpen;renderEdit();},{text:'Parts',cls:'edit-tool'+(paletteOpen?' is-on':'')});
   parts.setAttribute('aria-expanded',String(paletteOpen));
   const gnd=editButton('Place the ground symbol (G)',icon('M12 4v8M6 12h12M8.5 15.5h7M10.5 19h3'),()=>{setTool('select');setPlace('ground');editNote='Now tap the drawing where ground goes.';renderEdit();},
-   {text:'Ground',cls:'edit-tool'+(placeType==='ground'?' is-on':''),disabled:hasGround});
+   {text:'Ground',cls:'edit-tool'+(placeType==='ground'?' is-on':'')});
   bar.append(parts,
    tool('select','Select and move','M5 3l13 8-6 1.5L9 19z','Select','Esc'),
    tool('wire',wire?'Stop drawing wires':'Draw a wire between two pins','M4 18h5V6h6v12h5',wire?'Wiring…':'Wire','W'),
@@ -1290,8 +1290,7 @@ if(app&&card&&runBtn){
     if(t!=='ground'&&!(t in partDefaults)||t!=='ground'&&!globalThis.ohmspireStudioText?.partName[t])continue;
     const b=document.createElement('button');b.type='button';b.className='edit-btn edit-part'+(placeType===t?' is-on':'');
     const art=partIcon(t), nm=document.createElement('span');nm.textContent=kindName(t);if(art)b.append(art);b.append(nm);
-    b.dataset.type=t;b.setAttribute('aria-pressed',String(placeType===t));b.disabled=editBusy||t==='ground'&&hasGround;
-    if(t==='ground'&&hasGround)b.title='The drawing already has its ground symbol';
+    b.dataset.type=t;b.setAttribute('aria-pressed',String(placeType===t));b.disabled=editBusy;
     b.addEventListener('click',()=>{
      if(placeType===t){setPlace(null);editNote='';renderEdit();return;}
      setWire(false);setPlace(t);addType=t;editRef=null;editNet=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
@@ -1319,7 +1318,7 @@ if(app&&card&&runBtn){
   if(q.kind==='empty')return 'Pick a part from the list, then tap the drawing to place it';
   if(q.kind==='ground')return 'There’s no ground (0 V) yet. Add Ground from Sources';
   if(q.kind==='island'){const r=q.refs??[q.ref];return r.length>1?r.slice(0,-1).join(', ')+' and '+r.at(-1)+' are wired together but not to ground yet':r[0]+' isn’t wired to ground yet';}
-  if(q.type==='ground')return 'The ground symbol isn’t wired to anything';
+  if(q.type==='ground')return q.ref==='GND'?'The ground symbol isn’t wired to anything':'Ground symbol '+q.ref+' isn’t wired to anything';
   return q.ref+' '+pinName(q.type,q.pin)+' isn’t connected';
  }
  function renderProblems(){
@@ -1400,7 +1399,6 @@ if(app&&card&&runBtn){
   if(k==='p'){e.preventDefault();paletteOpen=!paletteOpen;renderEdit();return;}
   const quick={r:'resistor',c:'capacitor',l:'inductor',d:'diode',v:'vdc',g:'ground'}[k];
   if(quick&&!e.shiftKey){
-   if(quick==='ground'&&hasGround)return;
    e.preventDefault();setTool('select');setPlace(quick);editNote='Now tap the drawing where the '+(quick==='ground'?'ground':kindName(quick).toLowerCase())+' goes. Esc cancels.';renderEdit();
   }
  });
@@ -1414,7 +1412,7 @@ if(app&&card&&runBtn){
   editBusy=phase==='drawing';
   if(phase==='drawing'){wasDraft=!!drawnDraft;if(['add-at','loose','mirror'].includes(op))editNote='Redrawing…';}
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
-   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?(e.detail.draft?'Rewired.':'Rewired. The drawing passed its check.'):op==='join'?(e.detail.draft?'Wired. Next: click a pin, then another pin or a wire.':'Wired. The drawing passed its check.'):op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
+   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?(e.detail.draft?'Rewired.':'Rewired. The drawing passed its check.'):op==='join'?(e.detail.draft?'Wired. Next: drag from another dot, or tap a dot and then a pin or wire.':'Wired. The drawing passed its check.'):op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
   if(op==='add-at'&&phase==='done'&&e.detail.placed?.[0]){editRef=e.detail.placed[0];app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));
    editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}

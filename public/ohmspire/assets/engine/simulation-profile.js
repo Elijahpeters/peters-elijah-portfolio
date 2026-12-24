@@ -354,7 +354,7 @@ function compileGeneric(graph,reject){
     if(Object.hasOwn(r,'heldStep')&&(t!=='pulse'||r.heldStep!==true||Object.hasOwn(r,'pulseHighUs')))return reject('invalid held-step settings for '+r.ref);
     if(Object.hasOwn(r,'pulsePeriodUs')&&(r.type!=='pulse'||r.heldStep===true||!Number.isInteger(r.pulsePeriodUs)||r.pulsePeriodUs<101||r.pulsePeriodUs>100000||(r.pulseHighUs??Math.floor(r.pulsePeriodUs/2))>= r.pulsePeriodUs))return reject('invalid pulse period for '+r.ref);
     if(Object.hasOwn(r,'pulseHighUs')&&(t!=='pulse'||!Number.isInteger(r.pulseHighUs)||r.pulseHighUs<100||r.pulseHighUs>50000))return reject('invalid custom pulse high time for '+r.ref);
-    if(t==='ground'){if(vRoots.has('ground')||ports[0]!=='0'||r.value!=='0 V')return reject('the run requires one 0 V ground');vRoots.set('ground',true);continue;}
+    if(t==='ground'){if(ports[0]!=='0'||r.value!=='0 V')return reject('every ground symbol must be the 0 V node');vRoots.set('ground',true);continue;}
     for(const net of new Set(ports)){if(!edges.has(net))edges.set(net,[]);edges.get(net).push(r);}
     let amount;
     if(t==='ldr'){

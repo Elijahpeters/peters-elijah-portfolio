@@ -162,7 +162,9 @@ function validateElectricalGraph(graph,bank,draft=false){
   }
   // A draft is a circuit still being drawn by hand: loose pins, no ground yet or parts
   // not yet joined are allowed so it can be shown and edited. It is never simulated.
-  require(draft&&parts.filter(p=>p.type==='ground').length<=1||parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2,'Missing circuit ground connection');
+  // Any number of ground symbols may be drawn; they are all the one 0 V node.
+  const groundCount=parts.filter(p=>p.type==='ground').length;
+  require(draft||groundCount>=1&&(counts.get('0')||0)>groundCount,'Missing circuit ground connection');
   for(const [net,count] of counts)if(!draft&&net!=='0'&&count<2){
     const part=parts.find(p=>Object.values(p.pins).includes(net));
     const roles=Object.keys(part.pins).filter(role=>part.pins[role]===net);
@@ -286,8 +288,24 @@ function symbolState(type,value){
   if((type==='spdt'||type==='dpdt')&&value==='At B')return 'B';
   return null;
 }
-function draw(graph,layout,bank,guard){
+// With more than one ground symbol, each part's 0 V pins are wired to the ground symbol
+// placed nearest to it, so each ground symbol is drawn as its own small island.
+function groundGroups(graph,layout){
+  const grounds=graph.components.filter(p=>p.type==='ground'), out=new Map();
+  if(grounds.length<2)return out;
+  for(const p of graph.components){
+    if(p.type==='ground'){out.set(p.ref,p.ref);continue;}
+    if(!Object.values(p.pins).includes('0'))continue;
+    const [x,y]=layout.placements[p.ref];let best=null;
+    for(const g of grounds){const [u,v]=layout.placements[g.ref],d=Math.abs(u-x)+Math.abs(v-y);if(!best||d<best.d)best={d,ref:g.ref};}
+    out.set(p.ref,best.ref);
+  }
+  return out;
+}
+globalThis.ohmspireGroundGroups=groundGroups;
+function draw(graph,layout,bank,guard,draft=false){
   const dim=layout.sheet,inst=new Map(), anchors=new Map(), occupied=new Map(), groups=new Map();
+  const grounded=groundGroups(graph,layout), route_id=(ref,net)=>net==='0'&&grounded.has(ref)?'0@'+grounded.get(ref):net;
   for(const item of graph.components){
     const {ref,type}=item,sy=bank[type], [x,y,angle,flip]=layout.placements[ref];
     const m=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0]][angle/90].map((n,k)=>flip&&k>=2?-n:n);
@@ -299,12 +317,12 @@ function draw(graph,layout,bank,guard){
       occupied.set(pk,ref);
     }
     for(const [role,[local,normal]] of Object.entries(sy.pins)){
-      const net=item.pins[role],p=at(local),q=plus(p,mult(m,normal)),pk=key(p);
+      const net=item.pins[role],rid=route_id(ref,net),p=at(local),q=plus(p,mult(m,normal)),pk=key(p);
       require(!anchors.has(pk)&&p.every(v=>v%50===0),'Overlapping or off-grid pin');
       require(q[0]>=50&&q[0]<=dim[0]-50&&q[1]>=50&&q[1]<=dim[1]-50,'Pin outside sheet');
-      anchors.set(pk,{ref,role,net,p,q});
-      if(!groups.has(net))groups.set(net,[]);
-      groups.get(net).push([p,q]);
+      anchors.set(pk,{ref,role,net,rid,p,q});
+      if(!groups.has(rid))groups.set(rid,[]);
+      groups.get(rid).push([p,q]);
       for(const v of cover(box([p,at(sy.leads[role])]),10)){
         const k=key(v);if(k===pk)continue;
         require(!occupied.has(k)||occupied.get(k)===ref,'Pin lead crosses another component');
@@ -318,18 +336,21 @@ function draw(graph,layout,bank,guard){
       `Pin obstructed: ${ref} p=${repr(p)} q=${repr(q)} occupancy.get(q)=${pyAtom(m)} anchors.get(q)=${pyAtom(a&&[a.ref,a.role,a.net,a.q])}`);
   }
   const wires=new Map(),reserved=new Map(),used=new Map(), jumped=new Set();
-  const put=(p,q,net)=>{
-    if(tuple(p,q)>0)[p,q]=[q,p];wires.set(key(p)+';'+key(q),[p,q,net]);
+  const put=(p,q,net,rid=net)=>{
+    if(tuple(p,q)>0)[p,q]=[q,p];wires.set(key(p)+';'+key(q),[p,q,net,rid]);
   };
-  for(const {p,q,net} of anchors.values()){
-    require(!reserved.has(key(q)),'Pin escapes collide');reserved.set(key(q),net);put(p,q,net);used.set(key(p),net);
+  for(const {p,q,net,rid} of anchors.values()){
+    require(!reserved.has(key(q)),'Pin escapes collide');reserved.set(key(q),rid);put(p,q,net,rid);used.set(key(p),rid);
   }
   for(const [k,v] of reserved)used.set(k,v);
-  for(const [net,pairs] of sorted(groups,(a,b)=>Number(a[0]==='0')-Number(b[0]==='0')||a[1].length-b[1].length||cmp(a[0],b[0]))){
+  const isReturn=id=>id==='0'||id.startsWith('0@');
+  for(const [rid,pairs] of sorted(groups,(a,b)=>Number(isReturn(a[0]))-Number(isReturn(b[0]))||a[1].length-b[1].length||cmp(a[0],b[0]))){
+    const net=isReturn(rid)?'0':rid;
+    if(rid.startsWith('0@'))require(draft||pairs.length>1,'Ground symbol '+rid.slice(2)+' isn’t wired to anything');
     const goals=new Set([key(pairs[0][1])]);
     for(const [,start] of pairs.slice(1)){
       guard();
-      const forbid=new Set([...used].filter(([,n])=>n!==net).map(([k])=>k));
+      const forbid=new Set([...used].filter(([,n])=>n!==rid).map(([k])=>k));
       for(const [,q] of pairs){const k=key(q);if(k!==key(start)&&!goals.has(k))forbid.add(k);}
       // Index wire endpoints once instead of scanning every wire for each blocked point.
       const incidentByPoint=new Map();
@@ -349,7 +370,7 @@ function draw(graph,layout,bank,guard){
       for(let i=1;i<path.length;i++){
         const p=path[i-1],q=path[i];
         if(man(p,q)===100)jumped.add(key([(p[0]+q[0])/2,(p[1]+q[1])/2]));
-        put(p,q,net);used.set(key(p),net);used.set(key(q),net);
+        put(p,q,net,rid);used.set(key(p),rid);used.set(key(q),rid);
         require(wires.size<=1400,'Schematic wire budget exceeded');
       }
       path.forEach(p=>goals.add(key(p)));
@@ -361,15 +382,15 @@ function draw(graph,layout,bank,guard){
   // does not change when switching which conductor draws the arc.
   const shown=new Map(wires), hopSweep=new Map(), hopBoxes=[];
   const edgeKey=(p,q)=>tuple(p,q)<0?key(p)+';'+key(q):key(q)+';'+key(p);
-  for(const [k,[p,q,n]] of wires) {
+  for(const [k,[p,q,n,nid]] of wires) {
     if(man(p,q)!==100)continue;
     const [cx,cy]=p.map((v,i)=>(v+q[i])/2);
     const mid=[cx,cy],vertical=p[0]===q[0];
     const axis=vertical?[50,0]:[0,50];
     const a=mid.map((v,i)=>v-axis[i]),b=plus(mid,axis);
     const ap=edgeKey(a,mid),bp=edgeKey(mid,b);
-    const other=wires.get(ap)?.[2];
-    require(other!==undefined&&other!==n&&wires.get(bp)?.[2]===other,'Invalid two-wire crossing');
+    const other=wires.get(ap)?.[2], otherId=wires.get(ap)?.[3];
+    require(other!==undefined&&otherId!==nid&&wires.get(bp)?.[3]===otherId,'Invalid two-wire crossing');
     const shapeCandidates=[
       [true,1,[cx-4,cy-23,cx+23,cy+23]],
       [true,0,[cx-23,cy-23,cx+4,cy+23]],
@@ -450,7 +471,7 @@ globalThis.ohmspireCompile = function(raw,bank,deadline=Infinity,draft=false){
   const checked=validateElectricalGraph(graph,bank,draft===true);
   validateLayout(layout,checked);guard();
   const {circuit}=checked;
-  const svg=draw(graph,layout,bank,guard);
+  const svg=draw(graph,layout,bank,guard,draft===true);
   require(encoder.encode(svg).length<=180000,'Schematic exceeds serialized size budget');
   const project={format:'ohmspire-schematic-project-v1',circuit,design_inputs:graph,layout,simulation_status:'not_supported'};
   const candidate={svg,project,compile_ms:performance.now()-started};

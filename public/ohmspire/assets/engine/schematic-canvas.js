@@ -1,5 +1,6 @@
 'use strict';
 /* Presentation only: the exact admitted SVG remains untouched. */
+const views=globalThis.__schematicViews??=[null,null];
 globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   const toolbar=document.createElement('div');
   toolbar.className='schematic-toolbar';
@@ -33,6 +34,8 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
       layer.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
       const value=Math.round(100*scale/fit)+'%';
       if(percent.value!==value) percent.value=value;
+      // While editing, remember the view so the redraw after each edit keeps the same zoom and spot.
+      if(fit&&extent?.editing)views[expanded?1:0]={ratio:scale/fit,cx:(w/2-x)/scale,cy:(h/2-y)/scale,atFit};
     });
   }
   function constrain(){
@@ -53,6 +56,7 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   function measure(){
     if(!host.isConnected || !host.clientWidth)return;
     const editingNow=!!host.closest('.editing-big');
+    if(!editingNow)views[expanded?1:0]=null;
     if(extent&&extent.editing!==editingNow){extent=null;w=0;atFit=true;}
     if(!extent){
       const b=diagram.getBBox();
@@ -79,7 +83,12 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
     const old=fit, priorCenter=old?[(w/2-x)/scale,(h/2-y)/scale]:null;
     w=viewW;h=viewH;
     fit=Math.min((w-28)/(extent.right-extent.left),(h-28)/(extent.bottom-extent.top));
-    if(atFit||!old) center();
+    const kept=!old&&extent.editing?views[expanded?1:0]:null;
+    if(kept&&!kept.atFit){
+      scale=clamp(kept.ratio,.5,6)*fit;atFit=false;
+      x=w/2-kept.cx*scale;y=h/2-kept.cy*scale;
+      constrain();paint();
+    }else if(atFit||!old) center();
     else{
       scale=clamp(scale/old,.5,6)*fit;
       x=w/2-priorCenter[0]*scale;y=h/2-priorCenter[1]*scale;

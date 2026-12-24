@@ -101,7 +101,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       expected.push({reference:p.ref,kind:Object.hasOwn(special,p.type)?special[p.type]:p.type,value,
         model_parameters:null,part_number:part,pins});
     }
-    insist(grounds===1&&netMap.has(reference)&&[...netMap.values()].every(rows=>rows.some(r=>r.component_ref!==rows[0].component_ref)),'Missing reference or dangling net');
+    insist(grounds>=1&&netMap.has(reference)&&[...netMap.values()].every(rows=>rows.some(r=>r.component_ref!==rows[0].component_ref)),'Missing reference or dangling net');
     const reachable=new Set(['0']);
     for(const _ of expected)for(const part of graph.components){
       const nets=Object.values(part.pins);

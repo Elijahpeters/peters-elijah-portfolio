@@ -190,7 +190,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(app.dataset.wire==='on'){
       for(const pin of pinSpots(svg)){
         const d=Math.hypot(p.x-pin.x,p.y-pin.y);
-        if(d<=Math.max(55,26/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+        if(d<=Math.max(55,40/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
       }
       // Not on a pin: a wire can end anywhere on another wire.
       return best??nearWire(svg,p);
@@ -201,7 +201,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       for(const pin of pinSpots(svg)){
         if(!loose.has(pin.ref+'.'+pin.pin))continue;
         const d=Math.hypot(p.x-pin.x,p.y-pin.y);
-        if(d<=Math.max(45,22/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+        if(d<=Math.max(45,34/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
       }
       if(best)return best;
     }
@@ -237,7 +237,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           dist=Math.min(dist,distance(a.x,a.y,b.x,b.y));a=b;
         }
       }
-      if(dist<Math.max(35,16/perUnit(svg))&&(!near||dist<near.d))near={kind:'net',id:w.dataset.wire,d:dist};
+      if(dist<Math.max(35,28/perUnit(svg))&&(!near||dist<near.d))near={kind:'net',id:w.dataset.wire,d:dist};
     }
     return near;
   }
@@ -640,7 +640,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const used=new Set([...graph.components.flatMap(p=>Object.values(p.pins)),...extra]);
     let k=1;while(used.has('NC_'+k))k++;return 'NC_'+k;
   }
-  function draftProblems(graph){
+  function draftProblems(graph,layout){
     const parts=graph.components,out=[];
     if(!parts.some(p=>p.type!=='ground'))out.push({kind:'empty'});
     const hasGround=parts.some(p=>p.type==='ground');
@@ -648,6 +648,19 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const count=new Map();
     for(const p of parts)for(const n of Object.values(p.pins))count.set(n,(count.get(n)??0)+1);
     for(const p of parts)for(const [pin,n] of Object.entries(p.pins))if((count.get(n)??0)<2)out.push({kind:'loose',ref:p.ref,type:p.type,pin});
+    // Several ground symbols: each part's 0 V pins wire to the nearest one, the same rule the drawing uses,
+    // so a ground symbol with no part near it on 0 V is still loose.
+    const grounds=parts.filter(p=>p.type==='ground');
+    if(grounds.length>1&&layout?.placements){
+      const used=new Set();
+      for(const p of parts){
+        if(p.type==='ground'||!Object.values(p.pins).includes('0')||!layout.placements[p.ref])continue;
+        const [x,y]=layout.placements[p.ref];let best=null;
+        for(const g of grounds){const at=layout.placements[g.ref];if(!at)continue;const d=Math.abs(at[0]-x)+Math.abs(at[1]-y);if(!best||d<best.d)best={d,ref:g.ref};}
+        if(best)used.add(best.ref);
+      }
+      for(const g of grounds)if(!used.has(g.ref))out.push({kind:'loose',ref:g.ref,type:'ground',pin:'REF'});
+    }
     if(hasGround){
       const reach=new Set(['0']);
       for(const _ of parts)for(const p of parts){const n=Object.values(p.pins);if(n.some(k=>reach.has(k)))n.forEach(k=>reach.add(k));}
@@ -681,7 +694,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const label=layout.label_at?.[ref], place=layout.placements?.[ref];
     if(!label||!place)return;
     try{
-      const draft=draftProblems(graph).length>0;
+      const draft=draftProblems(graph,layout).length>0;
       const tries=[[...label]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y]));
       const signal=new AbortController().signal;let best=null;
       for(const at of tries){
@@ -710,7 +723,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       for(const dispose of stop)dispose();
       stop=[];
       show(result,true);
-      admitted={...result,draft:true,problems:draftProblems(graph),example:row.example,status:row.status,canSimulate:false,analysisNote:''};
+      admitted={...result,draft:true,problems:draftProblems(graph,layout),example:row.example,status:row.status,canSimulate:false,analysisNote:''};
       app.dataset.revision=result.revision;app.dataset.integrity='draft';menu.hidden=true;
       resetSimulation();
       reason.textContent='Finish the circuit to simulate';
@@ -721,7 +734,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }finally{if(tuning===controller)tuning=null;}
   }
   async function applyOnce(row,{graph,layout,relayout,rerun,fail,record=true,draft=false}){
-    if(draft&&draftProblems(graph).length)return drawDraft(row,{graph,layout,record,fail});
+    if(draft&&draftProblems(graph,layout).length)return drawDraft(row,{graph,layout,record,fail});
     const id=epoch, live=()=>id===epoch&&admitted===row;
     const controller=tuning=new AbortController();
     try{
@@ -949,7 +962,6 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const type=String(request.type??''), value=String(request.value??'').trim();
       const pins=Object.keys(symbols[type]?.pins??{});
       if(!pins.length)return editState('failed',{op,message:'Studio can’t draw that kind of part yet.'});
-      if(type==='ground'&&graph.components.some(p=>p.type==='ground'))return editState('failed',{op,message:'The drawing already has its ground symbol. Wire pins to it, or click a pin and then the ground symbol’s pin.'});
       if(type!=='ground'&&!value)return editState('failed',{op,message:'Give the new part a value first.'});
       const x=Math.round(Number(request.x)/50)*50, y=Math.round(Number(request.y)/50)*50;
       if(!Number.isFinite(x)||!Number.isFinite(y))return;
@@ -960,7 +972,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(graph.components.length>=24)return editState('failed',{op,message:'A drawing can hold up to 24 parts.'});
       const taken=new Set(graph.components.map(p=>p.ref.toUpperCase()));
       let newRef='GND';
-      if(type!=='ground'){let k=1;while(taken.has((stems[type]+k).toUpperCase()))k++;newRef=stems[type]+k;}
+      if(type==='ground'){let k=2;while(taken.has(newRef))newRef='GND'+k++;}
+      else{let k=1;while(taken.has((stems[type]+k).toUpperCase()))k++;newRef=stems[type]+k;}
       const fresh={ref:newRef,type,value:type==='ground'?'0 V':value,pins:{}};
       for(const p of pins){fresh.pins[p]=type==='ground'?'0':freshLoose(graph,Object.values(fresh.pins));}
       graph.components.push(fresh);

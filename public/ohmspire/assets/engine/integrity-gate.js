@@ -317,7 +317,11 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       fail(expected.size===1&&(!declared||expected.has(declared)),'Short, unanchored island or mislabeled conductor');
       const net=[...expected][0];
       if(!owners.has(net))owners.set(net,i);
-      else fail(declared===net&&marked.get(owners.get(net))===net,'Unintended open between geometrical islands');
+      // Each ground symbol is its own island on the 0 V node, like a ground in any SPICE editor.
+      else{
+        const grounded=j=>islands[j].some(t=>byRef.get(t.ref)?.type==='ground');
+        fail(declared===net&&marked.get(owners.get(net))===net||net===circuit.ground_net&&grounded(i)&&grounded(owners.get(net)),'Unintended open between geometrical islands');
+      }
       if(!resolved.has(net))resolved.set(net,[]);
       resolved.get(net).push(...terminalList.map(p=>p.identity));
     }
