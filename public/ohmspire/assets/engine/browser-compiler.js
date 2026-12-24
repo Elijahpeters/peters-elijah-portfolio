@@ -19,6 +19,8 @@ const name = s => typeof s==='string'&&/^[A-Z][A-Z0-9_]{0,23}(?![\s\S])/.test(s)
 const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>Number.isInteger(x)&&lo<=x&&x<=hi&&x%grid===0),'Invalid coordinates or sheet limits');
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
+// An LED may carry its rating, for example Red LED 2 V 20 mA.
+const ratedLed=(v=>{const m=/^(?:(Red|Yellow|Green|Blue|White) )?(?:(\d{1,2}(?:\.\d{1,2})?) V )?LED(?: (\d{1,2}(?:\.\d{1,2})?) V)?(?: (\d{1,4}) mA)?$/.exec(v);if(!m||(m[2]&&m[3]))return false;const V=m[2]??m[3],I=m[4];return(V===undefined||(+V>=1.5&&+V<=24))&&(I===undefined||(+I>=1&&+I<=1000));});
 const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'};
 // Pins that may be left unconnected on a real board: an unused relay or switch contact, a 555 control pin.
 const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']};
@@ -139,7 +141,7 @@ function validateElectricalGraph(graph,bank,draft=false){
     require(refName(ref)&&!foldedRefs.has(ref.toUpperCase()),'Invalid or repeated designator');refs.add(ref);foldedRefs.add(ref.toUpperCase());
     require(typeof type==='string'&&hasOwn(bank,type),'Unsupported component type');
     require(typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%:-]{0,23}(?![\s\S])/.test(value)&&value===value.trim(),'Invalid component value text');
-    require(!hasOwn(fixed,type)||fixed[type]===value,'Unverified part or mismatched symbol descriptor');
+    require(!hasOwn(fixed,type)||fixed[type]===value||type==='led'&&ratedLed(value),'Unverified part or mismatched symbol descriptor');
     require(!hasOwn(stimuli,type)||new RegExp('^'+stimuli[type]+'(?![\\s\\S])','u').test(value),'Unsupported stimulus or motor label');
     fields(pins,Object.keys(bank[type].pins));
     const nets=Object.values(pins);

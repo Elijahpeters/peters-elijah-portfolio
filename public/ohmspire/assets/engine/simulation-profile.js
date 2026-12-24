@@ -147,6 +147,24 @@ const settings={
 };
 // A generic Zener breaks down at its labelled voltage at 5 mA; 1.8 to 30 V.
 const zenerValue=/^(\d{1,2}(?:\.\d{1,2})?) V Zener$/;
+// A rated LED, for example Red LED 2 V 20 mA, 5 V LED or Blue LED 3.2 V 20 mA. The colour sets the
+// usual forward voltage when none is given. A 5 V or 12 V LED has its series resistor built in, so its
+// junction keeps the colour's voltage and the rest drops across that resistor at the rated current.
+const ledColours={Red:2,Yellow:2.1,Green:2.2,Blue:3.2,White:3.2};
+const ledValue=/^(?:(Red|Yellow|Green|Blue|White) )?(?:(\d{1,2}(?:\.\d{1,2})?) V )?LED(?: (\d{1,2}(?:\.\d{1,2})?) V)?(?: (\d{1,4}) mA)?$/;
+function ledRating(value){
+  const m=ledValue.exec(value);
+  if(!m||(m[2]&&m[3]))return null;
+  const colour=m[1]??'Red',v=m[2]??m[3],mA=m[4]??'20';
+  const volts=v===undefined?ledColours[colour]:+v,amps=+mA/1000;
+  if(!(volts>=1.5&&volts<=24&&amps>=0.001&&amps<=1))return null;
+  const junction=volts>=4?ledColours[colour]:volts, rs=volts>=4?Math.max(2,(volts-junction)/amps):2;
+  const vj=junction-amps*(volts>=4?0:rs), is=1e-18, n=vj/(0.025865*Math.log(amps/is+1));
+  const name='DL'+Math.round(junction*100)+'X'+Math.round(amps*1e4)+'X'+Math.round(rs*10);
+  return {colour,volts,amps,builtIn:volts>=4?Math.round(rs):0,name,
+    model:'.model '+name+' D(IS=1e-18 N='+n.toFixed(4)+' RS='+(+rs.toFixed(3))+' BV=5 IBV=10u CJO=30p)'};
+}
+globalThis.ohmspireLedRating=ledRating;
 const zenerModel=v=>['DZ'+String(v).replace('.','V'),'.model DZ'+String(v).replace('.','V')+' D(IS=1e-12 N=1.3 RS=2 BV='+v+' IBV=5m CJO=60p)'];
 /*
  * Part-number models from openjellybean 0.7.0, exact source:
@@ -425,6 +443,9 @@ function compileGeneric(graph,reject){
       const m=zenerValue.exec(r.value);
       amount=m?+m[1]:null;
       if(amount===null||amount<1.8||amount>30)return reject(r.ref+' needs a Zener voltage from 1.8 to 30 V');
+    }else if(t==='led'&&r.value!=='LED'){
+      amount=ledRating(r.value);
+      if(!amount)return reject(r.ref+' needs an LED rating from 1.5 to 24 V and 1 to 1000 mA, written like "Red LED 2 V 20 mA"');
     }else if(r.value!==(settings[t]??blocks[t])?.[0])return reject('no supported simulation model for '+r.ref+' at its specified value');
     parts.push({r,t,ports,amount});
   }
@@ -580,13 +601,14 @@ function compileGeneric(graph,reject){
     if(Object.hasOwn(settings,t)){
       const fitted=fittedFor(r);
       const [,genericName,genericDefinition]=settings[t];
-      const model=fitted?.[1]??genericName;
-      models.set(model,fitted?.[2]??[genericDefinition]);
+      const rated=t==='led'&&amount?amount:null;
+      const model=fitted?.[1]??rated?.name??genericName;
+      models.set(model,fitted?.[2]??(rated?[rated.model]:[genericDefinition]));
       if(t==='npn'||t==='pnp')lines.push('Q'+name+' '+[p.C,p.B,p.E].map(node).concat(model).join(' '));
       else if(t==='njfet'||t==='pjfet')lines.push('J'+name+' '+[p.D,p.G,p.S].map(node).concat(model).join(' '));
       else if(t==='pmos'||t==='nmos')lines.push('M'+name+' '+[p.D,p.G,p.S,p.S].map(node).concat(model,'W=1m L=10u').join(' '));
       else lines.push('D'+name+' '+[p.A,p.K].map(node).concat(model).join(' '));
-      notes.add(fitted?describeFit(r):t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t.endsWith('jfet')?'generic JFET, 2 V pinch-off, about 5 mA at zero gate voltage':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
+      notes.add(fitted?describeFit(r):rated?name+': '+rated.colour.toLowerCase()+' LED, '+(rated.builtIn?rated.volts+' V type with a built-in '+rated.builtIn+' Ω resistor':'about '+rated.volts+' V')+' at '+Math.round(rated.amps*1000)+' mA':t==='npn'||t==='pnp'?'generic BJT':t.endsWith('mos')?'generic MOSFET':t.endsWith('jfet')?'generic JFET, 2 V pinch-off, about 5 mA at zero gate voltage':t==='led'?'generic red LED, about 1.9 V at 10 mA':'generic diode');
     }else if(switchTypes.has(t)){
       // Each contact is an ngspice switch behind a 0 V sense source; hidden
       // control sources follow the schedule. 0.01 Ω closed, 1 GΩ open.
@@ -829,8 +851,8 @@ function wiringFault(rows){
 }
 globalThis.studioWiringFault=wiringFault;
 globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
-  const fault=wiringFault(graph?.components);
-  if(fault){explain(fault);return null;}
+  // A diode with nothing to limit its current is still simulated: the run shows it burning out,
+  // as it would on the bench. The page warns about it before Simulate.
   const analysis=admit(graph,reason=>{explain(reason);return null;});
   if(!analysis)return null;
   const deck=()=>analysis.deck??makeDeck(graph);

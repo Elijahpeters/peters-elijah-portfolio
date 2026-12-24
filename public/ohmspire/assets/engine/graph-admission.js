@@ -7,6 +7,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
   const dimensions={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
   const special={diode:'unmodelled_rectifier',schottky:'unmodelled_schottky',vac:'bench_sinusoidal_stimulus',pulse:'bench_pulse_stimulus'};
+  // An LED may carry its rating: colour, forward voltage and current, for example Red LED 2 V 20 mA.
+  const ratedLed=(v=>{const m=/^(?:(Red|Yellow|Green|Blue|White) )?(?:(\d{1,2}(?:\.\d{1,2})?) V )?LED(?: (\d{1,2}(?:\.\d{1,2})?) V)?(?: (\d{1,4}) mA)?$/.exec(v);if(!m||(m[2]&&m[3]))return false;const V=m[2]??m[3],I=m[4];return(V===undefined||(+V>=1.5&&+V<=24))&&(I===undefined||(+I>=1&&+I<=1000));});
   const descriptions={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'};
   const stimulus={vac:/^\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/,
     pulse:/^\d{1,9}(?:\.\d{1,8})? to \d{1,9}(?:\.\d{1,8})? V$/,
@@ -54,7 +56,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         typeof p.type==='string'&&Object.hasOwn(bank,p.type)&&typeof p.value==='string'&&
         /^[A-Za-z0-9][A-Za-z0-9 µΩ().+/_%:-]{0,23}$/.test(p.value)&&p.value===p.value.trim(),'Invalid designator, symbol or component value');
       insist(!Object.hasOwn(p,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet','1N4733A':'zener','1N4742A':'zener','BZX79C3V3':'zener','BZX79C4V7':'zener','BZX79C5V1':'zener','BZX79C5V6':'zener','BZX79C6V2':'zener','BZX79C9V1':'zener','BZX79C12':'zener','BZX79C15':'zener'}[p.modelPart]===p.type),'Unsupported part-specific simulation model');
-      insist(!Object.hasOwn(descriptions,p.type)||p.value===descriptions[p.type],'Unverified part or mismatched symbol descriptor');
+      insist(!Object.hasOwn(descriptions,p.type)||p.value===descriptions[p.type]||p.type==='led'&&ratedLed(p.value),'Unverified part or mismatched symbol descriptor');
       insist(!Object.hasOwn(stimulus,p.type)||stimulus[p.type].test(p.value),'Unsupported stimulus or motor label');
       insist(!(Object.hasOwn(p,'pulsePeriodUs')&&(p.type!=='pulse'||p.heldStep===true||!Number.isInteger(p.pulsePeriodUs)||p.pulsePeriodUs<101||p.pulsePeriodUs>100000||(p.pulseHighUs??Math.floor(p.pulsePeriodUs/2))>= p.pulsePeriodUs)),'Invalid pulse period');
       insist(!Object.hasOwn(p,'pulseHighUs')||p.type==='pulse'&&Number.isInteger(p.pulseHighUs)&&p.pulseHighUs>=100&&p.pulseHighUs<=50000,'Invalid custom pulse high time');

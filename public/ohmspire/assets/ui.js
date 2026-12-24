@@ -258,6 +258,14 @@ if(box&&go&&out&&app){
   if(Object.hasOwn(units,part.type)){
    return new RegExp(String.raw`^-?\d+(?:\.\d+)? [kmµn]?`+units[part.type]+'$').test(value)?value:null;
   }
+  if(part.type==='led'){
+   // An LED's rating in any order and case: "5v led", "red 2v 20ma", "LED 3.2 V 20 mA".
+   const t=value.toLowerCase();if(!/\bled\b/.test(t)&&!/\d/.test(t))return null;
+   const colour=t.match(/\b(red|yellow|green|blue|white)\b/)?.[1], v=t.match(/(\d{1,2}(?:\.\d{1,2})?) ?v\b/)?.[1], ma=t.match(/(\d{1,4}) ?ma\b/)?.[1];
+   if(t.replace(/\b(red|yellow|green|blue|white|led)\b|\d{1,2}(?:\.\d{1,2})? ?v\b|\d{1,4} ?ma\b/g,'').trim())return null;
+   const out=(colour?colour[0].toUpperCase()+colour.slice(1)+' ':'')+'LED'+(v?' '+(+v)+' V':'')+(ma?' '+(+ma)+' mA':'');
+   return out==='LED'||globalThis.ohmspireLedRating?.(out)?out:null;
+  }
   if(part.type==='vac')return /^-?\d{1,9}(?:\.\d{1,8})? m?V (?:peak|RMS)$/.test(value)?value:null;
   if(part.type==='ldr')return /^LDR at \d{1,5}(?:\.\d{1,2})? lux$/.test(value)?value:null;
   if(part.type==='ntc')return /^\d{1,4}(?:\.\d{1,3})? [kM]?Ω NTC at -?\d{1,3}(?:\.\d)? degC$/.test(value)?value:null;
@@ -1040,6 +1048,49 @@ if(app&&card&&runBtn){
   if(!box){box=document.createElement('div');box.id='sim-polarity';box.className='sim-polarity';box.setAttribute('role','status');$('sim-msg').after(box);}
   box.replaceChildren(...notes.map(t=>{const q=document.createElement('p');q.textContent=t;return q;}));
  }
+ // Part check after each run: a part pushed past its rating is drawn burnt (a flash, then
+ // charred with smoke rising) or hot (a glowing pulse), and listed under the graph with why.
+ function clearBurn(){
+  for(const g of document.querySelectorAll('.ss-symbols>g.is-burnt,.ss-symbols>g.is-hot'))g.classList.remove('is-burnt','is-hot');
+  for(const g of document.querySelectorAll('.burn-fx'))g.remove();
+  $('sim-burn')?.remove();
+ }
+ function showBurn(run){
+  clearBurn();
+  if(typeof globalThis.ohmspireBurnCheck!=='function'||!drawnParts)return;
+  let res=null;try{res=globalThis.ohmspireBurnCheck({graph:{components:drawnParts},probe:run.probe,probes:run.probes});}catch{res=null;}
+  if(!res)return;
+  const box=document.createElement('div');box.id='sim-burn';box.className='sim-burn';box.setAttribute('role','status');
+  const head=document.createElement('p');head.className='sim-burn-head';
+  head.textContent=res.parts.length?(res.parts.filter(p=>p.state==='burnt').length?'Part check: something burnt':'Part check: running hot'):'Part check: every part is within its rating ('+res.checked+' checked)';
+  box.append(head);
+  if(res.parts.length){const ul=document.createElement('ul');
+   for(const q of res.parts){const li=document.createElement('li');li.className='is-'+q.state;li.textContent=q.text;ul.append(li);}
+   box.append(ul);}
+  ($('sim-polarity')??$('sim-msg')).after(box);
+  const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for(const svg of document.querySelectorAll('#schematic svg')){
+   const ns=svg.namespaceURI;
+   for(const q of res.parts){
+    const g=svg.querySelector('.ss-symbols>g[data-ref="'+q.ref+'"]');if(!g)continue;
+    g.classList.add(q.state==='burnt'?'is-burnt':'is-hot');
+    const m=(g.getAttribute('transform')??'').match(/-?\d+(?:\.\d+)?/g)?.map(Number);if(!m||m.length<6)continue;
+    const [x,y]=[m[4],m[5]];
+    const fx=document.createElementNS(ns,'g');fx.setAttribute('class','burn-fx is-'+q.state+(calm?' is-calm':''));fx.setAttribute('pointer-events','none');
+    if(q.state==='burnt'){
+     const flash=document.createElementNS(ns,'circle');for(const [k,v] of Object.entries({cx:x,cy:y,r:140,class:'burn-flash'}))flash.setAttribute(k,v);fx.append(flash);
+     for(let i=0;i<4;i++){const c=document.createElementNS(ns,'circle');
+      for(const [k,v] of Object.entries({cx:x-45+i*30,cy:y-60,r:26+i*4,class:'burn-smoke','style':'animation-delay:'+(i*0.55).toFixed(2)+'s'}))c.setAttribute(k,v);fx.append(c);}
+    }
+    const w=q.state==='burnt'?190:150, tag=document.createElementNS(ns,'g');tag.setAttribute('class','burn-tag');
+    const r=document.createElementNS(ns,'rect'), t=document.createElementNS(ns,'text');
+    for(const [k,v] of Object.entries({x:x-w/2,y:y-210,width:w,height:62,rx:14}))r.setAttribute(k,v);
+    for(const [k,v] of Object.entries({x,y:y-164,'text-anchor':'middle'}))t.setAttribute(k,v);
+    t.textContent=q.state==='burnt'?'Burnt':'Hot';tag.append(r,t);fx.append(tag);
+    svg.append(fx);
+   }
+  }
+ }
  function traces(hit){
   const {probe,probes}=lastRun, col=i=>probe.columns[probes.list[i].name], zero=probe.time.map(()=>0);
   const node=n=>n==='0'?zero:Object.hasOwn(probes.nets,n)?col(probes.nets[n]):null;
@@ -1153,6 +1204,7 @@ if(app&&card&&runBtn){
   if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
   lastRun={revision:out.revision,runId:out.runId,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
   showPolarity(lastRun);
+  showBurn(lastRun);
   picked=null;pickBox.hidden=true;shown=[];active=null;colourNext=0;listParts();
   if(keepPick){const k=keepPick;keepPick=null;showPick(k);}
   if(liveNoteText.startsWith('Running'))liveNote('Updated. The graph shows the new run.');
@@ -1309,7 +1361,7 @@ if(app&&card&&runBtn){
     row.append(name,pick);wires.append(row);
    }
    if(wires.children.length)editBox.append(wires);
-   if(!['bridge','opamp','diode','schottky','led','npn','pnp','nmos','pmos','njfet','pjfet','ground'].includes(part.type)){
+   if(!['bridge','opamp','diode','schottky','npn','pnp','nmos','pmos','njfet','pjfet','ground'].includes(part.type)){
     const form=document.createElement('form');form.className='edit-value';
     const id='edit-value-'+part.ref;
     const lab=document.createElement('label');lab.htmlFor=id;lab.textContent='Value';
@@ -1352,7 +1404,7 @@ if(app&&card&&runBtn){
   if(drawnDraft?.problems?.length)editBox.append(renderProblems());
  }
  const partDefaults={resistor:'1 kΩ',capacitor:'10 µF',ecap:'100 µF',inductor:'1 mH',pot:'10 kΩ at 50%',ldr:'LDR at 100 lux',ntc:'10 kΩ NTC at 50 degC',
-  diode:'Silicon diode',schottky:'Schottky',led:'LED',zener:'5.1 V Zener',npn:'NPN BJT',pnp:'PNP BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',
+  diode:'Silicon diode',schottky:'Schottky',led:'Red LED 2 V 20 mA',zener:'5.1 V Zener',npn:'NPN BJT',pnp:'PNP BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',
   njfet:'N-channel JFET',pjfet:'P-channel JFET',vdc:'5 V',vac:'5 V peak',battery:'9 V',isrc:'1 mA',switch:'Closed',pbno:'Released',pbnc:'Released',
   relay:'12 V relay',lamp:'12 V 5 W',buzzer:'5 V 30 mA buzzer',motor:'12 V motor',xfmr:'2:1',bridge:'Bridge rectifier',opamp:'Ideal op-amp',
   lm358:'LM358',tl072:'TL072',ne555:'NE555',vreg:'7805',lm317:'LM317',not:'SN74LVC1G04',schmitt:'SN74LVC1G14',and:'SN74LVC1G08',or:'SN74LVC1G32',nand:'SN74LVC1G00',nor:'SN74LVC1G02',xor:'SN74LVC1G86'};
@@ -1484,7 +1536,8 @@ if(app&&card&&runBtn){
  // Placing a part from the palette: the drawing reports where it was tapped, on its own grid.
  app.addEventListener('studio:place-at',e=>{
   if(!editing||!placeType||editBusy)return;
-  const type=placeType,value=type==='ground'?'0 V':(partDefaults[type]??'');
+  const type=placeType;let value=type==='ground'?'0 V':(partDefaults[type]??'');
+  if(type==='led')value=globalThis.ohmspireStudioText?.editValue({type:'led',value:'LED'},value)??value;
   setPlace(null);
   app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'add-at',type,value,x:e.detail.x,y:e.detail.y}}));
  });
@@ -1550,7 +1603,7 @@ if(app&&card&&runBtn){
   else if(d.phase==='failed'){liveRun=false;keepPick=null;liveNote(d.message);}
  });
  function discardTrace(){
-  lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();$('sim-polarity')?.remove();
+  lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();$('sim-polarity')?.remove();clearBurn();
   app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
   const chart=$('sim-chart');chart.onpointermove=chart.onpointerleave=null;
  }

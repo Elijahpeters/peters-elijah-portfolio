@@ -679,7 +679,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       resetSimulation();
       reason.textContent=canSimulate?'Ready to simulate':unavailable;
       const fault=globalThis.studioWiringFault?.(result.project.design_inputs.components);
-      status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
+      status.textContent=fault?'Warning: '+fault+'. Simulate shows what that does to the parts.':
         checkedText+' '+(canSimulate?'Ready to simulate.'+(analysisNote?' '+analysisNote:''):unavailable);
       updateWaveExport('not_run',canSimulate?undefined:unavailable);
       announce();
@@ -870,7 +870,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
       reason.textContent=selected?'Ready to simulate':unavailable;
       const fault=globalThis.studioWiringFault?.(result.project.design_inputs.components);
-      if(row.status)row.status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
+      if(row.status)row.status.textContent=fault?'Warning: '+fault+'. Simulate shows what that does to the parts.':
         checkedText+(selected?(admitted.analysisNote?' '+admitted.analysisNote:''):' '+unavailable);
       updateWaveExport('not_run',selected?undefined:unavailable);
       announce();
@@ -1110,8 +1110,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(!pins||!Array.isArray(nets)||nets.length!==2||nets[0]===nets[1]||!nets.every(n=>typeof n==='string'&&/^(?:0|[A-Z][A-Z0-9_]{0,15})$/.test(n)))
           return editState('failed',{op,message:'Pick two different nodes for the new part.'});
         fresh={ref:'',type:request.type,value:String(request.value??'').trim(),pins:{[pins[0]]:nets[0],[pins[1]]:nets[1]}};
-        const fixed={diode:'Silicon diode',led:'LED',schottky:'Schottky'}[request.type];
+        const fixed={diode:'Silicon diode',schottky:'Schottky'}[request.type];
         if(fixed)fresh.value=fixed;
+        if(request.type==='led'&&!globalThis.ohmspireLedRating?.(fresh.value))fresh.value='LED';
         if(!fresh.value)return editState('failed',{op,message:'Give the new part a value, for example 1 kΩ.'});
       }
       // Next free name with the part's own letter.
