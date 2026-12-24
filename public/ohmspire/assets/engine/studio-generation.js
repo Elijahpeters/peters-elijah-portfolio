@@ -112,7 +112,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       startFlow();
       const message=get('series-status').textContent;
       reason.textContent=phase==='running'?'Simulation running':'Ready to simulate';
-      if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
+      if(!row.status){}else if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
       else row.status.textContent=checkedText+(row.analysisNote?' '+row.analysisNote:'');
       app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
     }
@@ -189,7 +189,18 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         const d=Math.hypot(p.x-pin.x,p.y-pin.y);
         if(d<=55&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
       }
-      return best;
+      // Not on a pin: a wire can end anywhere on another wire.
+      return best??nearWire(svg,p);
+    }
+    // While editing, an open pin ring starts a wire when tapped.
+    if(app.classList.contains('editing-big')){
+      const loose=new Set((admitted?.problems??[]).filter(q=>q.kind==='loose').map(q=>q.ref+'.'+q.pin));
+      for(const pin of pinSpots(svg)){
+        if(!loose.has(pin.ref+'.'+pin.pin))continue;
+        const d=Math.hypot(p.x-pin.x,p.y-pin.y);
+        if(d<=45&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+      }
+      if(best)return best;
     }
     for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
       const body=symbols[g.dataset.kind]?.body, m=g.getAttribute('transform')?.match(/-?\d+/g)?.map(Number);
@@ -202,6 +213,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       }
     }
     if(best)return best;
+    return nearWire(svg,p);
+  }
+  function nearWire(svg,p){
     let near=null;
     for(const w of svg.querySelectorAll('.ss-wires > [data-wire]')){
       const distance=(a,b,c,d)=>{
@@ -240,12 +254,17 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const ns='http://www.w3.org/2000/svg';
     for(const svg of drawings){
       svg.querySelector('.pin-marks')?.remove();
-      if(app.dataset.wire!=='on')continue;
+      const wiring=app.dataset.wire==='on', editing=app.classList.contains('editing-big');
+      // An open pin end shows as a ring while editing, like an unconnected pin in a SPICE editor.
+      const loose=new Set((admitted?.problems??[]).filter(q=>q.kind==='loose').map(q=>q.ref+'.'+q.pin));
+      if(!wiring&&!(editing&&loose.size))continue;
       const g=document.createElementNS(ns,'g');g.setAttribute('class','pin-marks');g.setAttribute('aria-hidden','true');
       for(const spot of pinSpots(svg)){
+        const open=loose.has(spot.ref+'.'+spot.pin);
+        if(!wiring&&!open)continue;
         const c=document.createElementNS(ns,'circle');
         c.setAttribute('cx',String(spot.x));c.setAttribute('cy',String(spot.y));c.setAttribute('r','20');
-        c.setAttribute('class','pin-mark'+(wireFrom&&wireFrom.ref===spot.ref&&wireFrom.pin===spot.pin?' is-from':''));
+        c.setAttribute('class','pin-mark'+(open?' is-loose':'')+(wireFrom&&wireFrom.ref===spot.ref&&wireFrom.pin===spot.pin?' is-from':''));
         g.append(c);
       }
       svg.append(g);
@@ -274,7 +293,14 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     stop.push(mountSchematicCanvas(schematic.querySelector('.drawing'),diagram));
     stop.push(mountSchematicCanvas(schematic.querySelector('.zoom-stage'),zoomed,true));
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]])
-      host.addEventListener('schematic:tap',({detail})=>{const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
+      host.addEventListener('schematic:tap',({detail})=>{
+        // Placing a part from the palette: report the tapped spot in drawing units.
+        if(app.dataset.place==='on'){
+          const ctm=svg.getScreenCTM?.();if(!ctm)return;
+          const q=new DOMPoint(detail.x,detail.y).matrixTransform(ctm.inverse());
+          app.dispatchEvent(new CustomEvent('studio:place-at',{detail:{x:q.x,y:q.y}}));return;
+        }
+        const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
     // While editing, a part can be dragged to a new spot; it snaps to the 50-unit grid.
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]]){
       let held=null;
@@ -304,7 +330,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       diagram.classList.add('drawing-reveal');
       setTimeout(()=>diagram.classList.remove('drawing-reveal'),1600);
     }
-    const nets=[...new Set(row.project.design_inputs.components.flatMap(part=>Object.values(part.pins)))].filter(n=>n!=='0');
+    const nets=[...new Set(row.project.design_inputs.components.flatMap(part=>Object.values(part.pins)))].filter(n=>n!=='0'&&!/^NC_\d+$/.test(n));
     if(nets.length){
       const bar=document.createElement('div');bar.className='studio-probes';bar.setAttribute('aria-label','Schematic nodes');
       const label=document.createElement('span');label.textContent='Highlight node:';bar.append(label);
@@ -425,11 +451,12 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   // shown and simulated; otherwise the circuit on screen stays as it was.
   const liveKinds=new Set(['switch','pbno','pbnc','spdt','dpdt','pot']);
   function announce(){
+    pinMarks();
     const graph=admitted?.canSimulate?admitted.project.design_inputs:null;
     const parts=graph?graph.components.filter(p=>liveKinds.has(p.type)).map(p=>({ref:p.ref,type:p.type,value:p.value})):[];
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:parts.length?{parts}:null}));
     const all=admitted?admitted.project.design_inputs.components.filter(p=>p.type!=='ground').map(p=>({ref:p.ref,type:p.type,value:p.value,pins:{...p.pins}})):null;
-    app.dispatchEvent(new CustomEvent('studio:drawn',{detail:all?{parts:all}:null}));
+    app.dispatchEvent(new CustomEvent('studio:drawn',{detail:all?{parts:all,draft:admitted.draft?{problems:admitted.problems}:null,ground:admitted.project.design_inputs.components.some(p=>p.type==='ground')}:null}));
   }
   const tell=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:retune',{detail:{phase,...detail}}));
   // Every change to a drawn circuit, from a live control or the editor, goes
@@ -437,7 +464,89 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   // doesn't pass leaves the circuit exactly as it was.
   const snapshot=row=>({graph:structuredClone(row.project.design_inputs),layout:structuredClone(row.project.layout)});
   const editState=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:edit',{detail:{phase,canUndo:history.length>0,canRedo:future.length>0,...detail}}));
-  async function apply(row,{graph,layout,relayout,rerun,fail,record=true}){
+  // A draft is a circuit drawn by hand that isn't finished yet: loose pins, no ground,
+  // or parts not joined to the rest. It is shown and can be edited, but never simulated.
+  // Loose pins sit on nodes of their own named NC_1, NC_2…
+  const looseNet=/^NC_\d+$/;
+  function freshLoose(graph,extra=[]){
+    const used=new Set([...graph.components.flatMap(p=>Object.values(p.pins)),...extra]);
+    let k=1;while(used.has('NC_'+k))k++;return 'NC_'+k;
+  }
+  function draftProblems(graph){
+    const parts=graph.components,out=[];
+    if(!parts.some(p=>p.type!=='ground'))out.push({kind:'empty'});
+    const hasGround=parts.some(p=>p.type==='ground');
+    if(!hasGround)out.push({kind:'ground'});
+    const count=new Map();
+    for(const p of parts)for(const n of Object.values(p.pins))count.set(n,(count.get(n)??0)+1);
+    for(const p of parts)for(const [pin,n] of Object.entries(p.pins))if((count.get(n)??0)<2)out.push({kind:'loose',ref:p.ref,type:p.type,pin});
+    if(hasGround){
+      const reach=new Set(['0']);
+      for(const _ of parts)for(const p of parts){const n=Object.values(p.pins);if(n.some(k=>reach.has(k)))n.forEach(k=>reach.add(k));}
+      for(const p of parts)if(p.type!=='ground'&&!Object.values(p.pins).some(n=>reach.has(n)))out.push({kind:'island',ref:p.ref});
+    }
+    return out;
+  }
+  const svgTags=new Set(['svg','title','desc','g','line','path','text','tspan','circle','rect','polyline','polygon','ellipse']);
+  function parseDraft(text){
+    const root=new DOMParser().parseFromString(text,'image/svg+xml').documentElement;
+    if(root.localName!=='svg'||root.namespaceURI!=='http://www.w3.org/2000/svg')throw new Error('Studio couldn’t read that drawing');
+    for(const el of [root,...root.querySelectorAll('*')]){
+      if(!svgTags.has(el.localName))throw new Error('Studio couldn’t read that drawing');
+      for(const a of [...el.attributes])if(/^on|href/i.test(a.name)||/javascript:/i.test(a.value))el.removeAttribute(a.name);
+    }
+    return root;
+  }
+  const placeWhy=m=>/collision|intersects|crosses|obstructed|Overlapping|escapes|outside/i.test(m)?'there’s no room there; it would touch another part or wire':
+    /No readable label/.test(m)?'there’s no room for its label there':/both pins|has pins/.test(m)?m.replace(/\.$/,'').toLowerCase():'the drawing refused it ('+m.replace(/\.$/,'')+')';
+  let draftSeq=0;
+  // The drawing nudges a label off any wire it lands on, sometimes far from its part.
+  // Try it where it is, then beside the part on each side, and keep the spot it moves least from.
+  async function bestLabel(graph,layout,ref){
+    const label=layout.label_at?.[ref], place=layout.placements?.[ref];
+    if(!label||!place)return;
+    try{
+      const draft=draftProblems(graph).length>0;
+      const tries=[[...label]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y]));
+      const signal=new AbortController().signal;let best=null;
+      for(const at of tries){
+        const attempt=structuredClone(layout);attempt.label_at[ref]=[...at];
+        let c;try{c=await globalThis.compilePrivateSchematic(JSON.stringify({graph,layout:attempt}),signal,false,false,draft);}catch{continue;}
+        const m=String(c?.svg??'').match(new RegExp('data-label="'+ref+'"><text x="(-?\\d+)" y="(-?\\d+)"'));
+        if(!m)continue;
+        const drawn=[Number(m[1]),Number(m[2])], d=Math.hypot(drawn[0]-at[0],drawn[1]-at[1]);
+        if(!best||d<best.d)best={d,drawn};
+        // A small nudge where it was is fine; only look elsewhere when it lands far away.
+        if(best.d<=60)break;
+      }
+      if(best){label[0]=best.drawn[0];label[1]=best.drawn[1];}
+    }catch{}
+  }
+  async function drawDraft(row,{graph,layout,record=true,fail}){
+    const id=epoch, live=()=>id===epoch&&admitted===row;
+    const controller=tuning=new AbortController();
+    try{
+      let candidate;
+      try{candidate=await globalThis.compilePrivateSchematic(JSON.stringify({graph,layout}),controller.signal,false,false,true);}
+      catch(err){if(err?.name==='AbortError')throw err;throw new Error(fail.replace(/\.$/,'')+': '+placeWhy(String(err?.message||'')));}
+      if(!live())return null;
+      const result={svg:candidate.svg,project:candidate.project,root:parseDraft(candidate.svg),revision:'draft-'+(++draftSeq)};
+      if(record){history.push(snapshot(row));if(history.length>40)history.shift();future=[];}
+      for(const dispose of stop)dispose();
+      stop=[];
+      show(result,true);
+      admitted={...result,draft:true,problems:draftProblems(graph),example:row.example,status:row.status,canSimulate:false,analysisNote:''};
+      app.dataset.revision=result.revision;app.dataset.integrity='draft';menu.hidden=true;
+      resetSimulation();
+      reason.textContent='Finish the circuit to simulate';
+      if(row.status)row.status.textContent='This drawing isn’t finished yet, so Simulate waits. The editor lists what’s left to wire.';
+      updateWaveExport('not_run','Finish the circuit to simulate.');
+      announce();
+      return result;
+    }finally{if(tuning===controller)tuning=null;}
+  }
+  async function apply(row,{graph,layout,relayout,rerun,fail,record=true,draft=false}){
+    if(draft&&draftProblems(graph).length)return drawDraft(row,{graph,layout,record,fail});
     const id=epoch, live=()=>id===epoch&&admitted===row;
     const controller=tuning=new AbortController();
     try{
@@ -468,12 +577,12 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       stop=[];
       show(result,true);
       admitted={...result,example:row.example,status:row.status,canSimulate:Boolean(selected),analysisNote:selected?.note??''};
-      app.dataset.revision=result.revision;
+      app.dataset.revision=result.revision;app.dataset.integrity='valid';menu.hidden=false;
       resetSimulation();
       const unavailable='Simulation blocked: '+(blocker??'no supported analysis for this circuit')+'.';
       reason.textContent=selected?'Ready to simulate':unavailable;
       const fault=globalThis.studioWiringFault?.(result.project.design_inputs.components);
-      row.status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
+      if(row.status)row.status.textContent=fault?'The drawing matches this circuit, but the wiring is wrong: '+fault+'. Simulate stays off until it is fixed.':
         checkedText+(selected?(admitted.analysisNote?' '+admitted.analysisNote:''):' '+unavailable);
       updateWaveExport('not_run',selected?undefined:unavailable);
       announce();
@@ -514,7 +623,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const turn=a=>((a%360)+360)%360;
   async function edit(request){
     const row=admitted;
-    if(!row||app.dataset.integrity!=='valid')return;
+    if(!row||!['valid','draft'].includes(app.dataset.integrity))return;
     if(tuning){queued={kind:'edit',...request};return;}
     const {op,ref}=request;
     let graph=structuredClone(row.project.design_inputs), layout=structuredClone(row.project.layout);
@@ -527,13 +636,13 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       ({graph,layout}=step);record=false;
       fail='Studio couldn’t restore that step';
       try{
-        done=await apply(row,{graph:structuredClone(graph),layout:structuredClone(layout),relayout:true,rerun:'if-ran',fail,record:false});
+        done=await apply(row,{graph:structuredClone(graph),layout:structuredClone(layout),relayout:true,rerun:'if-ran',fail,record:false,draft:true});
         if(done){from.pop();to.push(snapshot(row));editState('done',{op});}
       }catch(err){editState('failed',{op,message:String(err?.message||fail).replace(/\.?$/,'.')});}
       finally{drain();}
       return;
     }
-    if(!part&&op!=='add'&&op!=='place')return;
+    if(!part&&!['add','place','add-at'].includes(op))return;
     if(op==='move'){
       // Arrow buttons move one grid step; a drag moves any whole number of steps.
       const step=v=>request.steps?Math.max(-40,Math.min(40,Math.round(Number(v)||0))):Math.sign(v||0);
@@ -542,23 +651,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       place[0]+=dx;place[1]+=dy;
       const label=layout.label_at?.[ref];if(label){label[0]+=dx;label[1]+=dy;}
       fail='There’s no room to move '+ref+' that way without touching another part or wire';
-      // The drawing nudges a label off any wire it lands on, sometimes far from its part.
-      // Try it where it was, then beside the part on each side, and keep the spot it moves least from.
-      if(label)try{
-        const tries=[[...label]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y]));
-        const signal=new AbortController().signal;let best=null;
-        for(const at of tries){
-          const attempt=structuredClone(layout);attempt.label_at[ref]=[...at];
-          let c;try{c=await globalThis.compilePrivateSchematic(JSON.stringify({graph,layout:attempt}),signal,false);}catch{continue;}
-          const m=String(c?.svg??'').match(new RegExp('data-label="'+ref+'"><text x="(-?\\d+)" y="(-?\\d+)"'));
-          if(!m)continue;
-          const drawn=[Number(m[1]),Number(m[2])], d=Math.hypot(drawn[0]-at[0],drawn[1]-at[1]);
-          if(!best||d<best.d)best={d,drawn};
-          // A small nudge where it was is fine; only look elsewhere when it lands far away.
-          if(best.d<=60)break;
-        }
-        if(best){label[0]=best.drawn[0];label[1]=best.drawn[1];}
-      }catch{}
+      if(label)await bestLabel(graph,layout,ref);
     }else if(op==='rotate'){
       if(!place)return;
       place[2]=turn(place[2]+90);
@@ -571,7 +664,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         for(const at of tries){
           const attempt=structuredClone(layout);
           if(attempt.label_at?.[ref])attempt.label_at[ref]=[...at];
-          try{done=await apply(row,{graph,layout:attempt,relayout:false,rerun:'if-ran',fail});}
+          try{done=await apply(row,{graph,layout:attempt,relayout:false,rerun:'if-ran',fail,draft:true});}
           catch(err){if(err?.name==='AbortError')throw err;continue;}
           if(done||admitted!==row)break;
         }
@@ -581,13 +674,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }else if(op==='delete'){
-      if(part.type==='ground')return editState('failed',{op,ref,message:'The ground symbol stays; every circuit needs one.'});
-      const nets=Object.values(part.pins);
+      // Anything left with a loose pin stays on the drawing as part of a draft.
       graph.components=graph.components.filter(p=>p.ref!==ref);
       delete layout.placements?.[ref];delete layout.label_at?.[ref];
-      const loose=nets.filter(n=>n!=='0'&&graph.components.reduce((k,p)=>k+Object.values(p.pins).filter(x=>x===n).length,0)===1);
-      if(loose.length)return editState('failed',{op,ref,message:'Removing '+ref+' would leave '+loose.join(' and ')+' connected to only one part. Rewire it first, or remove the part on the other end too.'});
-      if(graph.components.filter(p=>p.type!=='ground').length<2)return editState('failed',{op,ref,message:'A circuit needs at least two parts.'});
       fail='Studio couldn’t draw the circuit without '+ref;
     }else if(op==='connect'){
       const {pin,net}=request;
@@ -595,17 +684,20 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const old=part.pins[pin];part.pins[pin]=net;
       if(new Set(Object.values(part.pins)).size<Object.keys(part.pins).length)return editState('failed',{op,ref,message:'That would join two pins of '+ref+' to the same node.'});
       const count=n=>graph.components.reduce((k,p)=>k+Object.values(p.pins).filter(x=>x===n).length,0);
-      if(old!=='0'&&count(old)===1)return editState('failed',{op,ref,message:old+' would be left connected to only one part. Connect another part to '+old+' first.'});
-      if(net!=='0'&&count(net)===1)return editState('failed',{op,ref,message:net+' is a new node with only this pin on it. Connect a second part to it in the same step by adding or copying a part.'});
       fail='Studio couldn’t draw '+ref+' with that connection';
     }else if(op==='join'){
       // A wire drawn from one pin to another joins their two nodes into one.
+      // The wire can end on another pin or anywhere on an existing wire (toNet).
       const other=graph.components.find(p=>p.ref===request.toRef), {pin,toPin}=request;
-      if(!other||!Object.hasOwn(part.pins,pin)||!Object.hasOwn(other.pins,toPin))return;
-      const a=part.pins[pin], b=other.pins[toPin];
-      if(a===b)return editState('failed',{op,ref,message:ref+' '+pin+' and '+other.ref+' '+toPin+' are already connected.'});
+      const onWire=typeof request.toNet==='string'&&graph.components.some(p=>Object.values(p.pins).includes(request.toNet));
+      if(!Object.hasOwn(part.pins,pin)||!onWire&&(!other||!Object.hasOwn(other.pins,toPin)))return;
+      const a=part.pins[pin], b=onWire?request.toNet:other.pins[toPin];
+      if(a===b)return editState('failed',{op,ref,message:onWire?ref+' '+pin+' is already on that wire.':ref+' '+pin+' and '+other.ref+' '+toPin+' are already connected.'});
       // The joined node keeps the name of the pin the wire was drawn to, or 0 if either side is ground.
-      const keep=a==='0'?'0':b, drop=keep===a?b:a;
+      // A loose pin's own name (NC_…) gives way to a real one; two loose pins get a fresh node name.
+      let keep=a==='0'||b==='0'?'0':looseNet.test(b)&&!looseNet.test(a)?a:b, drop=keep===a?b:a;
+      if(looseNet.test(keep)){const used=new Set(graph.components.flatMap(p=>Object.values(p.pins)));let k=1;while(used.has('N'+k))k++;
+        const fresh='N'+k;for(const p of graph.components)for(const q of Object.keys(p.pins))if(p.pins[q]===keep)p.pins[q]=fresh;keep=fresh;}
       for(const p of graph.components)for(const k of Object.keys(p.pins))if(p.pins[k]===drop)p.pins[k]=keep;
       const shorted=graph.components.find(p=>p.type!=='ground'&&new Set(Object.values(p.pins)).size<Object.keys(p.pins).length);
       if(shorted)return editState('failed',{op,ref,message:'That wire would join two pins of '+shorted.ref+' together and short it out.'});
@@ -666,6 +758,42 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(layout.placements){layout.placements[fresh.ref]=[x,y,0];layout.label_at[fresh.ref]=[x+140,y-20];layout.sheet=[Math.max(layout.sheet[0],x+600),layout.sheet[1]];}
       relayout=true;
       fail='Studio couldn’t draw the circuit with '+fresh.ref+' added';
+    }else if(op==='loose'){
+      // Disconnect one pin: it keeps its place on the drawing with a loose end.
+      const {pin}=request;
+      if(!Object.hasOwn(part.pins,pin)||part.type==='ground'||looseNet.test(part.pins[pin]))return;
+      part.pins[pin]=freshLoose(graph);
+      fail='Studio couldn’t disconnect that pin';
+    }else if(op==='mirror'){
+      if(!place||part.type==='ground')return;
+      place[3]=!place[3];if(!place[3])place.length=3;
+      fail=ref+' doesn’t fit flipped; try moving it first';
+    }else if(op==='add-at'){
+      // A part from the palette, put where the user tapped. Its pins start loose.
+      const type=String(request.type??''), value=String(request.value??'').trim();
+      const pins=Object.keys(symbols[type]?.pins??{});
+      if(!pins.length)return editState('failed',{op,message:'Studio can’t draw that kind of part yet.'});
+      if(type==='ground'&&graph.components.some(p=>p.type==='ground'))return editState('failed',{op,message:'The drawing already has its ground symbol. Wire pins to it, or click a pin and then the ground symbol’s pin.'});
+      if(type!=='ground'&&!value)return editState('failed',{op,message:'Give the new part a value first.'});
+      const x=Math.round(Number(request.x)/50)*50, y=Math.round(Number(request.y)/50)*50;
+      if(!Number.isFinite(x)||!Number.isFinite(y))return;
+      const stems={resistor:'R',capacitor:'C',ecap:'C',inductor:'L',pot:'RV',ldr:'R',ntc:'RT',diode:'D',schottky:'D',led:'D',zener:'D',
+        npn:'Q',pnp:'Q',nmos:'Q',pmos:'Q',njfet:'Q',pjfet:'Q',vdc:'V',vac:'V',pulse:'V',battery:'BT',isrc:'I',switch:'S',pbno:'SW',pbnc:'SW',spdt:'S',dpdt:'S',relay:'K',
+        lamp:'LP',buzzer:'BZ',motor:'M',xfmr:'T',bridge:'BR',opamp:'U',lm358:'U',tl072:'U',ne555:'U',vreg:'U',lm317:'U',and:'U',or:'U',nand:'U',nor:'U',xor:'U',not:'U',schmitt:'U'};
+      if(type!=='ground'&&!stems[type])return editState('failed',{op,message:'Studio can’t draw that kind of part yet.'});
+      if(graph.components.length>=24)return editState('failed',{op,message:'A drawing can hold up to 24 parts.'});
+      const taken=new Set(graph.components.map(p=>p.ref.toUpperCase()));
+      let newRef='GND';
+      if(type!=='ground'){let k=1;while(taken.has((stems[type]+k).toUpperCase()))k++;newRef=stems[type]+k;}
+      const fresh={ref:newRef,type,value:type==='ground'?'0 V':value,pins:{}};
+      for(const p of pins){fresh.pins[p]=type==='ground'?'0':freshLoose(graph,Object.values(fresh.pins));}
+      graph.components.push(fresh);
+      layout.placements[newRef]=[Math.max(100,x),Math.max(100,y),0];
+      if(type!=='ground')layout.label_at[newRef]=[Math.max(100,x)+150,Math.max(100,y)-20];
+      layout.sheet=[Math.min(4800,Math.max(layout.sheet[0],x+500)),Math.min(4800,Math.max(layout.sheet[1],y+400))];
+      if(type!=='ground')await bestLabel(graph,layout,newRef);
+      fail='Studio couldn’t put '+newRef+' there';
+      request.placed=[newRef];
     }else if(op==='value'){
       const value=String(request.value??'').trim();
       if(!value||value===part.value)return;
@@ -674,16 +802,16 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }else return;
     editState('drawing',{op,ref});
     try{
-      done=await apply(row,{graph,layout,relayout,rerun:'if-ran',fail,record});
-      if(done)editState('done',{op,ref,placed:request.placed});
+      done=await apply(row,{graph,layout,relayout,rerun:'if-ran',fail,record,draft:true});
+      if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft});
     }catch(err){
       if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
     }finally{drain();}
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','rotate','delete','value','connect','join','place','duplicate','add','undo','redo'].includes(detail.op))return;
-    if(!['undo','redo','add','place'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','undo','redo'].includes(detail.op))return;
+    if(!['undo','redo','add','place','add-at'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 
@@ -786,5 +914,15 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     return {components:graph.components,transientStopUs:graph.transientStopUs,
       simulation:globalThis.studioChatRunSummary(run,admitted)};
   }
-  return Object.freeze({clear,generate,chatContext});
+  // A blank drawing: nothing on it yet, opened straight into the editor.
+  async function blank({status}={}){
+    clear();
+    const graph={schema:1,title:'My circuit',mode:'schematic-only',components:[]};
+    const layout={sheet:[1800,950],placements:{},label_at:{}};
+    const row={example:null,status:status??null,project:{design_inputs:graph,layout}};
+    admitted=row;app.dataset.integrity='draft';
+    try{await drawDraft(row,{graph,layout,record:false,fail:'Studio couldn’t open a blank drawing'});}
+    catch(err){paintFailure(status??document.createElement('p'),String(err?.message||'Studio couldn’t open a blank drawing'),'draw');}
+  }
+  return Object.freeze({clear,generate,chatContext,blank});
 };

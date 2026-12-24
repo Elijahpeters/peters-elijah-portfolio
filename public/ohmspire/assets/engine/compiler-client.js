@@ -3,7 +3,7 @@
 // for cooperative routing or publishing a result from an earlier revision.
 {
 const workerURL=new URL('./compiler-worker.js',document.currentScript.src);
-globalThis.compilePrivateSchematic = (raw, signal, autoLayout=false, more=false) => new Promise((resolve,reject)=>{
+globalThis.compilePrivateSchematic = (raw, signal, autoLayout=false, more=false, draft=false) => new Promise((resolve,reject)=>{
   const worker=new Worker(workerURL);
   let done=false;
   const finish=(fn,value)=>{
@@ -23,6 +23,6 @@ globalThis.compilePrivateSchematic = (raw, signal, autoLayout=false, more=false)
   };
   worker.onerror=()=>finish(reject,new Error('Browser schematic compiler unavailable'));
   signal.addEventListener('abort',abort,{once:true});
-  if(signal.aborted)abort(); else worker.postMessage(autoLayout?{autoLayout:true,graph:raw,more}:raw);
+  if(signal.aborted)abort(); else worker.postMessage(autoLayout?{autoLayout:true,graph:raw,more}:draft?{draft:true,graph:raw}:raw);
 });
 }

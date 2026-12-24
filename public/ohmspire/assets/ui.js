@@ -186,6 +186,15 @@ if(box&&go&&out&&app){
  // approval flow also accepts a bounded structured graph + layout.
  box.maxLength=32768;
  let waiting=null, approvedStatus=null, generation=null, reopenApproved=null;
+ // Draw it yourself: a blank drawing opened straight into the editor, with no AI request.
+ document.getElementById('draw-blank')?.addEventListener('click',async e=>{
+  if(!e.isTrusted)return;
+  generation??=globalThis.createStudioGeneration?.(app);
+  if(!generation?.blank)return;
+  approvedStatus=null;
+  await generation.blank();
+  if(app.dataset.integrity==='draft')app.dispatchEvent(new CustomEvent('studio:edit-open'));
+ });
  const revise=$('studio-revise');
  revise?.addEventListener('click',event=>{if(event.isTrusted)reopenApproved?.();});
  const inputMode=$('studio-input-mode'),netlistHint=$('studio-netlist-hint'),switchNetlist=$('studio-use-netlist');
@@ -1082,18 +1091,27 @@ if(app&&card&&runBtn){
  // Editing the drawn circuit. Every change is redrawn and re-checked by Studio
  // before it shows; a change that doesn't pass leaves the circuit as it was.
  const editToggle=$('edit-schematic'), editBox=$('schem-edit');
- let drawnParts=null, editing=false, editRef=null, editBusy=false, editNote='', canUndo=false, canRedo=false;
+ let drawnParts=null, drawnDraft=null, hasGround=false, editing=false, editRef=null, editBusy=false, editNote='', canUndo=false, canRedo=false;
+ // Picking a part from the palette: the next tap on the drawing puts it there.
+ let placeType=null, paletteQuery='';
+ const looseNet=n=>/^NC_\d+$/.test(n);
  // Drawing a wire: off, waiting for the first pin, or holding it until the second pin is clicked.
- let wire=false, wireFrom=null, foldedForEdit=false, editNet=null, pendingCut=null;
- const wireNote='Click a pin end (the dots), then the pin you want to wire it to.';
+ let wire=false, wireFrom=null, foldedForEdit=false, editNet=null, wasDraft=false;
+ const wireNote='Click a pin end (the dots), then another pin or any point on a wire.';
  function setWire(on,from=null){
   wire=on;wireFrom=on?from:null;
   if(on)app.dataset.wire='on';else delete app.dataset.wire;
   app.dispatchEvent(new CustomEvent('studio:wire-mode',{detail:{on,from:wireFrom}}));
  }
  // Editing gets the room: the chat folds away and the schematic grows, then both come back on Done.
+ function setPlace(type){
+  placeType=type;
+  if(type)app.dataset.place='on';else delete app.dataset.place;
+ }
  function setBig(on){
   app.classList.toggle('editing-big',on);
+  if(!on)setPlace(null);
+  app.dispatchEvent(new CustomEvent('studio:wire-mode',{detail:{on:wire,from:wireFrom}}));
   if(on&&!app.classList.contains('chat-folded')){document.querySelector('.studio-fold')?.click();foldedForEdit=true;}
   else if(!on&&foldedForEdit){foldedForEdit=false;if(app.classList.contains('chat-folded'))document.querySelector('.studio-unfold')?.click();}
   if(!on)setWire(false);
@@ -1106,7 +1124,6 @@ if(app&&card&&runBtn){
   b.innerHTML=svg+(text?'<span>'+text+'</span>':'');b.disabled=disabled||editBusy;b.addEventListener('click',onClick);return b;
  }
  function renderEdit(){
-  try{syncRunNote();}catch{}
   if(!editToggle||!editBox)return;
   editToggle.hidden=!drawnParts;
   if(!drawnParts){editing=false;editRef=null;}
@@ -1127,7 +1144,7 @@ if(app&&card&&runBtn){
    editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
    editButton('Redo',icon('m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3'),e=>editAsk(e,{op:'redo'}),{disabled:!canRedo}),
    editButton(wire?'Stop drawing wires':'Draw a wire between two pins',icon('M4 18h5V6h6v12h5'),()=>{
-    setWire(!wire);editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));editNote=wire?wireNote:'';renderEdit();},{text:wire?'Wiring…':'Wire',cls:'edit-wire-btn'+(wire?' is-on':'')}),
+    setWire(!wire);setPlace(null);editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));editNote=wire?wireNote:'';renderEdit();},{text:wire?'Wiring…':'Wire',cls:'edit-wire-btn'+(wire?' is-on':'')}),
    editButton('Finish editing',icon('M5 12l4 4 10-10'),()=>{editing=false;renderEdit();},{text:'Done',cls:'edit-done'}));
   head.append(title,history);editBox.append(head);
   if(part){
@@ -1137,6 +1154,7 @@ if(app&&card&&runBtn){
     pad.append(editButton(label+' '+part.ref,icon(d),e=>editAsk(e,{op:'move',ref:part.ref,dx,dy})));
    tools.append(pad,
     editButton('Rotate '+part.ref,icon('M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'),e=>editAsk(e,{op:'rotate',ref:part.ref}),{text:'Rotate'}),
+    editButton('Flip '+part.ref,icon('M12 3v18M8 7 4 12l4 5M16 7l4 5-4 5'),e=>editAsk(e,{op:'mirror',ref:part.ref}),{text:'Flip'}),
     editButton('Copy '+part.ref+' in parallel',icon('M9 9h11v11H9zM5 15H4V4h11v1'),e=>editAsk(e,{op:'duplicate',ref:part.ref}),{text:'Copy'}),
     editButton('Delete '+part.ref,icon('M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3'),e=>editAsk(e,{op:'delete',ref:part.ref}),{text:'Delete',cls:'edit-danger'}));
    editBox.append(tools);
@@ -1148,8 +1166,9 @@ if(app&&card&&runBtn){
     const row=document.createElement('label');row.className='edit-wire';row.htmlFor=id;
     const name=document.createElement('span');name.textContent=pinName(part.type,pin);
     const pick=document.createElement('select');pick.id=id;pick.disabled=editBusy;
+    const nc=document.createElement('option');nc.value='';nc.textContent='Not connected';nc.selected=looseNet(net);pick.append(nc);
     for(const n of nets){const o=document.createElement('option');o.value=n;o.textContent=n==='0'?'0 (ground)':n;o.selected=n===net;pick.append(o);}
-    pick.addEventListener('change',e=>editAsk(e,{op:'connect',ref:part.ref,pin,net:pick.value}));
+    pick.addEventListener('change',e=>editAsk(e,pick.value?{op:'connect',ref:part.ref,pin,net:pick.value}:{op:'loose',ref:part.ref,pin}));
     row.append(name,pick);wires.append(row);
    }
    if(wires.children.length)editBox.append(wires);
@@ -1175,124 +1194,96 @@ if(app&&card&&runBtn){
     mv.addEventListener('click',()=>{setWire(true,{ref:p.ref,pin,name:p.ref+' '+pinName(p.type,pin),net,move:true});editNote='Click the dot to move '+p.ref+' '+pinName(p.type,pin)+' to.';renderEdit();});
     const cut=document.createElement('button');cut.type='button';cut.className='edit-btn edit-danger';cut.textContent='Disconnect';cut.disabled=editBusy;
     cut.setAttribute('aria-label','Disconnect '+p.ref+' '+pinName(p.type,pin)+' from this wire');
-    cut.addEventListener('click',e=>{pendingCut={ref:p.ref,type:p.type,value:p.value,pins:{...p.pins,[pin]:null}};editAsk(e,{op:'delete',ref:p.ref});});
+    cut.addEventListener('click',e=>editAsk(e,{op:'loose',ref:p.ref,pin}));
     row.append(name,mv,cut);list.append(row);
    }
    editBox.append(list);
   }
-  if(!part&&!editNet){
-   // Add any part Studio can draw. It waits in the tray until each pin is wired by clicking.
-   const form=document.createElement('form');form.className='edit-add';
-   const types=Object.keys(partDefaults).filter(t=>globalThis.ohmspireStudioText?.partName[t]).sort((a,b)=>partLabel(a).localeCompare(partLabel(b)));
-   const l=document.createElement('label');l.htmlFor='edit-add-type';l.textContent='Add a part';
-   const ts=document.createElement('select');ts.id='edit-add-type';ts.disabled=editBusy;
-   for(const t of types){const o=document.createElement('option');o.value=t;o.textContent=partLabel(t);o.selected=t===addType;ts.append(o);}
-   const vl=document.createElement('label');vl.htmlFor='edit-add-value';vl.textContent='Value';
-   const vi=document.createElement('input');vi.id='edit-add-value';vi.value=partDefaults[addType];vi.maxLength=32;vi.autocomplete='off';vi.disabled=editBusy;
-   ts.addEventListener('change',()=>{addType=ts.value;vi.value=partDefaults[addType];});
-   const add=document.createElement('button');add.type='submit';add.className='edit-btn edit-set';add.textContent='Add';add.disabled=editBusy;
-   form.addEventListener('submit',e=>{e.preventDefault();addToTray(ts.value,vi.value);});
-   const pair=(...xs)=>{const d=document.createElement('div');d.className='edit-field';d.append(...xs);return d;};
-   form.append(pair(l,ts),pair(vl,vi),add);
-   editBox.append(form);
-  }
-  if(tray.length)editBox.append(renderTray());
+  // The parts list stays open while editing, so parts can be placed one after another.
+  if(!editNet)editBox.append(renderPalette());
+  if(drawnDraft?.problems?.length)editBox.append(renderProblems());
   const msg=document.createElement('p');msg.className='edit-msg';msg.setAttribute('aria-live','polite');msg.textContent=editNote;editBox.append(msg);
  }
- // The tray: new parts waiting for their pins to be wired. A part goes into the circuit
- // once every pin has a wire; parts wired only to each other go in together.
  const partDefaults={resistor:'1 kΩ',capacitor:'10 µF',ecap:'100 µF',inductor:'1 mH',pot:'10 kΩ at 50%',ldr:'LDR at 100 lux',ntc:'10 kΩ NTC at 50 degC',
   diode:'Silicon diode',schottky:'Schottky',led:'LED',zener:'5.1 V Zener',npn:'NPN BJT',pnp:'PNP BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',
   njfet:'N-channel JFET',pjfet:'P-channel JFET',vdc:'5 V',vac:'5 V peak',battery:'9 V',isrc:'1 mA',switch:'Closed',pbno:'Released',pbnc:'Released',
   relay:'12 V relay',lamp:'12 V 5 W',buzzer:'5 V 30 mA buzzer',motor:'12 V motor',xfmr:'2:1',bridge:'Bridge rectifier',opamp:'Ideal op-amp',
   lm358:'LM358',tl072:'TL072',ne555:'NE555',vreg:'7805',lm317:'LM317',not:'SN74LVC1G04',schmitt:'SN74LVC1G14',and:'SN74LVC1G08',or:'SN74LVC1G32',nand:'SN74LVC1G00',nor:'SN74LVC1G02',xor:'SN74LVC1G86'};
  const partLabel=t=>{const n=globalThis.ohmspireStudioText?.partName[t]??t;return n.charAt(0).toUpperCase()+n.slice(1);};
- let tray=[], trayId=0, addType='resistor', placing=null;
- const symbolPins=t=>Object.keys(globalThis.reviewPolicy?.symbols?.[t]?.pins??{});
- function freshNet(){const used=new Set([...drawnNets(),...tray.flatMap(i=>Object.values(i.pins))]);let k=1;while(used.has('N'+k))k++;return 'N'+k;}
- function addToTray(type,value){
-  const pins=symbolPins(type);
-  if(!pins.length||!String(value).trim()){editNote='Give the new part a value, for example '+(partDefaults[type]??'1 kΩ')+'.';renderEdit();return;}
-  const item={id:++trayId,type,value:String(value).trim(),pins:Object.fromEntries(pins.map(p=>[p,null]))};
-  tray.push(item);
-  setWire(true,{tray:item.id,pin:pins[0],name:'new '+partLabel(type).toLowerCase()+' '+pinName(type,pins[0])});
-  editRef=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
-  editNote='Now click the dot on the drawing that '+pinName(type,pins[0])+' of the new '+partLabel(type).toLowerCase()+' connects to.';
-  renderEdit();
- }
- function nextLoose(item){return Object.keys(item.pins).find(p=>!item.pins[p]);}
- // A part taken out of the circuit keeps its name (R2); one just added is "the new resistor".
- const trayName=i=>i.ref?i.ref:'the new '+partLabel(i.type).toLowerCase();
- const trayPinName=(i,p)=>(i.ref?i.ref:'new '+partLabel(i.type).toLowerCase())+' '+pinName(i.type,p);
- function trayProblems(){return tray.flatMap(i=>Object.keys(i.pins).filter(p=>!i.pins[p]).map(p=>trayName(i)+'’s '+pinName(i.type,p)+' isn’t wired yet'));}
- // The line beside Simulate says it waits while a part below has a loose pin.
- const waitText='Wire the parts below before simulating';let heldNote=null;
- function syncRunNote(){
-  const el=document.getElementById('series-unavailable');if(!el)return;
-  if(trayProblems().length){if(el.textContent!==waitText){heldNote=el.textContent;el.textContent=waitText;}}
-  else if(heldNote!==null){if(el.textContent===waitText)el.textContent=heldNote;heldNote=null;}
- }
- function commitTray(){
-  if(placing||editBusy)return;
-  const counts=new Map();
-  for(const p of drawnParts??[])for(const n of Object.values(p.pins))counts.set(n,(counts.get(n)??0)+1);
-  let ready=tray.filter(i=>!nextLoose(i));
-  for(;;){
-   const c=new Map(counts);for(const i of ready)for(const n of Object.values(i.pins))c.set(n,(c.get(n)??0)+1);
-   const keep=ready.filter(i=>Object.values(i.pins).every(n=>n==='0'||(c.get(n)??0)>=2));
-   if(keep.length===ready.length)break;ready=keep;
-  }
-  if(!ready.length)return;
-  placing=ready.map(i=>i.id);
-  app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'place',parts:ready.map(({ref,type,value,pins})=>({ref,type,value,pins:{...pins}}))}}));
- }
- // Wire a tray pin to a node: from a dot on the drawing, or to another tray pin (a new node).
- function wireTray(id,pin,net){
-  const item=tray.find(i=>i.id===id);if(!item)return;
-  item.pins[pin]=net;
-  const next=nextLoose(item);
-  if(next){setWire(true,{tray:id,pin:next,name:trayPinName(item,next)});
-   editNote='Wired. Now click the dot that '+pinName(item.type,next)+' connects to.';}
-  else{setWire(true);editNote='All pins wired. Adding it and checking the drawing…';}
-  renderEdit();commitTray();
- }
- function renderTray(){
-  const box=document.createElement('div');box.className='edit-tray';
-  const h=document.createElement('p');h.className='edit-tray-head';h.textContent='Parts not in the circuit yet';box.append(h);
-  for(const item of tray){
-   const row=document.createElement('div');row.className='edit-tray-item';
-   const name=document.createElement('span');name.className='edit-tray-name';name.textContent=(item.ref?item.ref+' · ':'')+partLabel(item.type)+' · '+item.value;row.append(name);
-   for(const [pin,net] of Object.entries(item.pins)){
-    const active=wireFrom?.tray===item.id&&wireFrom.pin===pin;
-    const b=document.createElement('button');b.type='button';b.className='edit-btn edit-tray-pin'+(net?' is-wired':'')+(active?' is-on':'');
-    b.textContent=pinName(item.type,pin)+(net?': '+(net==='0'?'ground':net):': click a dot');
-    b.setAttribute('aria-pressed',String(active));b.disabled=editBusy;
+ let addType='resistor';
+ const partWords={resistor:'R res ohm',capacitor:'C cap',ecap:'C cap electrolytic polarised',inductor:'L coil choke',pot:'RV pot variable resistor',ldr:'light sensor photo',ntc:'thermistor temperature',
+  diode:'D rectifier',schottky:'D diode',led:'D light diode',zener:'D diode regulator',npn:'Q BJT transistor',pnp:'Q BJT transistor',nmos:'Q FET transistor',pmos:'Q FET transistor',
+  njfet:'Q FET transistor',pjfet:'Q FET transistor',vdc:'V source battery supply',vac:'V source sine mains',battery:'BT cell supply',isrc:'I source',switch:'S toggle',pbno:'SW button switch',pbnc:'SW button switch',
+  relay:'K coil',lamp:'LP bulb light',buzzer:'BZ sounder',motor:'M DC',xfmr:'T',bridge:'BR rectifier',opamp:'U amplifier',lm358:'U op-amp',tl072:'U op-amp',ne555:'U timer 555',vreg:'U regulator 7805',lm317:'U regulator',
+  and:'U logic gate',or:'U logic gate',nand:'U logic gate',nor:'U logic gate',xor:'U logic gate',not:'U logic gate inverter',schmitt:'U logic gate trigger',ground:'GND 0V earth reference'};
+ const groups=[['Passive',['resistor','capacitor','ecap','inductor','pot','ldr','ntc']],['Sources',['ground','vdc','battery','vac','isrc']],['Diodes',['diode','led','zener','schottky','bridge']],
+  ['Transistors',['npn','pnp','nmos','pmos','njfet','pjfet']],['Chips',['opamp','lm358','tl072','ne555','vreg','lm317']],['Logic',['and','or','nand','nor','xor','not','schmitt']],
+  ['Switches and loads',['switch','pbno','pbnc','relay','lamp','buzzer','motor','xfmr']]];
+ const kindName=t=>t==='ground'?'Ground (0 V)':partLabel(t);
+ // The palette: every part Studio can draw, searchable. Pick one, then tap the drawing where it goes.
+ function renderPalette(){
+  const box=document.createElement('div');box.className='edit-palette';
+  const top=document.createElement('div');top.className='edit-palette-top';
+  const sl=document.createElement('label');sl.htmlFor='edit-search';sl.className='sr';sl.textContent='Search parts';
+  const search=document.createElement('input');search.type='search';search.id='edit-search';search.placeholder='Search parts: resistor, LED, 555…';search.value=paletteQuery;search.autocomplete='off';search.spellcheck=false;search.disabled=editBusy;
+  top.append(sl,search);
+  const list=document.createElement('div');list.className='edit-palette-list';
+  const items=[];
+  for(const [title,types] of groups){
+   const sec=document.createElement('div');sec.className='edit-palette-group';
+   const h=document.createElement('p');h.className='edit-palette-head';h.textContent=title;sec.append(h);
+   for(const t of types){
+    if(t!=='ground'&&!(t in partDefaults)||t!=='ground'&&!globalThis.ohmspireStudioText?.partName[t])continue;
+    const b=document.createElement('button');b.type='button';b.className='edit-btn edit-part'+(placeType===t?' is-on':'');b.textContent=kindName(t);
+    b.dataset.type=t;b.setAttribute('aria-pressed',String(placeType===t));b.disabled=editBusy||t==='ground'&&hasGround;
+    if(t==='ground'&&hasGround)b.title='The drawing already has its ground symbol';
     b.addEventListener('click',()=>{
-     if(wireFrom&&!wireFrom.tray&&wireFrom.net){wireTray(item.id,pin,wireFrom.net);return;}
-     if(wireFrom?.tray&&!(wireFrom.tray===item.id&&wireFrom.pin===pin)){
-      const other=tray.find(i=>i.id===wireFrom.tray);
-      if(other&&other!==item){const n=other.pins[wireFrom.pin]??item.pins[pin]??freshNet();other.pins[wireFrom.pin]=n;wireTray(item.id,pin,n);return;}
-     }
-     setWire(true,{tray:item.id,pin,name:trayPinName(item,pin)});
-     editNote='Click the dot that '+pinName(item.type,pin)+' connects to, or another new part’s pin to join them.';renderEdit();
+     if(placeType===t){setPlace(null);editNote='';renderEdit();return;}
+     setWire(false);setPlace(t);addType=t;editRef=null;editNet=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
+     editNote='Now tap the drawing where the '+kindName(t).toLowerCase()+' goes.';renderEdit();
     });
-    row.append(b);
+    sec.append(b);items.push([b,(kindName(t)+' '+(partWords[t]??'')+' '+t).toLowerCase(),sec]);
    }
-   const x=document.createElement('button');x.type='button';x.className='edit-btn edit-danger';x.setAttribute('aria-label',item.ref?'Remove '+item.ref:'Remove the new '+partLabel(item.type).toLowerCase());x.title=x.getAttribute('aria-label');
-   x.innerHTML=icon('M6 6l12 12M18 6 6 18');x.addEventListener('click',()=>{tray=tray.filter(i=>i!==item);if(!tray.length)setWire(false);else if(wireFrom?.tray===item.id)setWire(true);editNote='';renderEdit();});
-   row.append(x);box.append(row);
+   list.append(sec);
+  }
+  const filter=()=>{const q=search.value.trim().toLowerCase();paletteQuery=search.value;
+   for(const [b,words] of items)b.hidden=!!q&&!q.split(/\s+/).every(w=>words.includes(w));
+   for(const sec of list.children)sec.hidden=![...sec.querySelectorAll('.edit-part')].some(b=>!b.hidden);};
+  search.addEventListener('input',filter);filter();
+  box.append(top,list);
+  if(placeType&&placeType!=='ground'){
+   const f=document.createElement('div');f.className='edit-field edit-place-value';
+   const vl=document.createElement('label');vl.htmlFor='edit-add-value';vl.textContent='Value for the new '+kindName(placeType).toLowerCase();
+   const vi=document.createElement('input');vi.id='edit-add-value';vi.value=partDefaults[placeType];vi.maxLength=32;vi.autocomplete='off';vi.disabled=editBusy;
+   vi.addEventListener('input',()=>{partDefaults[placeType]=vi.value;});
+   f.append(vl,vi);box.append(f);
   }
   return box;
  }
- // Simulate waits while a new part still has a loose pin, and says which.
+ function problemText(q){
+  if(q.kind==='empty')return 'Pick a part from the list, then tap the drawing to place it';
+  if(q.kind==='ground')return 'There’s no ground (0 V) yet. Add Ground from Sources';
+  if(q.kind==='island')return q.ref+' isn’t joined to the rest of the circuit';
+  if(q.type==='ground')return 'The ground symbol isn’t wired to anything';
+  return q.ref+' '+pinName(q.type,q.pin)+' isn’t connected';
+ }
+ function renderProblems(){
+  const box=document.createElement('div');box.className='edit-problems';
+  const h=document.createElement('p');h.className='edit-problems-head';h.textContent='Not finished yet, so Simulate waits:';box.append(h);
+  const ul=document.createElement('ul');
+  const all=drawnDraft.problems.map(problemText);
+  for(const t of all.slice(0,5)){const li=document.createElement('li');li.textContent=t;ul.append(li);}
+  if(all.length>5){const li=document.createElement('li');li.textContent='and '+(all.length-5)+' more';ul.append(li);}
+  box.append(ul);return box;
+ }
+ // Simulate says why it waits while the drawing isn't finished.
  runBtn?.addEventListener('click',e=>{
-  const problems=trayProblems();
-  if(!problems.length)return;
+  if(!drawnDraft?.problems?.length)return;
   e.preventDefault();e.stopImmediatePropagation();
-  editNote='Simulate waits until the circuit is complete: '+problems.join('; ')+'.';renderEdit();
+  editNote='Simulate waits until the circuit is finished: '+drawnDraft.problems.slice(0,3).map(problemText).join('; ')+'.';renderEdit();
  },true);
  function drawnNets(){
-  const nets=[...new Set((drawnParts??[]).flatMap(p=>Object.values(p.pins??{})))];
+  const nets=[...new Set((drawnParts??[]).flatMap(p=>Object.values(p.pins??{})))].filter(n=>!looseNet(n));
   return ['0',...nets.filter(n=>n!=='0').sort()];
  }
  const pinNames={one:'Pin 1',two:'Pin 2',P:'+',N:'−',A:'Anode',K:'Cathode',C:'Collector',B:'Base',E:'Emitter',D:'Drain',G:'Gate',S:'Source',W:'Wiper',
@@ -1304,39 +1295,51 @@ if(app&&card&&runBtn){
   return pinNames[pin]??pin;
  }
  editToggle?.addEventListener('click',()=>{editing=!editing;editRef=null;editNote=editing?'Tap a part to move, turn, rewire or delete it. Tap it again to let go. Every change is checked before it shows.':'';renderEdit();});
- app.addEventListener('studio:drawn',e=>{drawnParts=e.detail?.parts??null;if(editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));renderEdit();});
+ app.addEventListener('studio:drawn',e=>{drawnParts=e.detail?.parts??null;drawnDraft=e.detail?.draft??null;hasGround=!!e.detail?.ground;if(editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));renderEdit();});
  app.addEventListener('studio:pick',e=>{
+  // Tapping an open pin ring starts a wire from it, even when Wire wasn't pressed.
+  if(editing&&!wire&&e.detail?.kind==='pin'){setPlace(null);editRef=null;editNet=null;setWire(true);}
   if(!editing||!wire||e.detail?.kind!=='pin')return;
   const {ref,pin}=e.detail,drawn=drawnParts?.find(p=>p.ref===ref),type=drawn?.type,name=ref+' '+pinName(type,pin),net=drawn?.pins?.[pin];
-  if(wireFrom?.tray){if(net)wireTray(wireFrom.tray,wireFrom.pin,net);return;}
   if(wireFrom?.move){const from=wireFrom;setWire(false);editNet=null;if(net&&!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'connect',ref:from.ref,pin:from.pin,net}}));return;}
-  if(!wireFrom){setWire(true,{ref,pin,name,net});editNote='From '+name+'. Now click the pin to wire it to'+(tray.length?', or a new part’s pin.':'.');renderEdit();return;}
+  if(!wireFrom){setWire(true,{ref,pin,name,net});editNote='From '+name+'. Now click another pin, or any point on a wire.';renderEdit();return;}
   if(wireFrom.ref===ref&&wireFrom.pin===pin){setWire(true);editNote=wireNote;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();return;}
   const from=wireFrom;setWire(true);
   if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'join',ref:from.ref,pin:from.pin,toRef:ref,toPin:pin}}));
  });
- app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='net'){editNet=editNet===e.detail.id?null:e.detail.id;editRef=null;editNote=editNet?'Move a pin to another dot, or disconnect it. A disconnected part waits below until you wire it again.':'';if(!editNet)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
+ app.addEventListener('studio:pick',e=>{
+  if(!editing||!wire||e.detail?.kind!=='net')return;
+  const net=e.detail.id;
+  if(!wireFrom){editNote='Start a wire on a pin end (a dot), then click another pin or a wire.';renderEdit();return;}
+  const from=wireFrom;
+  if(from.move){setWire(false);editNet=null;if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'connect',ref:from.ref,pin:from.pin,net}}));return;}
+  setWire(true);
+  if(!editBusy)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'join',ref:from.ref,pin:from.pin,toNet:net}}));
+ });
+ // Placing a part from the palette: the drawing reports where it was tapped, on its own grid.
+ app.addEventListener('studio:place-at',e=>{
+  if(!editing||!placeType||editBusy)return;
+  const type=placeType,value=type==='ground'?'0 V':(partDefaults[type]??'');
+  setPlace(null);
+  app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'add-at',type,value,x:e.detail.x,y:e.detail.y}}));
+ });
+ app.addEventListener('studio:edit-open',()=>{editing=true;editRef=null;editNote='Pick a part from the list, then tap the drawing where it goes.';renderEdit();});
+ app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='net'){editNet=editNet===e.detail.id?null:e.detail.id;editRef=null;editNote=editNet?'Move a pin to another dot, or disconnect it. A disconnected pin stays on the drawing with an open end.':'';if(!editNet)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:pick',e=>{if(editing&&!wire&&e.detail?.kind==='part'){editNet=null;editRef=editRef===e.detail.id?null:e.detail.id;editNote='';
   if(!editRef)app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));renderEdit();}});
  app.addEventListener('studio:edit',e=>{
   const {phase,message,op}=e.detail??{};
   canUndo=!!e.detail?.canUndo;canRedo=!!e.detail?.canRedo;
   editBusy=phase==='drawing';
+  if(phase==='drawing'){wasDraft=!!drawnDraft;if(['add-at','loose','mirror'].includes(op))editNote='Redrawing…';}
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
-   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?'Rewired. The drawing passed its check.':op==='join'?'Wired. The drawing passed its check. Click two more pins for another wire.':op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
+   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?(e.detail.draft?'Rewired.':'Rewired. The drawing passed its check.'):op==='join'?(e.detail.draft?'Wired. Next: click a pin, then another pin or a wire.':'Wired. The drawing passed its check.'):op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
-  if(op==='delete'&&phase!=='drawing'&&pendingCut){
-   if(phase==='done'){const item={id:++trayId,...pendingCut};tray.push(item);editNet=null;
-    const loose=Object.keys(item.pins).find(p=>!item.pins[p]);
-    setWire(true,{tray:item.id,pin:loose,name:trayPinName(item,loose)});
-    editNote='Disconnected. It waits below; click a dot to wire its '+pinName(item.type,loose)+' again, or remove it.';}
-   else editNote=(message??'That couldn’t be disconnected.').replace(/\.?$/,'.')+' Use Move to wire that pin somewhere else instead.';
-   pendingCut=null;
-  }
-  if(op==='place'&&phase!=='drawing'){
-   if(phase==='done'){tray=tray.filter(i=>!placing?.includes(i.id));if(!tray.length)setWire(false);editNote='Added '+(e.detail.placed??[]).join(' and ')+'. The drawing passed its check.'+(tray.length?' Keep wiring the new parts below.':'');}
-   placing=null;
-  }
+  if(op==='add-at'&&phase==='done'&&e.detail.placed?.[0]){editRef=e.detail.placed[0];app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));
+   editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}
+  if(op==='loose'&&phase==='done')editNote='Disconnected. That pin stays on the drawing with an open end.';
+  if(op==='mirror'&&phase==='done')editNote='Flipped.';
+  if(phase==='done'&&wasDraft&&e.detail.draft===false)editNote='The circuit is complete and passed its check, so Simulate is ready.';
   renderEdit();
  });
  app.addEventListener('studio:retune',({detail:d})=>{

@@ -115,14 +115,14 @@ function decode(raw) {
   require(object(v)&&Object.keys(v).length===2&&hasOwn(v,'graph')&&hasOwn(v,'layout'),'Expected only a graph and layout');
   return v;
 }
-function validateElectricalGraph(graph,bank){
+function validateElectricalGraph(graph,bank,draft=false){
   fields(graph,['schema','title','mode','components'],['id','transientStopUs']);
   require(graph.schema===1&&graph.mode==='schematic-only','Only schematic-only graphs are admitted');
   require(typeof graph.title==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ()/.,+'_-]{0,79}(?![\s\S])/.test(graph.title)&&graph.title===graph.title.trim(),'Invalid circuit title');
   require(!hasOwn(graph,'id')||typeof graph.id==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,23}(?![\s\S])/.test(graph.id),'Invalid optional design ID');
   require(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=1000000,'Invalid transient duration');
   const parts=graph.components, refs=new Set(), foldedRefs=new Set(), counts=new Map();
-  require(Array.isArray(parts)&&parts.length>=2&&parts.length<=24,'Component budget exceeded');
+  require(Array.isArray(parts)&&parts.length>=(draft?0:2)&&parts.length<=24,'Component budget exceeded');
   for(const item of parts){
     fields(item,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart']);
     require(!Object.hasOwn(item,'modelPart')||({'1N4148':'diode','1N5819':'schottky','BAT54':'schottky','2N3904':'npn','BC547B':'npn','2N3906':'pnp','BC557B':'pnp','2N5457':'njfet','J113':'njfet','1N4733A':'zener','1N4742A':'zener','BZX79C3V3':'zener','BZX79C4V7':'zener','BZX79C5V1':'zener','BZX79C5V6':'zener','BZX79C6V2':'zener','BZX79C9V1':'zener','BZX79C12':'zener','BZX79C15':'zener'}[item.modelPart]===item.type),'Unsupported part-specific simulation model');
@@ -160,8 +160,10 @@ function validateElectricalGraph(graph,bank){
     require(!['and','or','nand','nor','xor','not','schmitt'].includes(type)||pins.GND==='0','Logic ground must be circuit reference');
     for(const n of new Set(nets))counts.set(n,(counts.get(n)||0)+1);
   }
-  require(parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2,'Missing circuit ground connection');
-  for(const [net,count] of counts)if(net!=='0'&&count<2){
+  // A draft is a circuit still being drawn by hand: loose pins, no ground yet or parts
+  // not yet joined are allowed so it can be shown and edited. It is never simulated.
+  require(draft&&parts.filter(p=>p.type==='ground').length<=1||parts.filter(p=>p.type==='ground').length===1&&(counts.get('0')||0)>=2,'Missing circuit ground connection');
+  for(const [net,count] of counts)if(!draft&&net!=='0'&&count<2){
     const part=parts.find(p=>Object.values(p.pins).includes(net));
     const roles=Object.keys(part.pins).filter(role=>part.pins[role]===net);
     throw new Error('Dangling node '+net+' (only '+part.ref+'.'+roles.join('/')+')');
@@ -170,7 +172,7 @@ function validateElectricalGraph(graph,bank){
   for(const _ of parts)for(const p of parts){
     const n=Object.values(p.pins);if(n.some(k=>reachable.has(k)))n.forEach(k=>reachable.add(k));
   }
-  require(reachable.size===counts.size,'Disconnected circuit island');
+  require(draft||reachable.size===counts.size,'Disconnected circuit island');
   const nets=new Map();
   const components=parts.map(({ref,type,value:display,pins})=>{
     const canonicalPins=Object.entries(bank[type].pins).map(([role,[,,pin_id]])=>{
@@ -441,11 +443,11 @@ globalThis.ohmspireValidateElectricalGraph = function(raw,bank){
   const {graph}=decode('{"graph":'+raw+',"layout":null}');
   validateElectricalGraph(graph,bank);
 };
-globalThis.ohmspireCompile = function(raw,bank,deadline=Infinity){
+globalThis.ohmspireCompile = function(raw,bank,deadline=Infinity,draft=false){
   const started=performance.now(), {graph,layout}=decode(raw);
   const routingStarted=performance.now();
   const guard=()=>require(performance.now()<=Math.min(deadline,routingStarted+2000),'Schematic compilation exceeded its time budget');
-  const checked=validateElectricalGraph(graph,bank);
+  const checked=validateElectricalGraph(graph,bank,draft===true);
   validateLayout(layout,checked);guard();
   const {circuit}=checked;
   const svg=draw(graph,layout,bank,guard);

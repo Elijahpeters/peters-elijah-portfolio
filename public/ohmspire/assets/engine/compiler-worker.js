@@ -9,6 +9,7 @@ self.onmessage=({data})=>{
     if(auto)globalThis.ohmspireValidateElectricalGraph(data.graph,bank);
     const candidate=auto
       ?{candidates:globalThis.ohmspireAutoLayout(JSON.parse(data.graph),bank,globalThis.ohmspireCompile,performance.now()+4500,1500,4,data.more===true)}
+      :typeof data==='object'&&data?.draft===true?globalThis.ohmspireCompile(data.graph,bank,Infinity,true)
       :globalThis.ohmspireCompile(data,bank);
     postMessage(JSON.stringify(candidate));
   }catch(err){
