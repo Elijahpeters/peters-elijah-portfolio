@@ -1593,7 +1593,7 @@ function measuredMiss(m,previous){
  if(!level&&!rate)return {};
  const asked=[ok(m.wantVout)?m.wantVout+' V at the output VOUT':'',ok(m.wantHz)?m.wantHz+' Hz':'',ok(m.wantDuty)?m.wantDuty+' % duty':''].filter(Boolean).join(' and ');
  const got=level?'the output measured '+m.vout+' V'+(m.settled===false?' and was still moving':''):m.hz===0?'nothing in it switched on and off':m.slower===true?'it switched slower than '+m.hz+' Hz':'it switched at '+m.hz+' Hz'+(ok(m.duty)?' with '+m.duty+' % duty':'');
- const hint=level?'Name the output node VOUT, check the topology and set the switching duty for that voltage, with a load resistor across the output':'Fix the wiring or values that set the timing. A 555 astable is high for 0.693 (RA+RB) C and low for 0.693 RB C, so 50 % duty needs RB at least 30 times RA';
+ const hint=level?'Name the output node VOUT, check the topology and set the switching duty for that voltage, with a load resistor across the output. A step-down is pmos source on the input and drain on SW, schottky anode 0 and cathode SW, inductor SW to VOUT; a low-side nmos switch can only step up':'Fix the wiring or values that set the timing. A 555 astable is high for 0.693 (RA+RB) C and low for 0.693 RB C, so 50 % duty needs RB at least 30 times RA';
  return {rejectedProposal:{title:previous.title,parts:previous.parts,reason:'simulated in ngspice, '+got+', but the request asks for '+asked+'. '+hint+'. Keep every part the request asks for'}};
 }
 async function api(request,env,home=false){
