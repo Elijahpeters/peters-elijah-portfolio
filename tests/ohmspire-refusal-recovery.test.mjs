@@ -50,7 +50,7 @@ test('an explicit unsupported part is not substituted or offered in a circular a
  assert.equal(calls,1);
 });
 
-test('LED and Zener are drawable: a refusal or a generic diode gets one repair, never a generic graph',async t=>{
+test('LED and Zener are drawable: a refusal gets one repair and a generic diode three, never a generic graph',async t=>{
  let calls=0,response;
  t.mock.method(globalThis,'fetch',async()=>{calls++;return reply(response);});
  const generic={...divider,parts:[...divider.parts.slice(0,2),{type:'diode',value:0,terminals:['VOUT','0']}]};
@@ -62,7 +62,7 @@ test('LED and Zener are drawable: a refusal or a generic diode gets one repair, 
  ]){
   calls=0;response=model;
   const result=await ask([prompt]);
-  assert.equal(calls,2,prompt);
+  assert.equal(calls,model===generic?4:2,prompt);
   assert.equal(result.answer,undefined,prompt);
  }
  const led={...divider,title:'LED indicator',parts:[...divider.parts.slice(0,2),{type:'led',value:0,terminals:['VOUT','0']}]};

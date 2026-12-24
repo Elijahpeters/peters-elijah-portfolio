@@ -1324,7 +1324,7 @@ function retryConfig(env){
  const n=(key,lo,hi,d)=>{const v=Number(env?.[key]);return Number.isFinite(v)&&v>=lo&&v<=hi?v:d;};
  return {attempts:n('OHMSPIRE_ATTEMPTS_PER_MODEL',1,4,2),deadlineMs:n('OHMSPIRE_DEADLINE_MS',5000,95000,90000),
   reserveMs:n('OHMSPIRE_FALLBACK_RESERVE_MS',0,60000,30000),callMs:n('OHMSPIRE_CALL_TIMEOUT_MS',2000,60000,45000),
-  maxCalls:n('OHMSPIRE_MAX_CALLS',1,8,5),backoffMs:n('OHMSPIRE_BACKOFF_MS',0,5000,1000),jitterMs:n('OHMSPIRE_JITTER_MS',0,2000,400),
+  maxCalls:n('OHMSPIRE_MAX_CALLS',1,8,8),fixRounds:n('OHMSPIRE_FIX_ROUNDS',0,5,3),backoffMs:n('OHMSPIRE_BACKOFF_MS',0,5000,1000),jitterMs:n('OHMSPIRE_JITTER_MS',0,2000,400),
   minCallMs:n('OHMSPIRE_MIN_CALL_MS',500,30000,8000)};
 }
 const pause=(ms,signal)=>new Promise((done,fail)=>{
@@ -1415,6 +1415,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   const catalog=await Promise.race([catalogueContext(env,input).catch(noCatalog),new Promise(resolve=>{timer=setTimeout(()=>resolve(noCatalog()),1200);})]).finally(()=>clearTimeout(timer));
   input={...input,...catalog};
  }
+ let mainLimit;
  let calls=0,fallback=false,retried=false,last=null,corrected=false;
  const record=(model,attempt,a,phase,t0)=>log({event:'ohmspire-call',req:id,model,attempt,phase,outcome:outcomeOf(a),status:a.http??null,ms:now()-t0,fallback});
  const call=async(model,attempt,payload,phase,reserve)=>{
@@ -1424,6 +1425,8 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   const a=await ask(env,payload,model,{timeoutMs:Math.min(config.callMs,room),cancel,progress,log});
   if(cancel.aborted)a.cancelled=true;
   record(model,attempt,a,phase,t0);
+  if(model===groqModel&&a.http===429&&a.quota==='exhausted')mainLimit='day';
+  else if(model===groqModel&&(a.http===400||a.http===413))mainLimit??='size';
   return a;
  };
  // Groq now and then fails its own JSON check (a 400); with no backup, ask again.
@@ -1460,46 +1463,53 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
    }
   }
  }
- // A proposal that breaks a Studio rule goes back once, with the reason.
- if(last?.error&&['proposal','unsupported'].includes(last.value?.kind)&&!cancel.aborted){
-  const first=last.error;progress('waiting');
-  const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:first}};
-  let fixer=last.model,a=await call(fixer,1,fix,'correction',0);
-  // A second Groq call in the same minute is often over its token limit.
-  const backup=order[order.indexOf(fixer)+1];
-  if(a?.http&&fixer===groqModel&&backup){fixer=backup;a=await call(fixer,1,fix,'correction',0)??a;}
+ // A proposal that breaks a Studio rule goes back to the AI with the exact reason,
+ // up to three times. The visitor never sees that exchange, and nothing that still
+ // breaks a rule is ever drawn.
+ let fixer=last?.model;
+ for(let round=1;round<=config.fixRounds&&last?.error&&(last.value?.kind==='proposal'||round===1&&last.value?.kind==='unsupported')&&!cancel.aborted;round++){
+  progress('waiting');
+  const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:last.error}};
+  const before=last,fixCall=()=>call(fixer,round,fix,'correction',0);
+  let a=await fixCall();
+  // Groq has a per-minute limit, so a second call to it is often refused. Walk
+  // down the backups until one of them answers.
+  while(a?.http&&!a.cancelled&&order[order.indexOf(fixer)+1]){fixer=order[order.indexOf(fixer)+1];a=await fixCall()??a;}
   // With no backup, wait out Groq's per-minute limit if the deadline allows it.
-  else if(a?.http===429&&fixer===groqModel&&a.retryAfterMs!==null&&now()+a.retryAfterMs+config.minCallMs<=deadline){
+  if(a?.http===429&&fixer===groqModel&&a.retryAfterMs!==null&&now()+a.retryAfterMs+config.minCallMs<=deadline){
    await pause(a.retryAfterMs,cancel).catch(()=>{});
-   a=await call(fixer,1,fix,'correction',0)??a;
+   a=await fixCall()??a;
   }
-  if(a){
-   corrected=true;
-   if(last.timingMismatch&&!a.cancelled&&!a.result){
-    last={result:{kind:'clarify',message:a.timingQuestion??last.timingQuestion},model:last.model};
-   }else{
-    last={...a,model:fixer};
-    if(a.error&&!a.http&&!last.unverifiedRefusal)last.error='its circuit broke a drawing rule twice ('+first+', then '+a.error+')';
-   }
+  // A backup is often busy for a moment only: ask once more before giving up.
+  if(a&&!a.result&&!a.cancelled&&fixer!==groqModel&&transient({...a,model:fixer})&&now()+config.backoffMs+config.minCallMs<=deadline){
+   await pause(config.backoffMs+Math.floor(Math.random()*config.jitterMs),cancel).catch(()=>{});
+   a=await fixCall()??a;
   }
-  if(last?.timingMismatch&&!last.cancelled)last={result:{kind:'clarify',message:last.timingQuestion},model:last.model};
+  if(!a)break;
+  corrected=true;
+  if(before.timingMismatch&&!a.cancelled&&!a.result){last={result:{kind:'clarify',message:a.timingQuestion??before.timingQuestion},model:before.model};break;}
+  last={...a,model:fixer};
  }
+ if(last?.timingMismatch&&!last.cancelled)last={result:{kind:'clarify',message:last.timingQuestion},model:last.model};
  const valid=Boolean(last?.result&&last.result.kind==='proposal');
  log({event:'ohmspire-request',req:id,calls,fallback,retried,corrected,ms:now()-start,
   outcome:last?.cancelled?'cancelled':last?.result?last.result.kind:last?outcomeOf(last):'none',passedStudioChecks:last?.result?.kind==='proposal'?true:last?.error?false:null});
- return {...last,valid,calls,fallback};
+ return {...last,valid,calls,fallback,mainLimit};
 }
 // What the page is told. Never a provider name, model ID or provider error text.
 function publicError(a){
  if(a?.cancelled)return {error:'Cancelled.',status:499};
  if(a?.unverifiedRefusal)return {error:'Ohmspire couldn’t finish a circuit proposal this time. Nothing was generated. Try again.',status:502};
- if(a?.error&&!a.http)return {error:'Ohmspire couldn’t give a circuit Studio can draw this time: '+a.error+'. Nothing was generated.',status:502};
+ if(a?.error&&!a.http)return {error:'Ohmspire couldn’t get this circuit right, so nothing was drawn. Try again, or build it in smaller steps.',status:502};
  if(a?.http===401||a?.http===403)return {error:'Ohmspire isn’t set up correctly on this site. Nothing was generated.',status:502};
  if(a?.http===400)return {error:'Ohmspire couldn’t read that request. Try rewording it.',status:502};
  if(a?.http===429&&a.quota==='exhausted')return {error:'Ohmspire has reached its limit for now. Try again later.',status:429};
  if(a?.http===429)return {error:'Ohmspire is getting too many requests right now. Try again in a minute.',status:429};
  if(a?.net==='timeout'||a?.limit)return {error:'Ohmspire didn’t answer in time. Try again.',status:504};
- if([500,502,503,504].includes(a?.http)||a?.net==='network')
+ const busy=[500,502,503,504].includes(a?.http)||a?.net==='network';
+ if(busy&&a.mainLimit==='day')return {error:'Ohmspire’s main AI has used up today’s free limit, and the backup is busy. Try again in a few minutes.',status:503};
+ if(busy&&a.mainLimit==='size')return {error:'This circuit is too big for Ohmspire’s main AI, and the backup is busy. Try again in a few minutes, or ask for it in two parts.',status:503};
+ if(busy)
   return {error:'Ohmspire’s chat service is temporarily unavailable. Try again in a minute.',status:503};
  return {error:'Ohmspire couldn’t finish its reply. Try again.',status:502};
 }

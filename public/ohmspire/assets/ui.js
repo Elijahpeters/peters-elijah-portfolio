@@ -401,7 +401,7 @@ if(box&&go&&out&&app){
   const assistant=globalThis.ohmspireAssistant;
   const owner=mode==='description'?assistant?.ownerReply?.(text):null;
   if(owner){
-   const user=document.createElement('p');user.className='studio-ask-out studio-you';user.textContent='You: '+text.slice(0,300);
+   const user=document.createElement('p');user.className='studio-ask-out studio-you';user.textContent='You: '+text;
    const reply=document.createElement('p');reply.className='studio-ask-out';reply.textContent='Ohmspire: '+owner;
    if(!keepInput)box.value='';sync();addTurn(user,reply);
    return;
@@ -416,7 +416,7 @@ if(box&&go&&out&&app){
    }
    const user=document.createElement('p');
    user.className='studio-ask-out studio-you';
-   user.textContent='You: '+text.slice(0,300);
+   user.textContent='You: '+text;
    if(!keepInput)box.value='';
    sync();
    const controller=new AbortController();
@@ -463,7 +463,7 @@ if(box&&go&&out&&app){
  function present(text,found,{netlist=false,graphInput=false,assistant=null,note=null,progress=null,entry=null}={}){
   const user=document.createElement('p'),reply=document.createElement('div'),message=document.createElement('p');
   user.className='studio-ask-out';message.className='studio-ask-out';
-  user.textContent='You: '+(graphInput?'Circuit graph (JSON)':netlist?'A netlist with '+text.split(/\r?\n/).filter(l=>l.trim()).length+' lines':text.slice(0,300));
+  user.textContent='You: '+(graphInput?'Circuit graph (JSON)':netlist?'A netlist with '+text.split(/\r?\n/).filter(l=>l.trim()).length+' lines':text);
   const proposal=found?.error?null:found;
   if(!entry)entry=addTurn();
   if(assistant!==null&&!proposal){
