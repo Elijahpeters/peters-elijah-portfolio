@@ -1215,13 +1215,67 @@ async function validate(value,env,input){
  return {result:{...result,...withParts}};}
  catch(err){if(err?.rule)return {error:err.rule};throw err;}
 }
+// Groq (GPT-OSS 120B) is tried first for circuit requests when GROQ_API_KEY is
+// set, with Gemini as the backup. OHMSPIRE_PROVIDER = "groq" or "gemini" pins
+// one provider (used to compare them); without a Groq key nothing changes.
+const groqEndpoint='https://api.groq.com/openai/v1/chat/completions';
+const groqModel='openai/gpt-oss-120b';
+// Groq's strict mode wants every property required, so optional part settings
+// travel as a short name/value list instead of eighteen mostly-null fields.
+const groqSettings=Object.keys(shape.properties.parts.items.properties).filter(k=>!['type','ref','value','terminals','mpn'].includes(k));
+const closed=properties=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
+const maybe=type=>({type:[type,'null']});
+const list=items=>({type:'array',items});
+const groqShape=closed({
+ kind:shape.properties.kind,message:{type:'string'},title:maybe('string'),
+ unmodeledDevice:{type:['string','null'],enum:[...shape.properties.unmodeledDevice.enum,null]},
+ requiredMpns:list({type:'string'}),transientStopUs:maybe('integer'),
+ timingBindings:list(closed({mention:{type:'integer'},role:shape.properties.timingBindings.items.properties.role,ref:maybe('string')})),
+ parts:list(closed({type:{type:'string',enum:typesAllowed},ref:maybe('string'),value:{type:'number'},terminals:list({type:'string'}),mpn:maybe('string'),
+  settings:list(closed({name:{type:'string',enum:groqSettings},value:{type:'number'}}))})),
+ unsupported:{anyOf:[closed({items:list({type:'string'}),why:shape.properties.unsupported.properties.why,alternative:maybe('string')}),{type:'null'}]},
+});
+const groqHomeShape=closed({kind:homeShape.properties.kind,message:{type:'string'},brief:maybe('string')});
+const groqRules=`
+Answer with the given JSON shape. A per-part setting named above (${groqSettings.join(', ')}) goes in that part's settings list as {name, value}; heldStep true is value 1. Use [] for an empty list and null for anything that does not apply.`;
+const dropNulls=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==null));
+// Back to the shape every Studio check already reads.
+function fromGroq(value){
+ if(!value||typeof value!=='object')return value;
+ const out=dropNulls(value);
+ for(const k of ['requiredMpns','timingBindings','parts'])if(Array.isArray(out[k])&&!out[k].length)delete out[k];
+ if(out.timingBindings)out.timingBindings=out.timingBindings.map(dropNulls);
+ if(out.unsupported)out.unsupported=dropNulls(out.unsupported);
+ if(Array.isArray(out.parts))out.parts=out.parts.map(p=>{
+  const {settings,...part}=dropNulls(p);
+  for(const {name,value:v} of settings??[])if(groqSettings.includes(name))part[name]=name==='heldStep'?v!==0:v;
+  return part;
+ });
+ return out;
+}
+// The free tier counts the prompt plus the reply allowance against 8,000 tokens
+// a minute, so the allowance is whatever a rough count of the prompt leaves.
+function groqAllowance(env,prompt,home){
+ const fixed=Number(env.OHMSPIRE_GROQ_MAX_TOKENS);
+ if(Number.isInteger(fixed)&&fixed>=256&&fixed<=65536)return fixed;
+ return home?1500:Math.max(2000,Math.min(6000,7800-Math.ceil(prompt.length/3.8)));
+}
 // Gemini Helium first (free tier). Flash-Lite only if Helium is out of quota
 // or not available to this key. The answer says which model replied.
 // Provider names, model IDs and raw provider errors stay on the server. The page
 // and every payload it receives say "Ohmspire" only.
 const models={'gemini-helium':{config:{thinking_level:'medium',max_output_tokens:16384}},
  'gemini-3.5-flash-lite':{config:{max_output_tokens:8192}}};
-const modelOrder=['gemini-helium','gemini-3.5-flash-lite'];
+const geminiModels=['gemini-helium','gemini-3.5-flash-lite'];
+// The home page chat is small talk and routing, so it leaves Groq's per-minute
+// tokens for the circuit and uses Groq only as its backup.
+function modelOrder(env,home){
+ const pin=env.OHMSPIRE_PROVIDER;
+ const groq=env.GROQ_API_KEY&&pin!=='gemini'?[groqModel]:[];
+ const gemini=env.GEMINI_API_KEY&&pin!=='groq'?geminiModels:[];
+ return home?[...gemini,...groq]:[...groq,...gemini];
+}
+const configured=env=>modelOrder(env,false).length>0;
 // Limits can be changed with plain-text Worker variables of the same name.
 function retryConfig(env){
  const n=(key,lo,hi,d)=>{const v=Number(env?.[key]);return Number.isFinite(v)&&v>=lo&&v<=hi?v:d;};
@@ -1256,7 +1310,12 @@ function read429(text,headers,model){
  const modelSpecific=violations.some(v=>String(v?.quotaDimensions?.model??'')===model||String(v?.quotaId??'').toLowerCase().includes(model));
  return {quota:exhausted?'exhausted':'temporary',retryAfterMs:wait>=0?Math.min(wait,120000):null,modelSpecific};
 }
-async function ask(env,input,model,{timeoutMs,cancel,progress}){
+function readGroq429(headers){
+ const after=Number(headers.get('retry-after'));
+ const wait=after>=0&&headers.get('retry-after')!==null?after*1000:NaN;
+ return {quota:wait>60000?'exhausted':'temporary',retryAfterMs:wait>=0?Math.min(wait,60000):null,modelSpecific:true};
+}
+async function ask(env,input,model,{timeoutMs,cancel,progress,log=()=>{}}){
  let upstream;
  const timeout=AbortSignal.timeout(timeoutMs),signal=AbortSignal.any([cancel,timeout]);
  const transportFailure=other=>({net:cancel.aborted?'cancelled':timeout.aborted?'timeout':other});
@@ -1266,19 +1325,37 @@ async function ask(env,input,model,{timeoutMs,cancel,progress}){
   const {catalogCandidates,userTurns,...rest}=input;
   const context=home?rest:{currentMessage:userTurns.at(-1),earlierUserMessages:userTurns.slice(0,-1),...rest};
   const payload={...context,...(ts.length?{timingMentions:ts}:{}),...(catalogCandidates?{catalogCandidates:catalogCandidates.map(({mpn,type,fittedModel})=>({mpn,type,fittedModel}))}:{})};
+  if(model===groqModel){
+   const system=(home?homeRules:rules+groqRules),user=JSON.stringify(payload);
+   const schema=home?groqHomeShape:groqShape;
+   upstream=await fetch(groqEndpoint,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+env.GROQ_API_KEY},redirect:'manual',signal,
+    body:JSON.stringify({model,messages:[{role:'system',content:system},{role:'user',content:user}],
+     reasoning_effort:env.OHMSPIRE_GROQ_REASONING||'low',include_reasoning:false,max_completion_tokens:groqAllowance(env,system+user+JSON.stringify(schema),home),
+     response_format:{type:'json_schema',json_schema:{name:'ohmspire_reply',strict:true,schema}}})});
+  }else{
   upstream=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},redirect:'manual',signal,
    body:JSON.stringify({model,input:JSON.stringify(payload),system_instruction:home?homeRules:rules,store:false,generation_config:models[model].config,response_format:{type:'text',mime_type:'application/json',schema:home?homeShape:shape}})});
+  }
  }catch{return transportFailure('network');}
  if(!upstream.ok){
   let text='';try{text=await readBounded(upstream.body,16384);}catch{}
-  return {http:upstream.status,...(upstream.status===429?read429(text,upstream.headers,model):{})};
+  return {http:upstream.status,...(upstream.status===429?(model===groqModel?readGroq429(upstream.headers):read429(text,upstream.headers,model)):{})};
  }
  let body;
  try{body=JSON.parse(await readBounded(upstream.body,65536));}catch{return transportFailure('unreadable');}
- if(body.status!=='completed')return {bad:'unfinished'};
- const raw=body.output_text||body.steps?.filter(s=>s.type==='model_output').flatMap(s=>s.content??[]).filter(c=>c.type==='text').map(c=>c.text).join('')||body.outputs?.filter(o=>o.type==='text').map(o=>o.text).join('');
+ let raw;
+ if(model===groqModel){
+  const choice=body.choices?.[0];
+  log({event:'ohmspire-tokens',model,prompt:body.usage?.prompt_tokens??null,completion:body.usage?.completion_tokens??null,finish:choice?.finish_reason??null});
+  if(choice?.finish_reason!=='stop')return {bad:'unfinished'};
+  raw=choice.message?.content;
+ }else{
+  if(body.status!=='completed')return {bad:'unfinished'};
+  raw=body.output_text||body.steps?.filter(s=>s.type==='model_output').flatMap(s=>s.content??[]).filter(c=>c.type==='text').map(c=>c.text).join('')||body.outputs?.filter(o=>o.type==='text').map(o=>o.text).join('');
+ }
  let value;
  try{value=JSON.parse(raw);}catch{return {bad:'unreadable'};}
+ if(model===groqModel)value=fromGroq(value);
  progress('checking');
  if(Array.isArray(input.conversation))return homeAnswer(value,input.conversation);
  const checked=await validate(value,env,input);
@@ -1301,15 +1378,16 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   const room=deadline-now()-reserve;
   if(calls>=config.maxCalls||room<config.minCallMs)return null;
   calls++;const t0=now();
-  const a=await ask(env,payload,model,{timeoutMs:Math.min(config.callMs,room),cancel,progress});
+  const a=await ask(env,payload,model,{timeoutMs:Math.min(config.callMs,room),cancel,progress,log});
   if(cancel.aborted)a.cancelled=true;
   record(model,attempt,a,phase,t0);
   return a;
  };
  const transient=a=>['timeout','network','unreadable'].includes(a.net)||a.bad||[500,502,503,504].includes(a.http);
- outer:for(const [m,model] of modelOrder.entries()){
+ const order=modelOrder(env,Array.isArray(input.conversation));
+ outer:for(const [m,model] of order.entries()){
   if(m>0)fallback=true;
-  const reserve=m<modelOrder.length-1?config.reserveMs:0;
+  const reserve=m<order.length-1?config.reserveMs:0;
   for(let attempt=1;attempt<=config.attempts;attempt++){
    if(attempt>1||m>0)progress('waiting');else progress('designing');
    const a=await call(model,attempt,input,'answer',reserve);
@@ -1317,6 +1395,8 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
    last={...a,model};
    if(a.cancelled)break outer;
    if(a.result||a.error){if(attempt>1)retried=true;break outer;}
+   // Groq refusing or being full is no reason to wait: the backup answers now.
+   if(model===groqModel&&a.http&&a.http<500&&m<order.length-1)continue outer;
    if(a.http===400||a.http===401||a.http===403)break outer;   // bad request or credentials: no retry
    if(a.http===404)continue outer;                              // model not available: switch now
    if(a.http===429){
@@ -1339,13 +1419,17 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
  // A proposal that breaks a Studio rule goes back once, with the reason.
  if(last?.error&&['proposal','unsupported'].includes(last.value?.kind)&&!cancel.aborted){
   const first=last.error;progress('waiting');
-  const a=await call(last.model,1,{...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:first}},'correction',0);
+  const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:first}};
+  let fixer=last.model,a=await call(fixer,1,fix,'correction',0);
+  // A second Groq call in the same minute is often over its token limit.
+  const backup=order[order.indexOf(fixer)+1];
+  if(a?.http&&fixer===groqModel&&backup){fixer=backup;a=await call(fixer,1,fix,'correction',0)??a;}
   if(a){
    corrected=true;
    if(last.timingMismatch&&!a.cancelled&&!a.result){
     last={result:{kind:'clarify',message:a.timingQuestion??last.timingQuestion},model:last.model};
    }else{
-    last={...a,model:last.model};
+    last={...a,model:fixer};
     if(a.error&&!a.http&&!last.unverifiedRefusal)last.error='its circuit broke a drawing rule twice ('+first+', then '+a.error+')';
    }
   }
@@ -1388,7 +1472,7 @@ async function api(request,env,home=false){
  try{const body=JSON.parse(await readBounded(request.body,72000));turns=body.turns;activeCircuit=cleanStudioContext(body.studioContext);previousProposal=proposalGraph(body.previousProposal);if(previousProposal)previousProposal={title:previousProposal.title,parts:previousProposal.parts,...(previousProposal.graph.transientStopUs===undefined?{}:{transientStopUs:previousProposal.graph.transientStopUs})};if(!Array.isArray(turns)||turns.length<1||turns.length>5||turns.some(x=>typeof x!=='string'||x.length<1||x.length>2000))throw Error();}catch{return json({error:'Use one to five messages, up to 2,000 characters each.'},400);}
   input={userTurns:turns,previousProposal,...(activeCircuit?{activeCircuit}:{})};
  }
- if(!env.GEMINI_API_KEY)return json({error:'Ohmspire isn’t set up on this site yet.'},503);
+ if(!configured(env))return json({error:'Ohmspire isn’t set up on this site yet.'},503);
  if(env.OHMSPIRE_LIMIT&&!(await env.OHMSPIRE_LIMIT.limit({key:home?'home-chat:'+(request.headers.get('cf-connecting-ip')||'unknown'):'ask'})).success)return json({error:'Too many requests. Wait a minute.'},429);
  // Progress streams as one JSON object per line on the same POST. Stages are
  // sent only when that work starts; the last line is the answer or an error.
@@ -1419,7 +1503,7 @@ export async function ohmspireApi(request, env) {
  const u = new URL(request.url);
  if(u.pathname==='/ohmspire/api/chat')return api(request,env,true);
  if (u.pathname === '/_preview/ask') {
-  if (request.method === 'GET') return json({ ready: Boolean(env.GEMINI_API_KEY) });
+  if (request.method === 'GET') return json({ ready: configured(env) });
   return api(request, env);
  }
  if(u.pathname==='/_preview/parts'){

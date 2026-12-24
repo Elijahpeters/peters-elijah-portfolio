@@ -17,6 +17,8 @@ interface Env {
   // /_preview/ask and /_preview/parts routes answer "not set up" and the
   // Studio chat keeps its keyword matcher.
   GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  OHMSPIRE_PROVIDER?: string;
   PARTS?: D1Database;
   LIB?: { get(key: string): Promise<{ json(): Promise<unknown> } | null>; list(options: { prefix: string; limit: number }): Promise<{ objects: { key: string }[] }> };
   OHMSPIRE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
