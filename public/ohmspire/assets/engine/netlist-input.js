@@ -104,7 +104,7 @@ function parseNetlist(text, title = 'Pasted netlist') {
         if (/^\.tran$/i.test(head)) {
           // .tran TSTEP TSTOP: Studio keeps the stop time when it can run it.
           const stop = number(words[2] ?? ''), us = stop === null ? null : Math.round(stop * 1e6);
-          if (us !== null && Math.abs(stop*1e6-us)<1e-8 && us >= 20 && us <= 1000000) tranUs = us;
+          if (us !== null && Math.abs(stop*1e6-us)<1e-8 && us >= 20 && us <= 5000000) tranUs = us;
           else notes.push('Studio couldn’t use the .tran stop time, so it chooses its own time window.');
           notes.push('Studio chooses its own time step'+(words.length>3?' and does not use the extra .tran arguments':'')+'.');
         } else if (/^\.(ac|dc|op)$/i.test(head)) notes.push('Studio runs a transient analysis, so ' + head.toLowerCase() + ' is not used.');
@@ -291,7 +291,7 @@ function parseGraph(value) {
   });
   const out=finish(graph.title ?? 'Circuit graph', components);
   if(Object.hasOwn(graph,'transientStopUs')){
-    if(!Number.isInteger(graph.transientStopUs)||graph.transientStopUs<20||graph.transientStopUs>1000000)throw Error('Invalid transient duration');
+    if(!Number.isInteger(graph.transientStopUs)||graph.transientStopUs<20||graph.transientStopUs>5000000)throw Error('Invalid transient duration');
     out.transientStopUs=graph.transientStopUs;
   }
   return out;

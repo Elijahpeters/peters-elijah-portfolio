@@ -122,7 +122,7 @@ function validateElectricalGraph(graph,bank,draft=false){
   require(graph.schema===1&&graph.mode==='schematic-only','Only schematic-only graphs are admitted');
   require(typeof graph.title==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ()/.,+'_-]{0,79}(?![\s\S])/.test(graph.title)&&graph.title===graph.title.trim(),'Invalid circuit title');
   require(!hasOwn(graph,'id')||typeof graph.id==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,23}(?![\s\S])/.test(graph.id),'Invalid optional design ID');
-  require(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=1000000,'Invalid transient duration');
+  require(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=5000000,'Invalid transient duration');
   const parts=graph.components, refs=new Set(), foldedRefs=new Set(), counts=new Map();
   require(Array.isArray(parts)&&parts.length>=(draft?0:2)&&parts.length<=24,'Component budget exceeded');
   for(const item of parts){

@@ -169,9 +169,9 @@ function cleanTitle(t){
  const s=String(t??'').replace(/[^A-Za-z0-9 ()/.,+'_-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,64).trim();
  return /^[A-Za-z0-9]/.test(s)?s:'Proposed circuit';
 }
-const validRef=(ref,letter)=>typeof ref==='string'&&Boolean(letter)&&/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(ref)&&ref[0].toUpperCase()===letter&&ref.toUpperCase()!=='CONSTRUCTOR';
+const validRef=(ref,letter)=>typeof ref==='string'&&Boolean(letter)&&/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(ref)&&(ref[0].toUpperCase()===letter[0]||letter==='BT'&&ref[0].toUpperCase()==='V')&&ref.toUpperCase()!=='CONSTRUCTOR';
 function checkProposal(value){
- if(value&&Object.hasOwn(value,'transientStopUs')&&(!Number.isInteger(value.transientStopUs)||value.transientStopUs<20||value.transientStopUs>1000000))return {error:'Use a simulation duration from 20 µs to 1 s in whole microseconds'};
+ if(value&&Object.hasOwn(value,'transientStopUs')&&(!Number.isInteger(value.transientStopUs)||value.transientStopUs<20||value.transientStopUs>5000000))return {error:'Use a simulation duration from 20 µs to 5 s in whole microseconds'};
  const parts=value?.parts;
  if(!Array.isArray(parts)||parts.length<2)return {error:'it had fewer than two parts'};
  if(parts.length>23)return {error:'it had more than 23 parts'};
@@ -599,7 +599,7 @@ function bindAnalysisTiming(value,request){
  if(stops.length>1)return {error:'The request specifies conflicting simulation durations'};
  const runMention=/\b(?:transient|simulat(?:e|ion)|run|tstop|stop time)\b[^.!?;\n]{0,70}\b(?:until|ending|for|to|at|duration|stop\s+time)\b/i.test(request);
  const stop=stops[0]??value.transientStopUs;
- if(stop!==undefined&&(!Number.isInteger(stop)||stop<20||stop>1000000))return {error:'Use a simulation duration from 20 µs to 1 s in whole microseconds'};
+ if(stop!==undefined&&(!Number.isInteger(stop)||stop<20||stop>5000000))return {error:'Use a simulation duration from 20 µs to 5 s in whole microseconds'};
  if(stop===undefined&&runMention&&/\b(?:simulat(?:e|ion)|transient|stop time|tstop)\b[^;.!?\n]{0,44}\b(?:until|ending|duration|(?:for|to)\s+[.\d])\b/i.test(request))return {error:'I couldn’t resolve the simulation stop time. Give one duration in milliseconds'};
  const delayPattern=new RegExp(String.raw`\b(?:first\s+(?:(?:rising|positive)\s+)?(?:edge\s+(?:at|after)|rises?\s+(?:at|after))|(?:starts?|starting|begins?|beginning)\s+(?:at|after)|(?:pulse\s+|start(?:up)?\s+|initial\s+)?delay(?:ed)?\s+(?:by\s+|of\s+|is\s+|=\s*|:\s*)?|(?:held|rising|dc|single)\s+step\s+at|(?:rises?|ramps?(?:\s+up)?|climbs?)\s+(?:just\s+)?once\s+(?:at|after))\s*`+time,'gi');
  const edits=new Map();
@@ -1153,6 +1153,32 @@ function dropInventedRefs(value,input){
   const {ref,...rest}=p;return rest;
  })};
 }
+// Parts the request asks for by name or by value. A circuit missing one goes back
+// to the AI; if it still can't, the reply says so instead of dropping it silently.
+const askedParts=[[/\bmotor\b/,['motor'],'a motor'],[/\brelay\b/,['relay'],'a relay'],[/\bleds?\b/,['led'],'an LED'],
+ [/\b(?:ne)?555\b/,['ne555'],'a 555 timer'],[/\bbuzzer\b/,['buzzer'],'a buzzer'],[/\b(?:lamp|bulb)\b/,['lamp'],'a lamp'],
+ [/\bpotentiometer\b/,['pot'],'a potentiometer'],[/\bzener\b/,['zener'],'a Zener diode'],[/\bnpn\b/,['npn'],'an NPN transistor'],
+ [/\bpnp\b/,['pnp'],'a PNP transistor'],[/\bmosfet\b/,['nmos','pmos'],'a MOSFET'],[/\binductor\b/,['inductor'],'an inductor'],
+ [/\bcapacitors?\b/,['capacitor','ecap'],'a capacitor'],[/\btransformer\b/,['xfmr'],'a transformer'],[/\bthermistor\b/,['ntc'],'a thermistor'],
+ [/\bldr\b|\blight.dependent\b/,['ldr'],'a light-dependent resistor'],[/\blm317\b/,['lm317'],'an LM317']];
+const askedValues=[[/(\d+(?:\.\d+)?)\s*([pnuµμm]?)F\b/g,['capacitor','ecap'],'F capacitor'],
+ [/(\d+(?:\.\d+)?)\s*([nuµμm]?)H\b/g,['inductor'],'H inductor'],
+ [/(\d+(?:\.\d+)?)\s*([kKM]?)\s*(?:Ω|[Oo]hms?\b)/g,['resistor','pot','ntc'],'Ω resistor']];
+const siScale={p:1e-12,n:1e-9,u:1e-6,'µ':1e-6,'μ':1e-6,m:1e-3,k:1e3,K:1e3,M:1e6,'':1};
+const unasked=/(?:\b(?:no|not|without|remove|delete|drop|replace|instead of|rather than|don't|do not)\b)[^.,;]{0,24}$/i;
+function requestMisses(request,parts){
+ const text=String(request??''),low=text.toLowerCase(),misses=[];
+ const count=types=>parts.filter(p=>types.includes(p.type)).length;
+ const wanted=(re,from)=>[...from.matchAll(new RegExp(re,re.flags.includes('g')?re.flags:re.flags+'g'))].filter(m=>!unasked.test(from.slice(0,m.index)));
+ for(const [re,types,label] of askedParts)if(wanted(re,low).length&&!count(types))misses.push(label);
+ const flyback=wanted(/\b(?:flyback|freewheel(?:ing)?)\s+diodes?\b/,low).length;
+ if(flyback>count(['diode','schottky']))misses.push(flyback>1?flyback+' flyback diodes':'a flyback diode');
+ for(const [re,types,unit] of askedValues)for(const m of wanted(re,text)){
+  const want=Number(m[1])*siScale[m[2]];
+  if(!parts.some(p=>types.includes(p.type)&&Math.abs(p.value-want)<=want*.02))misses.push('the '+m[1]+' '+m[2]+unit);
+ }
+ return [...new Set(misses)];
+}
 async function validate(value,env,input){
  if(!value||!['chat','clarify','proposal','unsupported'].includes(value.kind)||typeof value.message!=='string'||!value.message.trim())return {error:'the answer was not in the expected form'};
  const request=String(input?.userTurns?.at(-1)??'');
@@ -1263,7 +1289,8 @@ async function validate(value,env,input){
  if(withParts.graph.transientStopUs!==undefined)withParts.notes=['Transient duration: '+withParts.graph.transientStopUs/1000+' ms.',...(withParts.notes??[])];
  pulseNotes.push(...delays);
  if(pulseNotes.length)withParts.notes=[...(withParts.notes??[]),...pulseNotes];
- return {result:{...result,...withParts}};}
+ const missing=requestMisses(request,withParts.parts);
+ return {result:{...result,...withParts,...(missing.length?{missing}:{})}};}
  catch(err){if(err?.rule)return {error:err.rule};throw err;}
 }
 // Groq (GPT-OSS 120B) is tried first for circuit requests when GROQ_API_KEY is
@@ -1480,9 +1507,13 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
  // up to three times. The visitor never sees that exchange, and nothing that still
  // breaks a rule is ever drawn.
  let fixer=last?.model;
- for(let round=1;round<=config.fixRounds&&last?.error&&(last.value?.kind==='proposal'||round===1&&last.value?.kind==='unsupported')&&!cancel.aborted;round++){
+ const gaps=a=>a?.result?.missing?.length??0;
+ let best=null;
+ const keep=a=>{if(a?.result?.kind==='proposal'&&(!best||gaps(a)<gaps(best)))best=a;};
+ keep(last);
+ for(let round=1;round<=config.fixRounds&&(gaps(last)||last?.error&&(last.value?.kind==='proposal'||round===1&&last.value?.kind==='unsupported'))&&!cancel.aborted;round++){
   progress('waiting');
-  const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:last.error}};
+  const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:last.error??'the request asks for '+last.result.missing.join(', ')+', which this circuit does not have. Add exactly that and keep everything else'}};
   const before=last,fixCall=()=>call(fixer,round,fix,'correction',0);
   let a=await fixCall();
   // Groq's own JSON check fails now and then: ask it once more before moving on.
@@ -1506,6 +1537,13 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   corrected=true;
   if(before.timingMismatch&&!a.cancelled&&!a.result){last={result:{kind:'clarify',message:a.timingQuestion??before.timingQuestion},model:before.model};break;}
   last={...a,model:fixer};
+  keep(last);
+ }
+ // A drawable circuit beats a failed correction; what it lacks is said aloud.
+ if(best&&!last?.cancelled&&(!last?.result||gaps(best)<gaps(last)))last=best;
+ if(gaps(last)){
+  const {missing,...result}=last.result;
+  last={...last,result:{...result,message:shorten(result.message,480)+' Not in this circuit, although you asked: '+missing.join(', ')+'.'}};
  }
  if(last?.timingMismatch&&!last.cancelled)last={result:{kind:'clarify',message:last.timingQuestion},model:last.model};
  const valid=Boolean(last?.result&&last.result.kind==='proposal');
@@ -1530,6 +1568,15 @@ function publicError(a){
   return {error:'Ohmspire’s chat service is temporarily unavailable. Try again in a minute.',status:503};
  return {error:'Ohmspire couldn’t finish its reply. Try again.',status:502};
 }
+// The browser simulates a proposal before showing it. When it doesn't do what was
+// asked, the numbers come back here as the reason to correct it.
+function measuredMiss(m,previous){
+ const ok=x=>Number.isFinite(x)&&x>=0&&x<=1e7;
+ if(!m||!previous||!ok(m.hz)||!(ok(m.wantHz)||ok(m.wantDuty)))return {};
+ const asked=[ok(m.wantHz)?m.wantHz+' Hz':'',ok(m.wantDuty)?m.wantDuty+' % duty':''].filter(Boolean).join(' and ');
+ const got=m.hz===0?'nothing in it switched on and off':'it switched at '+m.hz+' Hz'+(ok(m.duty)?' with '+m.duty+' % duty':'');
+ return {rejectedProposal:{title:previous.title,parts:previous.parts,reason:'simulated in ngspice, '+got+', but the request asks for '+asked+'. Fix the wiring or values that set the timing and keep every part the request asks for. A 555 astable is high for 0.693 (RA+RB) C and low for 0.693 RB C, so 50 % duty needs RB at least 30 times RA'}};
+}
 async function api(request,env,home=false){
  const origin=new URL(request.url).origin;
  if(request.method!=='POST')return json({error:'Use POST.'},405);
@@ -1544,9 +1591,9 @@ async function api(request,env,home=false){
    input={conversation:conversation.map(({role,text})=>({role,text}))};
   }catch{return json({error:'Send a message up to 2,000 characters.'},400);}
  }else{
- let turns,previousProposal,activeCircuit;
- try{const body=JSON.parse(await readBounded(request.body,72000));turns=body.turns;activeCircuit=cleanStudioContext(body.studioContext);previousProposal=proposalGraph(body.previousProposal);if(previousProposal)previousProposal={title:previousProposal.title,parts:previousProposal.parts,...(previousProposal.graph.transientStopUs===undefined?{}:{transientStopUs:previousProposal.graph.transientStopUs})};if(!Array.isArray(turns)||turns.length<1||turns.length>5||turns.some(x=>typeof x!=='string'||x.length<1||x.length>2000))throw Error();}catch{return json({error:'Use one to five messages, up to 2,000 characters each.'},400);}
-  input={userTurns:turns,previousProposal,...(activeCircuit?{activeCircuit}:{})};
+ let turns,previousProposal,activeCircuit,measured;
+ try{const body=JSON.parse(await readBounded(request.body,72000));turns=body.turns;measured=body.measured;activeCircuit=cleanStudioContext(body.studioContext);previousProposal=proposalGraph(body.previousProposal);if(previousProposal)previousProposal={title:previousProposal.title,parts:previousProposal.parts,...(previousProposal.graph.transientStopUs===undefined?{}:{transientStopUs:previousProposal.graph.transientStopUs})};if(!Array.isArray(turns)||turns.length<1||turns.length>5||turns.some(x=>typeof x!=='string'||x.length<1||x.length>2000))throw Error();}catch{return json({error:'Use one to five messages, up to 2,000 characters each.'},400);}
+  input={userTurns:turns,previousProposal,...(activeCircuit?{activeCircuit}:{}),...measuredMiss(measured,previousProposal)};
  }
  if(!configured(env))return json({error:'Ohmspire isn’t set up on this site yet.'},503);
  if(env.OHMSPIRE_LIMIT&&!(await env.OHMSPIRE_LIMIT.limit({key:home?'home-chat:'+(request.headers.get('cf-connecting-ip')||'unknown'):'ask'})).success)return json({error:'Too many requests. Wait a minute.'},429);

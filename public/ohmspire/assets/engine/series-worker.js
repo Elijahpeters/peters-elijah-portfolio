@@ -54,7 +54,7 @@ self.onmessage=async ({data})=>{
         if(cells.length!==names.length+1||!cells.every(Number.isFinite)||cells[0]<0||cells[0]<=prev)throw Error('Invalid waveform sample');
         prev=cells[0]; return cells;
       });
-      if(Math.abs(prev-profile.end)>1e-12)throw Error('Transient simulation ended early');
+      if(Math.abs(prev-profile.end)>1e-12*Math.max(1,profile.end*4))throw Error('Transient simulation ended early');
       return {table,ms,heap:mod.HEAPF64.buffer.byteLength};
     };
     const main=await solve(deck,'/waveforms.dat',profile.vectors);

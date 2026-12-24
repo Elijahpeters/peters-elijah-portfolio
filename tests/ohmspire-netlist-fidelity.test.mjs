@@ -21,7 +21,7 @@ test('SPICE import keeps verified model identities and never executes custom mod
 
 test('netlist run changes are disclosed and supported stop time remains exact',()=>{
  assert.equal(parseNetlist(prefix+'R2 out 0 1k\n.tran 10u 3.6m').graph.transientStopUs,3600);
- assert.match(parseNetlist(prefix+'R2 out 0 1k\n.tran 1m 2').notes[0],/couldn’t use the .tran stop time/);
+ assert.match(parseNetlist(prefix+'R2 out 0 1k\n.tran 1m 6').notes[0],/couldn’t use the .tran stop time/);
  assert.match(parseNetlist(prefix+'R2 out 0 1k\n.op').notes[0],/not used/);
 });
 

@@ -324,7 +324,7 @@ function conventionalBridge(graph){
 function compileGeneric(graph,reject){
   const rows=graph?.components;
   const stop=graph?.transientStopUs;
-  if(graph&&Object.hasOwn(graph,'transientStopUs')&&(!Number.isInteger(stop)||stop<20||stop>1000000))return reject('invalid transient duration');
+  if(graph&&Object.hasOwn(graph,'transientStopUs')&&(!Number.isInteger(stop)||stop<20||stop>5000000))return reject('invalid transient duration');
   if(graph?.schema!==1||!Array.isArray(rows)||rows.length<3||rows.length>24)return reject('the browser supports 3–24 components, including ground');
   const used=new Set(), edges=new Map(), vRoots=new Map(), models=new Map(), parts=[];
   const checkNet=n=>typeof n==='string'&&(n==='0'||keyword.test(n));

@@ -427,10 +427,16 @@ if(box&&go&&out&&app){
    const progress=progressLine('ask',()=>{if(asking===job)cancelAsk();});
    const job=asking={controller,progress};
    const entry=addTurn(user,progress.el);
-   assistant.ask(input,previous,controller.signal,{studioContext:generation?.chatContext?.(),onProgress:stage=>{
+   const options={studioContext:generation?.chatContext?.(),onProgress:stage=>{
     if(asking!==job)return;
     if(stage==='waiting')progress.slow();else progress.stage(stage);
-   }}).then(answer=>{
+   }};
+   assistant.ask(input,previous,controller.signal,options).then(answer=>{
+    const check=globalThis.ohmspireRequestCheck;
+    return !check?answer:check.hold(text,answer,{signal:controller.signal,parse:graph=>reader().parseGraph(graph),
+     run:check.run,onCheck:()=>progress.stage('checking'),
+     again:(prior,measured)=>assistant.ask(input,prior,controller.signal,{...options,measured})});
+   }).then(answer=>{
     if(asking!==job)return;
     asking=null;
     turns.splice(0,turns.length,...input);
@@ -552,7 +558,7 @@ if(box&&go&&out&&app){
      label.append(input);row.append(label);fieldsBox.append(row);timingFields.push({key,input,source,lo,hi,caption});
     };
     const ms=v=>v===undefined?undefined:v/1000;
-    put('transientStopUs','Run length (ms)',ms(proposal.source.graph.transientStopUs),.02,1000);
+    put('transientStopUs','Run length (ms)',ms(proposal.source.graph.transientStopUs),.02,5000);
     for(const src of timingSources){
      if(src.type==='vac'){
       put('sineHz',src.ref+' frequency (Hz)',src.sineHz,10,10000,src);continue;

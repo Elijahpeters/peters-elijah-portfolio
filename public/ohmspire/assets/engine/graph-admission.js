@@ -46,7 +46,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         /^[A-Za-z][A-Za-z0-9_-]{0,23}$/.test(graph.id)&&graph.id===graph.id.trim())&&
       Array.isArray(graph.components)&&graph.components.length>=2&&graph.components.length<=24,
       'Invalid schematic-only graph or component budget');
-  insist(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=1000000,'Invalid transient duration');
+  insist(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=5000000,'Invalid transient duration');
     const refs=new Set(), foldedRefs=new Set(), netMap=new Map(), expected=[], open=new Set();
     let grounds=0;
     for(const p of graph.components){
