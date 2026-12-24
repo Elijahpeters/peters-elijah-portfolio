@@ -720,9 +720,11 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(!hasGround)out.push({kind:'ground'});
     const count=new Map();
     for(const p of parts)for(const n of Object.values(p.pins))count.set(n,(count.get(n)??0)+1);
-    for(const p of parts)for(const [pin,n] of Object.entries(p.pins))if((count.get(n)??0)<2)out.push({kind:'loose',ref:p.ref,type:p.type,pin});
-    // Several ground symbols: each part's 0 V pins wire to the nearest one, the same rule the drawing uses,
-    // so a ground symbol with no part near it on 0 V is still loose.
+    // An unused relay or switch contact, or a 555 control pin, may stay open, as on a real board.
+    const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']};
+    for(const p of parts)for(const [pin,n] of Object.entries(p.pins))if((count.get(n)??0)<2&&!openPins[p.type]?.includes(pin))out.push({kind:'loose',ref:p.ref,type:p.type,pin});
+    // Several ground symbols: each part's 0 V pins wire to the one it was wired to, or else the nearest,
+    // the same rule the drawing uses, so a ground symbol no part is wired to is still loose.
     const grounds=parts.filter(p=>p.type==='ground');
     if(grounds.length>1&&layout?.placements){
       const used=new Set(groundFor(graph,layout).values());

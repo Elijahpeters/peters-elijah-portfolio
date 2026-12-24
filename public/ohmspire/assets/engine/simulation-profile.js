@@ -428,7 +428,10 @@ function compileGeneric(graph,reject){
     }else if(r.value!==(settings[t]??blocks[t])?.[0])return reject('no supported simulation model for '+r.ref+' at its specified value');
     parts.push({r,t,ports,amount});
   }
-  if(!vRoots.has('ground')||[...edges.values()].some(items=>items.length<2))return reject('the run needs one ground and no dangling nets');
+  // An unused relay or switch contact, or a 555 control pin, may be left open, as on a real board.
+  const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']};
+  const bare=(net,items)=>items.length===1&&net!=='0'&&(([r])=>{const roles=Object.keys(r.pins).filter(k=>r.pins[k]===net);return roles.length===1&&openPins[r.type]?.includes(roles[0]);})(items);
+  if(!vRoots.has('ground')||[...edges].some(([net,items])=>items.length<2&&!bare(net,items)))return reject('the run needs one ground and no dangling nets');
   const reached=new Set(['0']), todo=['0'];
   for(const n of todo)for(const r of edges.get(n)??[])for(const k of Object.values(r.pins)){
     if(!reached.has(k)){reached.add(k);todo.push(k);}

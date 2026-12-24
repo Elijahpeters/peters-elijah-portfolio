@@ -34,6 +34,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
   const stable=o=>o===null||typeof o!=='object'?JSON.stringify(o):Array.isArray(o)?'['+o.map(stable).join(',')+']':
     '{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+stable(o[k])).join(',')+'}';
   const sorted=(rows,key)=>rows.slice().sort((a,b)=>a[key]<b[key]?-1:a[key]>b[key]?1:0);
+  // Pins that may be left unconnected on a real board: an unused relay or switch contact, a 555 control pin.
+  const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']};
   function admit(project) {
     insist(keys(project,['format','circuit','design_inputs','layout','simulation_status'])&&
       project.format==='ohmspire-schematic-project-v1'&&project.simulation_status==='not_supported','Not a schematic-only revision');
@@ -45,7 +47,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       Array.isArray(graph.components)&&graph.components.length>=2&&graph.components.length<=24,
       'Invalid schematic-only graph or component budget');
   insist(!Object.hasOwn(graph,'transientStopUs')||Number.isInteger(graph.transientStopUs)&&graph.transientStopUs>=20&&graph.transientStopUs<=1000000,'Invalid transient duration');
-    const refs=new Set(), foldedRefs=new Set(), netMap=new Map(), expected=[];
+    const refs=new Set(), foldedRefs=new Set(), netMap=new Map(), expected=[], open=new Set();
     let grounds=0;
     for(const p of graph.components){
       insist(keys(p,['ref','type','value','pins'],['pulseHighUs','heldStep','sineHz','pulsePeriodUs','pulseDelayUs','pulseRiseUs','pulseFallUs','modelPart'])&&refIdentity(p.ref)&&!foldedRefs.has(p.ref.toUpperCase())&&
@@ -96,12 +98,13 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         const net=p.pins[role]==='0'?reference:p.pins[role];
         if(!netMap.has(net))netMap.set(net,[]);
         netMap.get(net).push({component_ref:p.ref,pin_id:num});
+        if(openPins[p.type]?.includes(role))open.add(p.ref+'.'+num);
       }
       for(const num of sy.omittedNC)pins.push({pin_id:num,name:'NC',role:null,no_connect:true});
       expected.push({reference:p.ref,kind:Object.hasOwn(special,p.type)?special[p.type]:p.type,value,
         model_parameters:null,part_number:part,pins});
     }
-    insist(grounds>=1&&netMap.has(reference)&&[...netMap.values()].every(rows=>rows.some(r=>r.component_ref!==rows[0].component_ref)),'Missing reference or dangling net');
+    insist(grounds>=1&&netMap.has(reference)&&[...netMap.values()].every(rows=>rows.some(r=>r.component_ref!==rows[0].component_ref)||rows.length===1&&open.has(rows[0].component_ref+'.'+rows[0].pin_id)),'Missing reference or dangling net');
     const reachable=new Set(['0']);
     for(const _ of expected)for(const part of graph.components){
       const nets=Object.values(part.pins);

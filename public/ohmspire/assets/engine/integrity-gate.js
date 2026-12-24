@@ -221,8 +221,13 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
         'False or electrically ambiguous wire crossing');
       jumps.add(k);
     }
+    // An unused relay or switch contact, or a 555 control pin, may be left bare when nothing
+    // else is on its net, as on a real board. Every other pin needs its own wire.
+    const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']}, bare=[];
+    const alone=new Set(circuit.nets.filter(n=>n.connections.length===1&&n.name!==circuit.ground_net).map(n=>n.name));
     for(const [k,p] of pins){
       const neighbors=adjacent.get(k);
+      if(!neighbors&&alone.has(p.net)&&openPins[byRef.get(p.ref)?.type]?.includes(p.role)){bare.push(p);continue;}
       fail(neighbors?.size===1&&neighbors.has(p.end),'Open or wrong contact at '+p.identity);
     }
     const dotPoints=new Set();
@@ -325,6 +330,7 @@ globalThis.createSchematicIntegrityGate = function createSchematicIntegrityGate(
       if(!resolved.has(net))resolved.set(net,[]);
       resolved.get(net).push(...terminalList.map(p=>p.identity));
     }
+    for(const p of bare){fail(!resolved.has(p.net),'Unused pin shares a net');resolved.set(p.net,[p.identity]);}
     fail(resolved.size===circuit.nets.length,'A canonical net did not resolve');
     for(const n of circuit.nets){
       const expected=n.connections.map(x=>x.component_ref+'.'+x.pin_id).sort();

@@ -20,6 +20,8 @@ const pair=(a,lo,hi,grid=1)=>require(Array.isArray(a)&&a.length===2&&a.every(x=>
 const dims={resistor:['Ω','ohm'],capacitor:['F','farad'],inductor:['H','henry'],vdc:['V','volt'],isrc:['A','ampere'],battery:['V','volt'],ecap:['F','farad']};
 const scale={'':1,k:1e3,m:1e-3,'µ':1e-6,n:1e-9};
 const fixed={diode:'Silicon diode',schottky:'Schottky',npn:'NPN BJT',nmos:'N-channel MOSFET',pmos:'P-channel MOSFET',led:'LED',pnp:'PNP BJT',njfet:'N-channel JFET',pjfet:'P-channel JFET',opamp:'Ideal op-amp',bridge:'Bridge rectifier',lm317:'LM317',ne555:'NE555',lm358:'LM358',tl072:'TL072'};
+// Pins that may be left unconnected on a real board: an unused relay or switch contact, a 555 control pin.
+const openPins={relay:['NO','NC'],spdt:['A','B'],dpdt:['A1','B1','A2','B2'],ne555:['CTRL']};
 const num=String.raw`\p{Nd}{1,9}(?:\.\p{Nd}{1,8})?`;
 const stimuli={vac:`${num} m?V (?:peak|RMS)`,pulse:`${num} to ${num} V`,motor:`${num} V motor`,zener:`${num} V Zener`,
   switch:`(?:Closed|Open|(?:Closes|Opens) at ${num} ms|(?:Closed|Open) ${num}-${num} ms)`,
@@ -152,7 +154,9 @@ function validateElectricalGraph(graph,bank,draft=false){
       ['lm358','tl072'].includes(type)&&pins.INP!==pins.INN&&(pins.OUT===pins.INN||pins.OUT===pins.INP)&&new Set([pins.INP,pins.INN,pins.VCC,pins.VEE]).size===4;
     // A resistor or capacitor with both ends on one node is shorted out, as on a real board: allowed.
     if(!diodeConnected&&!['resistor','capacitor','ecap'].includes(type)&&new Set(nets).size!==nets.length){
-      const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
+      // A relay's common may share the coil supply, so name the contact pins that really clash.
+      const contacts=type==='relay'?[pins.COM,pins.NO,pins.NC]:[];
+      const shared=contacts.find((net,index)=>contacts.indexOf(net)!==index)??(type==='relay'?[pins.NO,pins.NC].find(n=>n===pins.COIL1||n===pins.COIL2):undefined)??nets.find((net,index)=>nets.indexOf(net)!==index);
       const roles=Object.keys(pins).filter(role=>pins[role]===shared);
       const joined=roles.length===2?roles.join(' and '):roles.join(', ');
       throw new Error(ref+(nets.length===2?' has both pins':' has pins')+' ('+joined+') on '+shared+'. Connect them to different nodes.');
@@ -169,6 +173,8 @@ function validateElectricalGraph(graph,bank,draft=false){
   for(const [net,count] of counts)if(!draft&&net!=='0'&&count<2){
     const part=parts.find(p=>Object.values(p.pins).includes(net));
     const roles=Object.keys(part.pins).filter(role=>part.pins[role]===net);
+    // A relay or switch contact, or a 555 control pin, may be left unused, as on a real board.
+    if(roles.length===1&&openPins[part.type]?.includes(roles[0]))continue;
     throw new Error('Dangling node '+net+' (only '+part.ref+'.'+roles.join('/')+')');
   }
   const reachable=new Set(['0']);
@@ -354,8 +360,14 @@ function draw(graph,layout,bank,guard,draft=false){
   const put=(p,q,net,rid=net)=>{
     if(tuple(p,q)>0)[p,q]=[q,p];wires.set(key(p)+';'+key(q),[p,q,net,rid]);
   };
-  for(const {p,q,net,rid} of anchors.values()){
-    require(!reserved.has(key(q)),'Pin escapes collide');reserved.set(key(q),rid);put(p,q,net,rid);used.set(key(p),rid);
+  // An unused contact or control pin is left bare, with no wire, as on a real board.
+  const pinCount=new Map();for(const a of anchors.values())pinCount.set(a.net,(pinCount.get(a.net)??0)+1);
+  const bare=a=>!draft&&a.net!=='0'&&pinCount.get(a.net)===1&&openPins[graph.components.find(c=>c.ref===a.ref)?.type]?.includes(a.role);
+  for(const a of anchors.values()){
+    const {p,q,net,rid}=a;
+    require(!reserved.has(key(q)),'Pin escapes collide');reserved.set(key(q),rid);
+    if(bare(a)){groups.delete(rid);continue;}
+    put(p,q,net,rid);used.set(key(p),rid);
   }
   for(const [k,v] of reserved)used.set(k,v);
   const isReturn=id=>id==='0'||id.startsWith('0@');
