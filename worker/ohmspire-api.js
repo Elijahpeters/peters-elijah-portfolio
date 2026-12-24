@@ -1180,6 +1180,21 @@ function requestMisses(request,parts){
  }
  return [...new Set(misses)];
 }
+// A step-down converter's catch diode belongs on the switch node. Put on the
+// output it draws fine and gives nothing like the voltage asked for.
+function catchDiodeCheck(parts){
+ const diodes=parts.filter(p=>p.type==='diode'||p.type==='schottky');
+ for(const s of parts.filter(p=>p.type==='pmos'||p.type==='nmos'))for(const l of parts.filter(p=>p.type==='inductor')){
+  const [drain,,source]=s.terminals;
+  for(const node of [drain,source]){
+   if(node==='0'||!l.terminals.includes(node))continue;
+   const output=l.terminals.find(n=>n!==node);
+   const wrong=diodes.find(d=>d.terminals[0]==='0'&&d.terminals[1]===output);
+   if(wrong&&!diodes.some(d=>d.terminals.includes(node)))return wrong.ref+' is on the output '+output+'. The catch diode of a buck goes on the switch node: anode 0, cathode '+node;
+  }
+ }
+ return null;
+}
 async function validate(value,env,input){
  if(!value||!['chat','clarify','proposal','unsupported'].includes(value.kind)||typeof value.message!=='string'||!value.message.trim())return {error:'the answer was not in the expected form'};
  const request=String(input?.userTurns?.at(-1)??'');
@@ -1245,7 +1260,7 @@ async function validate(value,env,input){
  if(target?.error)return {error:target.error};
  const timerRule=timerCheck(proposal.parts);
  if(timerRule)return {error:timerRule};
- const gateRule=pmosCheck(proposal.parts);
+ const gateRule=pmosCheck(proposal.parts)??catchDiodeCheck(proposal.parts);
  if(gateRule)return {error:gateRule};
  const wiring=relationCheck(request,proposal.parts)??diodeShort(proposal.parts);
  if(wiring)return {error:wiring};

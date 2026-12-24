@@ -170,3 +170,11 @@ test('a balanced two-transistor blinker is reported unchecked, not refused', asy
   assert.equal(shown.kind, 'proposal');
   assert.match(shown.message, /couldn.t check 2 Hz/);
 });
+
+test('a buck with its catch diode on the output goes back before it is ever shown', async () => {
+  const wrong = converter([part('vdc', 12, ['VIN', '0']), drive(112), part('pmos', 0, ['SW', 'GATE', 'VIN']),
+    part('schottky', 0, ['0', 'VOUT']), part('inductor', 1e-3, ['SW', 'VOUT']), ...output]);
+  const { answer, sent } = await ask('Design a buck converter that converts 12 V to 5 V', [wrong, buck]);
+  assert.match(sent[1].rejectedProposal.reason, /anode 0, cathode SW/);
+  assert.equal(answer.kind, 'proposal');
+});
