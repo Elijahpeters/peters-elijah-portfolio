@@ -1009,6 +1009,37 @@ if(app&&card&&runBtn){
   njfet:'drain to source',pjfet:'drain to source',opamp:'output to ground',xfmr:'primary',
   battery:'+ to −',ecap:'+ to −',lamp:'pin 1 to pin 2',bridge:'+ to −',relay:'coil',vreg:'output to ground',lm317:'output',ne555:'output to ground',lm358:'output',tl072:'output',ldr:'pin 1 to pin 2',ntc:'pin 1 to pin 2',buzzer:'+ to −',
   pbno:'pin 1 to pin 2',pbnc:'pin 1 to pin 2',spdt:'A to B',dpdt:'A1 to B1'};
+ const plain=new Set(['resistor','capacitor','inductor','lamp','switch','pbno','pbnc','ldr','ntc']);
+ const polarEnds={diode:['anode','cathode'],schottky:['anode','cathode'],led:['anode','cathode'],zener:['anode','cathode'],
+  battery:['+','−'],vdc:['+','−'],ecap:['+','−'],buzzer:['+','−'],motor:['+','−']};
+ // A diode, LED or electrolytic capacitor wired the wrong way round is named after each run,
+ // with what that does, because the numbers alone (a minus sign) are easy to misread.
+ function polarityNotes(out){
+  const {probe,probes}=out??{};if(!probe||!probes?.parts)return [];
+  const notes=[], zero=probe.time.map(()=>0), col=i=>probe.columns[probes.list[i].name];
+  const node=n=>n==='0'?zero:Object.hasOwn(probes.nets,n)?col(probes.nets[n]):null, nm=n=>n==='0'?'0 V':n;
+  const mean=v=>v.reduce((s,x)=>s+x,0)/(v.length||1);
+  for(const [ref,part] of Object.entries(probes.parts)){
+   if(!['led','diode','schottky','ecap'].includes(part.type)||!part.across)continue;
+   const a=node(part.across[0]),b=node(part.across[1]);if(!a||!b)continue;
+   const v=mean(a.map((x,i)=>x-b[i]));if(v>-1)continue;
+   const cur=part.currents?.length?mean(col(part.currents[0]).map(x=>x*(probes.list[part.currents[0]].sign??1))):0;
+   const amps=Math.abs(cur), shown=amps>=1e-3?(amps*1e3).toFixed(1)+' mA':amps>=1e-6?(amps*1e6).toFixed(0)+' µA':'almost no current';
+   if(part.type==='ecap'){notes.push(ref+' is in backwards: its + side is on '+nm(part.across[0])+', '+Math.abs(v).toFixed(1)+' V below its − side on '+nm(part.across[1])+'. A real electrolytic capacitor wired this way heats up and can burst. In Edit drawing, tap '+ref+', then Reverse.');continue;}
+   const kind='diode';
+   notes.push(ref+' is in backwards: its anode is on '+nm(part.across[0])+' and its cathode on '+nm(part.across[1])+', so it sees '+Math.abs(v).toFixed(1)+' V the wrong way'+
+    (amps>=1e-3?' and '+shown+' flows backwards through it. '+(part.type==='led'?'A real LED blocks only about 5 V the wrong way, so one wired like this would likely be damaged.':'A real '+kind+' passing that much current backwards would likely be damaged.'):', so it blocks'+(part.type==='led'?' and stays dark.':'.'))+
+    ' In Edit drawing, tap '+ref+', then Reverse.');
+  }
+  return notes;
+ }
+ function showPolarity(out){
+  let box=$('sim-polarity');
+  const notes=polarityNotes(out);
+  if(!notes.length){if(box)box.remove();return;}
+  if(!box){box=document.createElement('div');box.id='sim-polarity';box.className='sim-polarity';box.setAttribute('role','status');$('sim-msg').after(box);}
+  box.replaceChildren(...notes.map(t=>{const q=document.createElement('p');q.textContent=t;return q;}));
+ }
  function traces(hit){
   const {probe,probes}=lastRun, col=i=>probe.columns[probes.list[i].name], zero=probe.time.map(()=>0);
   const node=n=>n==='0'?zero:Object.hasOwn(probes.nets,n)?col(probes.nets[n]):null;
@@ -1016,8 +1047,15 @@ if(app&&card&&runBtn){
   const part=probes.parts[hit.id];
   if(!part)return [];
   const out=[];
-  if(part.across){const a=node(part.across[0]),b=node(part.across[1]);
-   if(a&&b)out.push({key:'v',label:'Voltage',title:hit.id+' voltage ('+(describe[part.type]??'across')+')',unit:'V',values:a.map((x,i)=>x-b[i])});}
+  if(part.across){let [na,nb]=part.across, a=node(na), b=node(nb);
+   if(a&&b){
+    // Name the two nodes, so the sign reads plainly: "R1 voltage, N1 to N2" is N1 minus N2.
+    // A part with no polarity is read from its higher end, so a plain resistor never shows a minus.
+    const mean=v=>v.reduce((s,x)=>s+x,0)/(v.length||1), nm=n=>n==='0'?'0 V':n;
+    if(plain.has(part.type)&&mean(a)<mean(b))[na,nb,a,b]=[nb,na,b,a];
+    const ends=polarEnds[part.type];
+    out.push({key:'v',label:'Voltage',title:hit.id+' voltage, '+(ends?ends[0]+' ('+nm(na)+') to '+ends[1]+' ('+nm(nb)+')':plain.has(part.type)?nm(na)+' to '+nm(nb):(describe[part.type]??'across')),unit:'V',values:a.map((x,i)=>x-b[i])});
+   }}
   for(const i of part.currents){const row=probes.list[i];
    out.push({key:'i'+i,label:row.label,title:hit.id+' '+row.label.toLowerCase(),unit:'A',values:col(i).map(x=>x*(row.sign??1))});}
   return out;
@@ -1114,6 +1152,7 @@ if(app&&card&&runBtn){
   const out=e.detail;
   if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
   lastRun={revision:out.revision,runId:out.runId,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
+  showPolarity(lastRun);
   picked=null;pickBox.hidden=true;shown=[];active=null;colourNext=0;listParts();
   if(keepPick){const k=keepPick;keepPick=null;showPick(k);}
   if(liveNoteText.startsWith('Running'))liveNote('Updated. The graph shows the new run.');
@@ -1227,7 +1266,7 @@ if(app&&card&&runBtn){
   history.append(
    editButton('Undo',icon('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),e=>editAsk(e,{op:'undo'}),{disabled:!canUndo}),
    editButton('Redo',icon('m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3'),e=>editAsk(e,{op:'redo'}),{disabled:!canRedo}),
-   editButton('Finish editing',icon('M5 12l4 4 10-10'),()=>{editing=false;renderEdit();},{text:'Done',cls:'edit-done'}));
+   editButton('Finish editing',icon('M5 12l4 4 10-10'),e=>{editing=false;renderEdit();if(app.dataset.integrity==='draft')editAsk(e,{op:'finish'});},{text:'Done',cls:'edit-done'}));
   head.append(title,history);editBox.append(head);
   const bar=document.createElement('div');bar.className='edit-toolbar';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Editing tools');
   const now=toolNow(), tool=(t,label,d,text,key)=>{
@@ -1252,6 +1291,7 @@ if(app&&card&&runBtn){
    tools.append(pad,
     editButton('Rotate '+part.ref,icon('M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'),e=>editAsk(e,{op:'rotate',ref:part.ref}),{text:'Rotate'}),
     editButton('Flip '+part.ref,icon('M12 3v18M8 7 4 12l4 5M16 7l4 5-4 5'),e=>editAsk(e,{op:'mirror',ref:part.ref}),{text:'Flip'}),
+    ...(['led','diode','schottky','zener','ecap','battery','vdc','buzzer','motor'].includes(part.type)?[editButton('Turn '+part.ref+' around (swap its + and − or A and K)',icon('M7 7h11l-3-3M17 17H6l3 3'),e=>editAsk(e,{op:'reverse',ref:part.ref}),{text:'Reverse'})]:[]),
     editButton('Copy '+part.ref+' in parallel',icon('M9 9h11v11H9zM5 15H4V4h11v1'),e=>editAsk(e,{op:'duplicate',ref:part.ref}),{text:'Copy'}),
     editButton('Delete '+part.ref,icon('M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3'),e=>editAsk(e,{op:'delete',ref:part.ref}),{text:'Delete',cls:'edit-danger'}));
    editBox.append(tools);
@@ -1494,6 +1534,7 @@ if(app&&card&&runBtn){
    editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}
   if(op==='loose'&&phase==='done')editNote='Disconnected. That pin stays on the drawing with an open end.';
   if(op==='mirror'&&phase==='done')editNote='Flipped.';
+  if(op==='reverse'&&phase==='done'){const q=drawnParts?.find(p=>p.ref===e.detail.ref), k=Object.keys(e.detail.pins??{});editNote='Turned '+e.detail.ref+' around. '+k.map(x=>pinName(q?.type,x)+' is now on '+(e.detail.pins[x]==='0'?'0 V':e.detail.pins[x])).join(', ')+'.';}
   if(op==='move-group'&&phase==='done')editNote='Moved the branch together. Undo puts it back.';
   if(op==='cut'&&phase==='done'){const away=(e.detail.cut?.away??[]).map(([r,q])=>r+' '+pinName(drawnParts?.find(p=>p.ref===r)?.type,q));
    editNote='Cut. '+(away.length===1?away[0]+' now has an open end, shown as a ring.':away.join(', ')+' are now on a node of their own.')+' Undo puts the wire back.';}
@@ -1509,7 +1550,7 @@ if(app&&card&&runBtn){
   else if(d.phase==='failed'){liveRun=false;keepPick=null;liveNote(d.message);}
  });
  function discardTrace(){
-  lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();
+  lastRun=null;picked=null;pickBox.hidden=true;partsRow.hidden=true;partsRow.replaceChildren();$('sim-polarity')?.remove();
   app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
   const chart=$('sim-chart');chart.onpointermove=chart.onpointerleave=null;
  }

@@ -160,6 +160,7 @@ section.graph-generator[aria-label]>.button{margin:0}
 .sim-nums strong{font:600 20px/1.2 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .sim-nums small{font-size:12px;color:var(--sub);margin-left:3px}
 .sim-msg{margin:12px 2px 0;font-size:13px;color:var(--sub);line-height:1.5}
+.sim-polarity{margin:10px 2px 0;padding:10px 12px;border-left:3px solid #f5a524;background:rgba(245,165,36,.1);border-radius:8px;font-size:13px;line-height:1.5;color:var(--ink)}.sim-polarity p{margin:0}.sim-polarity p+p{margin-top:6px}
 .simcard[data-state=running] .sim-msg,.simcard[data-state=replay] .sim-msg{color:var(--ink)}
 .simcard[data-state=na] .sim-chart,.simcard[data-state=na] .sim-nums{display:none}
 @container (max-width:330px){.sim-nums{grid-template-columns:1fr 1fr}.sim-nums div:last-child{grid-column:1/-1}}
@@ -181,8 +182,17 @@ section.graph-generator[aria-label]>.button{margin:0}
 .editor-ask .studio-ask-out{font-size:14px;margin:12px 2px 0;line-height:1.5}
 @media(max-width:900px){.editor-layout{grid-template-columns:1fr}}
 /* Part waveforms: the picked part or node on the schematic, and the controls in the simulator card. */
-.shared-schematic .ss-symbols>g.is-picked,.shared-schematic .ss-wires>.is-picked{color:var(--hot)}
-.shared-schematic .ss-wires>.is-picked{stroke-width:11}
+/* Parts, wires and a picked node each get their own colour, so a node you pick stands out at once. */
+.studio-app{--wire:#62b0ff;--part:#ffcf70;--pick:#ff4f8b}
+:root[data-theme=light] .studio-app{--wire:#1557c0;--part:#9a4a00;--pick:#d10f63}
+.studio-app .shared-schematic .ss-wires,.studio-app .shared-schematic .ss-nodes{color:var(--wire)}
+.studio-app .shared-schematic .ss-symbols{color:var(--part)}
+.shared-schematic .ss-symbols>g.is-picked,.shared-schematic .ss-wires>.is-picked{color:var(--pick)}
+.shared-schematic .ss-wires>.is-picked{stroke-width:15;filter:drop-shadow(0 0 6px var(--pick))}
+.shared-schematic .ss-symbols>g.is-picked{filter:drop-shadow(0 0 5px var(--pick))}
+.shared-schematic .net-tag rect{fill:var(--pick)}
+.shared-schematic .net-tag text{fill:#fff;font:700 46px system-ui,sans-serif}
+.studio-probes button[aria-pressed=true]{background:var(--pick);border-color:var(--pick);color:#fff}
 .sim-pick{margin:12px 0 0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .sim-pick p{margin:0;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
 .sim-pick-modes{display:inline-flex;gap:4px;padding:3px;border-radius:999px;border:1px solid var(--gline);background:color-mix(in srgb,var(--surface) 60%,transparent)}

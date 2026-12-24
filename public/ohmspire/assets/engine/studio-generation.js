@@ -416,11 +416,30 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   function mark(hit){
     for(const svg of drawings){
       for(const el of svg.querySelectorAll('.is-picked'))el.classList.remove('is-picked');
+      for(const el of svg.querySelectorAll('.net-tag'))el.remove();
       if(!hit)continue;
       if(hit.kind==='pin'){for(const el of svg.querySelectorAll('.ss-symbols > g[data-ref]'))if(el.dataset.ref===hit.ref)el.classList.add('is-picked');continue;}
       const list=hit.kind==='part'?svg.querySelectorAll('.ss-symbols > g[data-ref]'):svg.querySelectorAll('.ss-wires > [data-wire]');
       for(const el of list)if((hit.kind==='part'?el.dataset.ref:el.dataset.wire)===hit.id)el.classList.add('is-picked');
+      // A picked node also gets its name written on its longest wire.
+      if(hit.kind==='net'){
+        let best=null;
+        for(const el of svg.querySelectorAll('.ss-wires > line[data-wire]')){
+          if(el.dataset.wire!==hit.id)continue;
+          const [x1,y1,x2,y2]=['x1','y1','x2','y2'].map(k=>Number(el.getAttribute(k)));
+          const len=Math.abs(x2-x1)+Math.abs(y2-y1);if(!best||len>best.len)best={len,x:(x1+x2)/2,y:(y1+y2)/2};
+        }
+        if(best){
+          const ns=svg.namespaceURI, g=document.createElementNS(ns,'g'), r=document.createElementNS(ns,'rect'), t=document.createElementNS(ns,'text');
+          const name=hit.id==='0'?'0 V':hit.id, w=name.length*30+40;
+          g.setAttribute('class','net-tag');g.setAttribute('pointer-events','none');
+          for(const [k,v] of Object.entries({x:best.x-w/2,y:best.y-80,width:w,height:62,rx:14}))r.setAttribute(k,v);
+          for(const [k,v] of Object.entries({x:best.x,y:best.y-34,'text-anchor':'middle'}))t.setAttribute(k,v);
+          t.textContent=name;g.append(r,t);svg.append(g);
+        }
+      }
     }
+    for(const b of schematic.querySelectorAll('.studio-probes button'))b.setAttribute('aria-pressed',String(hit?.kind==='net'&&b.textContent===hit.id));
   }
   function choose(hit){
     mark(hit);
@@ -563,7 +582,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const label=document.createElement('span');label.textContent='Highlight node:';bar.append(label);
       for(const id of nets){
         const button=document.createElement('button');button.type='button';button.textContent=id;
-        button.addEventListener('click',()=>mark({kind:'net',id}));bar.append(button);
+        button.setAttribute('aria-pressed','false');
+        button.addEventListener('click',()=>mark(button.getAttribute('aria-pressed')==='true'?null:{kind:'net',id}));bar.append(button);
       }
       schematic.querySelector('.paper').append(bar);
     }
@@ -795,7 +815,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       admitted={...result,draft:true,problems:draftProblems(graph,layout),example:row.example,status:row.status,canSimulate:false,analysisNote:''};
       app.dataset.revision=result.revision;app.dataset.integrity='draft';menu.hidden=true;
       resetSimulation();
-      reason.textContent='Finish the circuit to simulate';
+      const first=admitted.problems[0], more=admitted.problems.length-1;
+      const what=!first?'':first.kind==='empty'?'place a part':first.kind==='ground'?'add a ground (0 V) symbol':first.kind==='island'?'wire '+first.ref+' to the rest':first.type==='ground'?'wire the ground symbol':'connect '+first.ref+' '+({one:'pin 1',two:'pin 2'}[first.pin]??first.pin);
+      reason.textContent=what?'To simulate, '+what+(more>0?' (and '+more+' more)':''):'Finish the circuit to simulate';
       if(row.status)row.status.textContent='This drawing isn’t finished yet, so Simulate waits. The editor lists what’s left to wire.';
       updateWaveExport('not_run','Finish the circuit to simulate.');
       announce();
@@ -899,6 +921,41 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }
+    if(op==='finish'){
+      // Done on a closed circuit that has a source but no ground symbol: take the source's −
+      // terminal as 0 V, the way a meter's black lead would, and add a ground symbol there so
+      // the drawing shows it. Anything else still missing is named next to Simulate.
+      if(app.dataset.integrity!=='draft')return;
+      const problems=draftProblems(graph,layout);
+      const sources=graph.components.filter(p=>['battery','vdc','pulse','vac'].includes(p.type)&&layout.placements?.[p.ref]);
+      if(!(problems.length===1&&problems[0].kind==='ground'&&sources.length))return;
+      const src=sources.find(p=>p.type==='battery')??sources.find(p=>p.type==='vdc')??sources[0], minus=src.pins.N;
+      for(const p of graph.components)for(const k of Object.keys(p.pins))if(p.pins[k]===minus)p.pins[k]='0';
+      graph.components.push({ref:'GND',type:'ground',value:'0 V',pins:{REF:'0'}});
+      const [sx,sy,angle=0,flip=false]=layout.placements[src.ref], pin=symbols[src.type]?.pins?.N?.at??[0,200];
+      const m=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0]][(((angle%360)+360)%360)/90|0].map((v,k)=>flip&&k>=2?-v:v);
+      const px=sx+m[0]*pin[0]+m[2]*pin[1], py=sy+m[1]*pin[0]+m[3]*pin[1];
+      const tries=[[0,100],[0,150],[0,200],[-100,100],[100,100],[-150,150],[150,150],[0,300]];
+      fail='Studio couldn’t add a ground symbol at '+src.ref+'’s − side. Add Ground from Sources and wire it to the − side';
+      editState('drawing',{op});
+      try{
+        for(const [dx,dy] of tries){
+          const attempt=structuredClone(layout);attempt.placements.GND=[Math.max(50,px+dx),Math.max(50,py+dy),0];
+          attempt.sheet=[Math.min(4800,Math.max(attempt.sheet[0],px+dx+300)),Math.min(4800,Math.max(attempt.sheet[1],py+dy+300))];
+          try{done=await apply(row,{graph:structuredClone(graph),layout:attempt,relayout:false,rerun:'if-ran',fail,draft:true});}
+          catch(err){if(err?.name==='AbortError')throw err;continue;}
+          if(done||admitted!==row)break;
+        }
+        if(!done&&admitted===row)throw new Error(fail);
+        editState('done',{op,grounded:src.ref,draft:!!admitted?.draft});
+        if(!admitted?.draft){
+          reason.textContent='Ready to simulate. '+src.ref+'’s − side is 0 V';
+          if(admitted?.status)admitted.status.textContent='The circuit had no ground, so Studio took '+src.ref+'’s − side as 0 V, the way a meter’s black lead would, and added a ground symbol there. '+(admitted.status.textContent||'');
+        }
+      }catch(err){if(admitted===row)editState('failed',{op,message:String(err?.message||fail).replace(/\.?$/,'.')});}
+      finally{drain();}
+      return;
+    }
     if(!part&&!['add','place','add-at','cut','label','move-group'].includes(op))return;
     if(op==='move'){
       // Arrow buttons move one grid step; a drag moves any whole number of steps.
@@ -910,24 +967,44 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(request.steps){request.nudge=[ref];request.shift=[dx,dy];}
       fail='There’s no room to move '+ref+' that way without touching another part or wire';
       if(label)await bestLabel(graph,layout,ref);
-    }else if(op==='rotate'){
-      if(!place)return;
-      place[2]=turn(place[2]+90);
-      // Try the label where it was, then on each side of the part.
+    }else if(op==='rotate'||op==='mirror'||op==='reverse'){
+      if(!place||op==='mirror'&&part.type==='ground')return;
+      // Reverse turns a polarised part around in its place, like pulling an LED out and putting
+      // it back the other way: its two pins swap nodes and the symbol turns 180° so the wires stay put.
+      const polar={led:['A','K'],diode:['A','K'],schottky:['A','K'],zener:['A','K'],ecap:['one','two'],battery:['P','N'],vdc:['P','N'],buzzer:['P','N'],motor:['P','N']}[part.type];
+      if(op==='reverse'){
+        if(!polar||!polar.every(k=>Object.hasOwn(part.pins,k)))return;
+        [part.pins[polar[0]],part.pins[polar[1]]]=[part.pins[polar[1]],part.pins[polar[0]]];
+        place[2]=turn(place[2]+180);
+      }else if(op==='rotate')place[2]=turn(place[2]+90);
+      else{
+        // Flip mirrors left to right on the screen, whichever way the part is turned.
+        place[3]=!place[3];if(place[2]%180===0)place[2]=turn(place[2]+180);
+        if(!place[3])place.length=3;
+      }
       relayout=false;
-      fail=ref+' doesn’t fit turned that way; try moving it first';
-      const tries=[layout.label_at?.[ref]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[place[0]+x,place[1]+y])).filter(Boolean);
+      fail=op==='rotate'?ref+' doesn’t fit turned that way; try moving it first':op==='mirror'?ref+' doesn’t fit flipped; try moving it first':ref+' doesn’t fit turned around; try moving it first';
+      // Try the label where it was, then each side of the part; if the part itself no longer fits
+      // where it is, try it a grid step or two away before giving up.
+      const at0=[place[0],place[1]];
+      const labelTries=p=>[layout.label_at?.[ref]].concat([[150,-20],[-250,-20],[-50,-170],[-50,170]].map(([x,y])=>[p[0]+x,p[1]+y])).filter(Boolean);
+      const nudges=[[0,0],[50,0],[-50,0],[0,50],[0,-50],[100,0],[-100,0],[0,100],[0,-100],[50,50],[-50,50],[50,-50],[-50,-50]];
       editState('drawing',{op,ref});
       try{
-        for(const at of tries){
-          const attempt=structuredClone(layout);
-          if(attempt.label_at?.[ref])attempt.label_at[ref]=[...at];
-          try{done=await apply(row,{graph,layout:attempt,relayout:false,rerun:'if-ran',fail,draft:true});}
-          catch(err){if(err?.name==='AbortError')throw err;continue;}
-          if(done||admitted!==row)break;
+        outer:for(const [dx,dy] of nudges){
+          const spot=[at0[0]+dx,at0[1]+dy];
+          if(spot[0]<50||spot[1]<50)continue;
+          for(const at of dx||dy?labelTries(spot).slice(1):labelTries(spot)){
+            const attempt=structuredClone(layout);
+            attempt.placements[ref]=[spot[0],spot[1],...place.slice(2)];
+            if(attempt.label_at?.[ref])attempt.label_at[ref]=[...at];
+            try{done=await apply(row,{graph:structuredClone(graph),layout:attempt,relayout:false,rerun:'if-ran',fail,draft:true});}
+            catch(err){if(err?.name==='AbortError')throw err;continue;}
+            if(done||admitted!==row)break outer;
+          }
         }
         if(admitted===row)throw new Error(fail);
-        editState('done',{op,ref});
+        editState('done',{op,ref,draft:!!admitted?.draft,pins:op==='reverse'?{...part.pins}:undefined});
       }catch(err){if(admitted===row)editState('failed',{op,ref,message:String(err?.message||fail).replace(/\.?$/,'.')});}
       finally{drain();}
       return;
@@ -1046,10 +1123,6 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(!Object.hasOwn(part.pins,pin)||part.type==='ground'||looseNet.test(part.pins[pin]))return;
       part.pins[pin]=freshLoose(graph);
       fail='Studio couldn’t disconnect that pin';
-    }else if(op==='mirror'){
-      if(!place||part.type==='ground')return;
-      place[3]=!place[3];if(!place[3])place.length=3;
-      fail=ref+' doesn’t fit flipped; try moving it first';
     }else if(op==='add-at'){
       // A part from the palette, put where the user tapped. Its pins start loose.
       const type=String(request.type??''), value=String(request.value??'').trim();
@@ -1194,8 +1267,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','move-group','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo'].includes(detail.op))return;
-    if(!['undo','redo','add','place','add-at','cut','label','move-group'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','move-group','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo','finish','reverse'].includes(detail.op))return;
+    if(!['undo','redo','add','place','add-at','cut','label','move-group','finish'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 
