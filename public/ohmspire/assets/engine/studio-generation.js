@@ -1246,7 +1246,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(!profile||!globalThis.ohmspireAscExport)throw new Error('No netlist');
         const netNames={};
         for(const t of profile.probes?.list??[]){const m=t.kind==='node'&&/^v\((\S+)\)$/.exec(t.expr);if(m)netNames[m[1]]=t.net;}
-        const out=globalThis.ohmspireAscExport({deck:profile.makeDeck(),graph:verified.project.design_inputs,svg:verified.root,title:name.textContent||row.example,netNames});
+        const out=globalThis.ohmspireAscExport({deck:profile.makeDeck(),graph:verified.project.design_inputs,svgText:verified.svg,title:name.textContent||row.example,netNames});
         // LTspice reads its own files as plain text; Windows line endings match what it writes.
         download(new Blob([out.text.replace(/\n/g,'\r\n')],{type:'text/plain'}),row.example+'.asc');
       }else if(type==='svg')download(new Blob([verified.svg],{type:'image/svg+xml'}),filename);
