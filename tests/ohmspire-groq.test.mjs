@@ -44,7 +44,7 @@ test('the strict schema lists every property as required and closes every object
 for(const status of [400,401,413,429,503]){
  test('Gemini takes over when Groq returns '+status,async()=>{
   const fail=()=>new Response('{}',{status,headers:status===429?{'retry-after':'30'}:{}});
-  const replies=status===503?[fail,fail,()=>gemini(gem)]:[fail,()=>gemini(gem)];
+  const replies=status===503||status===400?[fail,fail,()=>gemini(gem)]:[fail,()=>gemini(gem)];
   const {calls,last}=await send(env,replies);
   assert.match(calls.at(-1).url,/googleapis/);
   assert.equal(last.answer.message,'from the backup');

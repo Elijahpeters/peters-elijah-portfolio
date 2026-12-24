@@ -100,7 +100,7 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect the coil and common; common may share a node with one end of the coil. A contact the circuit doesn't use (often normally closed) may be left unconnected: give it a net name of its own that nothing else uses, and never tie it to common or to the coil.
 - vreg: 78xx fixed linear regulator, terminals [input, ground, output]; value is the output voltage: 5, 9, 12 or 15 (7805, 7809, 7812, 7815). It needs at least 2 V more at the input than its output.
 - lm317: LM317 adjustable regulator, terminals [input, adjust, output]; value 0. The output sits 1.25 V above adjust: use 240 Ω from output to adjust and a resistor R2 from adjust to ground for Vout = 1.25 V × (1 + R2/240 Ω). It needs at least 2 V more at the input than its output.
-- ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Every terminal must connect, except control, which may be left on a net of its own.
+- ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Never tie discharge to the threshold node. Frequency is 1.44 / ((RA + 2 RB) C); for about 50 % duty make RB at least 30 times RA, with RA at least 1 kΩ. Every terminal must connect, except control, which may be left on a net of its own.
 - lm358 and tl072: one section of a real LM358 (single supply) or TL072 (JFET input) op-amp, terminals [+ input, − input, positive supply, negative supply, output]; value 0. Power it from vdc rails (the negative supply may be 0). The output swings to about 1.5 V below the positive supply. Use these when the user names the part or wants real supply limits; use opamp for an ideal op-amp.
 - ldr: light-dependent resistor, two terminals; value is the light level in lux, 0.1 to 10000 (about 10 kΩ at 10 lux, 1 kΩ in bright room light).
 - ntc: NTC thermistor, two terminals; value is its resistance at 25 °C in ohms, 100 to 1e6; set ntcTempC to the temperature to simulate, -40 to 125 (25 if the user gives none).
@@ -1034,6 +1034,17 @@ function pmosCheck(parts){
 // 1. A diode that conducts straight from the + side of a voltage source to its − side,
 //    with only switches, relay contacts or MOSFET channels in the way, shorts it.
 const wiringDiodes=new Set(['diode','schottky','led','zener']),wiringSources=new Set(['vdc','battery','pulse','vac']);
+// A 555 whose discharge pin sits on the joined trigger/threshold node empties its
+// own timing capacitor, so it draws but never oscillates.
+function timerCheck(parts){
+ for(const p of parts){
+  if(p.type!=='ne555')continue;
+  const [,trig,,,,thr,dis]=p.terminals;
+  if(trig===thr&&dis===thr&&parts.some(x=>(x.type==='capacitor'||x.type==='ecap')&&x.terminals.includes(thr)))
+   return p.ref+' cannot oscillate with discharge tied to its timing capacitor. Put RA from VCC to discharge and RB from discharge to the joined trigger and threshold node';
+ }
+ return null;
+}
 function diodeShort(parts){
  const links=[];
  for(const p of parts){
@@ -1205,6 +1216,8 @@ async function validate(value,env,input){
  const target=targetCheck(request,proposal.parts);
  if(target?.clarify)return {result:{kind:'clarify',message:target.clarify+'. No schematic was generated.'}};
  if(target?.error)return {error:target.error};
+ const timerRule=timerCheck(proposal.parts);
+ if(timerRule)return {error:timerRule};
  const gateRule=pmosCheck(proposal.parts);
  if(gateRule)return {error:gateRule};
  const wiring=relationCheck(request,proposal.parts)??diodeShort(proposal.parts);
@@ -1443,7 +1456,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
    if(a.cancelled)break outer;
    if(a.result||a.error){if(attempt>1)retried=true;break outer;}
    // Groq refusing or being full is no reason to wait: the backup answers now.
-   if(model===groqModel&&a.http&&a.http<500&&m<order.length-1)continue outer;
+   if(model===groqModel&&a.http&&a.http<500&&!(a.http===400&&attempt===1)&&m<order.length-1)continue outer;
    if(a.http===400&&model!==groqModel||a.http===401||a.http===403)break outer;   // bad request or credentials: no retry
    if(a.http===404)continue outer;                              // model not available: switch now
    if(a.http===429){

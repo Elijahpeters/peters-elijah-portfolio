@@ -23,14 +23,14 @@ async function send(replies) {
 }
 
 test('a busy correction on Flash-Lite is asked once more', async () => {
-  const { calls, last } = await send([() => fail(400), () => fail(429, { 'retry-after': '80000' }), () => gem(broken), () => fail(503), () => gem(good)]);
+  const { calls, last } = await send([() => fail(400), () => fail(400), () => fail(429, { 'retry-after': '80000' }), () => gem(broken), () => fail(503), () => gem(good)]);
   assert.equal(calls.at(-1), 'gemini-3.5-flash-lite');
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
   assert.equal(last.answer.kind, 'proposal');
 });
 
 test('the failure text names the real reason when the main AI is out', async () => {
-  const big = await send([() => fail(400), () => fail(429, { 'retry-after': '80000' }), () => gem(broken), () => fail(503), () => fail(503)]);
+  const big = await send([() => fail(400), () => fail(400), () => fail(429, { 'retry-after': '80000' }), () => gem(broken), () => fail(503), () => fail(503)]);
   assert.match(big.last.error, /too big/);
   const out = await send([day, () => fail(429, { 'retry-after': '80000' }), () => fail(503), () => fail(503), () => fail(503)]);
   assert.match(out.last.error, /today’s free limit|too many|limit/);
@@ -49,4 +49,12 @@ test('a correction walks past a backup that is out of quota', async () => {
   const { calls, last } = await send([groqBroken, () => fail(429, { 'retry-after': '30' }), () => fail(429, { 'retry-after': '80000' }), () => gem(good)]);
   assert.deepEqual(calls, ['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'gemini-helium', 'gemini-3.5-flash-lite']);
   assert.equal(last.answer.kind, 'proposal');
+});
+
+test('a 555 that cannot oscillate is sent back, not drawn', async () => {
+  const t = (r2, dis) => ({ kind: 'proposal', message: 'x', title: 't', parts: [part('vdc', 12, ['VCC', '0']), part('ne555', 0, ['0', 'T', 'OUT', 'VCC', 'CT', 'T', dis, 'VCC']), part('resistor', 1000, ['VCC', dis]), part('resistor', r2, [dis === 'T' ? 'T' : dis, dis === 'T' ? '0' : 'T']), part('capacitor', 1e-5, ['T', '0']), part('capacitor', 1e-8, ['CT', '0']), part('resistor', 1000, ['OUT', '0'])] });
+  const { calls, last } = await send([() => fail(400), () => fail(400), () => fail(429, { 'retry-after': '80000' }), () => gem(t(4700, 'T')), () => gem(t(68000, 'D'))]);
+  assert.equal(calls.length, 5);
+  assert.equal(last.answer.kind, 'proposal');
+  assert.equal(last.answer.parts.find(p => p.type === 'ne555').terminals[6], 'D');
 });
