@@ -1237,7 +1237,8 @@ const groqShape=closed({
 });
 const groqHomeShape=closed({kind:homeShape.properties.kind,message:{type:'string'},brief:maybe('string')});
 const groqRules=`
-Answer with the given JSON shape. A per-part setting named above (${groqSettings.join(', ')}) goes in that part's settings list as {name, value}; heldStep true is value 1. Use [] for an empty list and null for anything that does not apply.`;
+Answer with the given JSON shape. A per-part setting named above (${groqSettings.join(', ')}) goes in that part's settings list as {name, value}; heldStep true is value 1. Use [] for an empty list and null for anything that does not apply.
+Check the wiring before answering: at least one terminal is net 0; every net name appears on two or more terminals; reuse the same net name wherever parts are joined; terminals follow the order given for the type. In a zener regulator the anode (first) is 0 and the cathode (second) is the output. A bridge rectifier's negative output is normally net 0.`;
 const dropNulls=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==null));
 // Back to the shape every Studio check already reads.
 function fromGroq(value,input){
@@ -1388,7 +1389,8 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   record(model,attempt,a,phase,t0);
   return a;
  };
- const transient=a=>['timeout','network','unreadable'].includes(a.net)||a.bad||[500,502,503,504].includes(a.http);
+ // Groq now and then fails its own JSON check (a 400); with no backup, ask again.
+ const transient=a=>['timeout','network','unreadable'].includes(a.net)||a.bad||[500,502,503,504].includes(a.http)||a.model===groqModel&&a.http===400;
  const order=modelOrder(env,Array.isArray(input.conversation));
  outer:for(const [m,model] of order.entries()){
   if(m>0)fallback=true;
@@ -1402,7 +1404,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
    if(a.result||a.error){if(attempt>1)retried=true;break outer;}
    // Groq refusing or being full is no reason to wait: the backup answers now.
    if(model===groqModel&&a.http&&a.http<500&&m<order.length-1)continue outer;
-   if(a.http===400||a.http===401||a.http===403)break outer;   // bad request or credentials: no retry
+   if(a.http===400&&model!==groqModel||a.http===401||a.http===403)break outer;   // bad request or credentials: no retry
    if(a.http===404)continue outer;                              // model not available: switch now
    if(a.http===429){
     if(a.quota==='exhausted'){if(a.modelSpecific)continue outer;break outer;}
@@ -1413,7 +1415,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
     }
     continue outer;
    }
-   if(!transient(a))break outer;
+   if(!transient({...a,model}))break outer;
    if(attempt<config.attempts){
     const wait=config.backoffMs+Math.floor(Math.random()*config.jitterMs);
     if(now()+wait+config.minCallMs>deadline-reserve)continue outer;
