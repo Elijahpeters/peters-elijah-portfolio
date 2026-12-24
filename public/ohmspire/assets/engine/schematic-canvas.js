@@ -45,7 +45,10 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
       const leash=Math.min(60,span/4);
       return clamp(shift,leash-b,span-leash-a);
     };
-    x=axis(x,extent.left,extent.right,w); y=axis(y,extent.top,extent.bottom,h);
+    // While editing, the whole 4800 × 4800 sheet can be reached, not only the part drawn so far,
+    // so a part or a wire corner can go anywhere the grid shows.
+    const far=extent.editing?4800:0;
+    x=axis(x,extent.left,Math.max(extent.right,far),w); y=axis(y,extent.top,Math.max(extent.bottom,far),h);
   }
   function center(){
     if(!fit)return;
@@ -85,7 +88,7 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
     fit=Math.min((w-28)/(extent.right-extent.left),(h-28)/(extent.bottom-extent.top));
     const kept=!old&&extent.editing?views[expanded?1:0]:null;
     if(kept&&!kept.atFit){
-      scale=clamp(kept.ratio,.5,6)*fit;atFit=false;
+      scale=clamp(kept.ratio,.25,6)*fit;atFit=false;
       x=w/2-kept.cx*scale;y=h/2-kept.cy*scale;
       constrain();paint();
     }else if(atFit||!old) center();
@@ -97,7 +100,7 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   }
   function zoom(factor,fromX=w/2,fromY=h/2,toX=fromX,toY=fromY){
     if(!fit||!Number.isFinite(factor)||factor<=0)return;
-    const newScale=clamp(scale*factor,fit*.5,fit*6);
+    const newScale=clamp(scale*factor,fit*(extent?.editing?.25:.5),fit*6);
     x=toX-(fromX-x)*newScale/scale;
     y=toY-(fromY-y)*newScale/scale;
     scale=newScale;atFit=false;constrain();paint();

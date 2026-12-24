@@ -512,7 +512,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           line.setAttribute('class','wire-rubber');line.setAttribute('points',spot.x+','+spot.y);svg.append(line);
           held={wire:true,from,line,x:e.detail.x,y:e.detail.y,origin:[spot.x,spot.y]};return;
         }
-        if(app.dataset.place==='on'||app.dataset.tool)return;
+        // Placing a part: the press is the editor's, so a finger that drifts places the part
+        // where it is let go instead of panning the drawing.
+        if(app.dataset.place==='on'){e.preventDefault();held={place:true,x:e.detail.x,y:e.detail.y};return;}
+        if(app.dataset.tool)return;
         const hit=pick(svg,e.detail.x,e.detail.y), ctm=svg.getScreenCTM?.();
         if(!ctm)return;
         // Pressing on a wire and dragging moves the whole branch it joins, everything
@@ -529,6 +532,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       });
       host.addEventListener('schematic:drag',e=>{
         if(!held)return;
+        if(held.place)return;
         if(held.wire){
           const ctm=svg.getScreenCTM?.();if(!ctm)return;
           const q=new DOMPoint(held.x+e.detail.dx,held.y+e.detail.dy).matrixTransform(ctm.inverse());
@@ -541,6 +545,13 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       });
       host.addEventListener('schematic:drop',e=>{
         if(!held)return;
+        if(held.place){
+          const h=held;held=null;
+          if(!e.detail.moved)return; // a plain tap follows as a tap and places there
+          const ctm=svg.getScreenCTM?.();if(!ctm)return;
+          const q=new DOMPoint(h.x+e.detail.dx,h.y+e.detail.dy).matrixTransform(ctm.inverse());
+          app.dispatchEvent(new CustomEvent('studio:place-at',{detail:{x:q.x,y:q.y}}));return;
+        }
         if(held.wire){
           const h=held;held=null;h.line.remove();
           if(!e.detail.moved)return; // a plain tap on the pin follows as a tap

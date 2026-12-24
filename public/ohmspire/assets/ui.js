@@ -1266,9 +1266,22 @@ if(app&&card&&runBtn){
   app.dispatchEvent(new CustomEvent('studio:wire-mode',{detail:{on,from:wireFrom}}));
  }
  // Editing gets the room: the chat folds away and the schematic grows, then both come back on Done.
+ // While a part waits to be placed, a banner on the drawing says so, and the drawing is
+ // brought into view, so the next tap on a phone lands on it and not on the list.
+ const partWord=t=>t==='ground'?'ground symbol':/^[A-Z0-9]{2,}/.test(kindName(t))?kindName(t):kindName(t).toLowerCase();
+ function placeBanner(){
+  document.querySelector('.place-hint')?.remove();
+  const s=document.getElementById('schematic');if(!placeType||!s)return;
+  const b=document.createElement('div');b.className='place-hint';b.setAttribute('role','status');
+  const t=document.createElement('span');t.textContent='Tap the drawing where the '+partWord(placeType)+' goes';
+  const x=document.createElement('button');x.type='button';x.textContent='Cancel';
+  x.addEventListener('click',()=>{setPlace(null);editNote='';renderEdit();});
+  b.append(t,x);s.append(b);
+ }
  function setPlace(type){
   placeType=type;
   if(type){app.dataset.place='on';delete app.dataset.tool;}else delete app.dataset.place;
+  placeBanner();
  }
  // The editor's tools, as in a SPICE editor: select, wire, cut and label. Placing a part is its own step.
  let paletteOpen=true;
@@ -1437,7 +1450,7 @@ if(app&&card&&runBtn){
   return iconCache.get(t).cloneNode(true);
  }
  // On a phone the list can push the drawing off screen: bring it back so the next tap lands on it.
- function showDrawing(){const s=document.getElementById('schematic');if(s&&s.getBoundingClientRect().top<0)s.scrollIntoView({block:'start',behavior:'smooth'});}
+ function showDrawing(){const s=document.getElementById('schematic');if(!s)return;const r=s.getBoundingClientRect();if(r.top<0||r.top>innerHeight*0.5)s.scrollIntoView({block:'start',behavior:'smooth'});}
  function renderPalette(){
   const box=document.createElement('div');box.className='edit-palette';
   const top=document.createElement('div');top.className='edit-palette-top';
@@ -1457,7 +1470,7 @@ if(app&&card&&runBtn){
     b.addEventListener('click',()=>{
      if(placeType===t){setPlace(null);editNote='';renderEdit();return;}
      setWire(false);setPlace(t);addType=t;editRef=null;editNet=null;app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:null}));
-     editNote='Now tap the drawing where the '+kindName(t).toLowerCase()+' goes. If that spot is taken, it goes in the nearest free one.';renderEdit();showDrawing();
+     editNote='Now tap the drawing where the '+partWord(t)+' goes. If that spot is taken, it goes in the nearest free one.';renderEdit();showDrawing();
     });
     sec.append(b);items.push([b,(kindName(t)+' '+(partWords[t]??'')+' '+t).toLowerCase(),sec]);
    }
@@ -1568,7 +1581,7 @@ if(app&&card&&runBtn){
   if(k==='p'){e.preventDefault();paletteOpen=!paletteOpen;renderEdit();return;}
   const quick={r:'resistor',c:'capacitor',l:'inductor',d:'diode',v:'vdc',g:'ground'}[k];
   if(quick&&!e.shiftKey){
-   e.preventDefault();setTool('select');setPlace(quick);editNote='Now tap the drawing where the '+(quick==='ground'?'ground':kindName(quick).toLowerCase())+' goes. Esc cancels.';renderEdit();
+   e.preventDefault();setTool('select');setPlace(quick);editNote='Now tap the drawing where the '+partWord(quick)+' goes. Esc cancels.';renderEdit();
   }
  });
  app.addEventListener('studio:edit-open',()=>{editing=true;editRef=null;editNote='Pick a part from the list, then tap the drawing where it goes.';renderEdit();});
