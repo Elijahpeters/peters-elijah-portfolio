@@ -177,12 +177,13 @@ globalThis.mountSchematicCanvas = function(host, diagram, expanded=false) {
   });
   const release=event=>{
     if(drag?.id===event.pointerId){
-      const dx=event.clientX-drag.x,dy=event.clientY-drag.y,moved=Math.hypot(dx,dy)>=6;drag=null;
+      const dx=event.clientX-drag.x,dy=event.clientY-drag.y,moved=Math.hypot(dx,dy)>=(event.pointerType==='mouse'?6:12);drag=null;
       host.dispatchEvent(new CustomEvent('schematic:drop',{detail:{dx,dy,moved:moved&&event.type==='pointerup'}}));
       if(!moved&&event.type==='pointerup')host.dispatchEvent(new CustomEvent('schematic:tap',{detail:{x:event.clientX,y:event.clientY}}));
       return;
     }
-    if(event.type==='pointerup'&&tap?.id===event.pointerId&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<6)
+    // A finger drifts a little during a tap, so touch gets a wider allowance than a mouse.
+    if(event.type==='pointerup'&&tap?.id===event.pointerId&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<(event.pointerType==='mouse'?6:12))
       host.dispatchEvent(new CustomEvent('schematic:tap',{detail:{x:event.clientX,y:event.clientY}}));
     if(tap?.id===event.pointerId||pointers.size>1)tap=null;
     pointers.delete(event.pointerId);if(!pointers.size)viewport.classList.remove('panning');

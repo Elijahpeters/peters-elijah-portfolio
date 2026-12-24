@@ -549,3 +549,7 @@ html.schem-full :has(.drawing.is-full){-webkit-backdrop-filter:none!important;ba
  .studio-app.editing-big .edit-palette-list{max-height:none}
  .studio-app.editing-big .edit-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* Wiring on a phone: the line follows the finger from the pin it started on. */
+.shared-schematic .wire-rubber{stroke:var(--hot);stroke-width:8;stroke-dasharray:22 14;pointer-events:none}
+.shared-schematic .pin-mark.is-from{stroke-width:9}
+.schem-edit .edit-msg{font-weight:600;color:var(--ink)}

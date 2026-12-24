@@ -178,16 +178,19 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   // Part picking on the displayed copy only. The verified SVG text is unchanged.
   let drawings=[];
   const symbols=globalThis.reviewPolicy?.symbols??{};
+  // Screen pixels per drawing unit, so a finger-sized target stays finger-sized at any zoom.
+  const perUnit=svg=>{const m=svg.getScreenCTM?.();return m?Math.hypot(m.a,m.b)||1:1;};
   function pick(svg,x,y){
     const ctm=svg.getScreenCTM?.();
     if(!ctm)return null;
+    const k=perUnit(svg);
     const p=new DOMPoint(x,y).matrixTransform(ctm.inverse());
     let best=null;
     // Drawing a wire: the pin ends are the targets.
     if(app.dataset.wire==='on'){
       for(const pin of pinSpots(svg)){
         const d=Math.hypot(p.x-pin.x,p.y-pin.y);
-        if(d<=55&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+        if(d<=Math.max(55,26/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
       }
       // Not on a pin: a wire can end anywhere on another wire.
       return best??nearWire(svg,p);
@@ -198,7 +201,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       for(const pin of pinSpots(svg)){
         if(!loose.has(pin.ref+'.'+pin.pin))continue;
         const d=Math.hypot(p.x-pin.x,p.y-pin.y);
-        if(d<=45&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
+        if(d<=Math.max(45,22/k)&&(!best||d<best.d))best={kind:'pin',id:pin.ref+'.'+pin.pin,ref:pin.ref,pin:pin.pin,d};
       }
       if(best)return best;
     }
@@ -206,7 +209,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const body=symbols[g.dataset.kind]?.body, m=g.getAttribute('transform')?.match(/-?\d+/g)?.map(Number);
       if(!body||m?.length!==6)continue;
       const pts=[[body[0],body[1]],[body[2],body[3]],[body[0],body[3]],[body[2],body[1]]].map(([u,v])=>[m[0]*u+m[2]*v+m[4],m[1]*u+m[3]*v+m[5]]);
-      const box=[Math.min(...pts.map(q=>q[0]))-45,Math.min(...pts.map(q=>q[1]))-45,Math.max(...pts.map(q=>q[0]))+45,Math.max(...pts.map(q=>q[1]))+45];
+      const pad=Math.max(45,16/k), box=[Math.min(...pts.map(q=>q[0]))-pad,Math.min(...pts.map(q=>q[1]))-pad,Math.max(...pts.map(q=>q[0]))+pad,Math.max(...pts.map(q=>q[1]))+pad];
       if(p.x>=box[0]&&p.x<=box[2]&&p.y>=box[1]&&p.y<=box[3]){
         const d=Math.hypot(p.x-(box[0]+box[2])/2,p.y-(box[1]+box[3])/2);
         if(!best||d<best.d)best={kind:'part',id:g.dataset.ref,type:g.dataset.kind,d};
@@ -226,7 +229,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       let dist=Infinity;
       if(w.localName==='line'){
         dist=distance(...['x1','y1','x2','y2'].map(k=>Number(w.getAttribute(k))));
-      }else{
+      }else if(typeof w.getTotalLength==='function'){
         const len=w.getTotalLength();
         let a=w.getPointAtLength(0);
         for(let i=1;i<=14;i++){
@@ -234,16 +237,28 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           dist=Math.min(dist,distance(a.x,a.y,b.x,b.y));a=b;
         }
       }
-      if(dist<35&&(!near||dist<near.d))near={kind:'net',id:w.dataset.wire,d:dist};
+      if(dist<Math.max(35,16/perUnit(svg))&&(!near||dist<near.d))near={kind:'net',id:w.dataset.wire,d:dist};
     }
     return near;
   }
   // Where each part's pins end on the drawing, from the symbol's own pin table.
+  function branchOf(net){
+    const parts=admitted?.project?.design_inputs?.components??[], nets=new Set([net]), refs=new Set();
+    for(let grew=true;grew;){
+      grew=false;
+      for(const p of parts){
+        if(p.type==='ground'||refs.has(p.ref)||!Object.values(p.pins).some(n=>nets.has(n)))continue;
+        refs.add(p.ref);grew=true;
+        for(const n of Object.values(p.pins))if(n!=='0')nets.add(n);
+      }
+    }
+    return [...refs];
+  }
   function pinSpots(svg){
     const out=[];
     for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
       const pins=symbols[g.dataset.kind]?.pins, m=g.getAttribute('transform')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
-      if(!pins||m?.length!==6||g.dataset.kind==='ground')continue;
+      if(!pins||m?.length!==6)continue;
       for(const [pin,{at}] of Object.entries(pins))out.push({ref:g.dataset.ref,pin,x:m[0]*at[0]+m[2]*at[1]+m[4],y:m[1]*at[0]+m[3]*at[1]+m[5]});
     }
     return out;
@@ -357,7 +372,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         const open=loose.has(spot.ref+'.'+spot.pin);
         if(!wiring&&!open)continue;
         const c=document.createElementNS(ns,'circle');
-        c.setAttribute('cx',String(spot.x));c.setAttribute('cy',String(spot.y));c.setAttribute('r','20');
+        c.setAttribute('cx',String(spot.x));c.setAttribute('cy',String(spot.y));c.setAttribute('r',String(Math.round(Math.max(20,7/perUnit(svg)))));
         c.setAttribute('class','pin-mark'+(open?' is-loose':'')+(wireFrom&&wireFrom.ref===spot.ref&&wireFrom.pin===spot.pin?' is-from':''));
         g.append(c);
       }
@@ -400,25 +415,78 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop}}));
           return;
         }
-        const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);});
+        const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);
+        else if(app.dataset.wire==='on')app.dispatchEvent(new CustomEvent('studio:wire-miss'));});
     // While editing, a part can be dragged to a new spot; it snaps to the 50-unit grid.
     for(const [host,svg] of [[schematic.querySelector('.drawing'),diagram],[schematic.querySelector('.zoom-stage'),zoomed]]){
       let held=null;
       host.addEventListener('schematic:press',e=>{
-        if(!app.classList.contains('editing-big')||app.dataset.wire==='on')return;
-        const hit=pick(svg,e.detail.x,e.detail.y);if(hit?.kind!=='part')return;
-        const g=[...svg.querySelectorAll('.ss-symbols > g[data-ref]')].find(x=>x.dataset.ref===hit.id), ctm=svg.getScreenCTM?.();
-        if(!g||!ctm)return;
+        if(!app.classList.contains('editing-big'))return;
+        // Wiring: press on a pin and drag to another pin or a wire, as on a phone.
+        if(app.dataset.wire==='on'){
+          const from=pick(svg,e.detail.x,e.detail.y), ctm=svg.getScreenCTM?.();
+          if(!['pin','net'].includes(from?.kind)||!ctm)return;
+          // A wire can start on a pin end or anywhere on an existing wire.
+          const spot=from.kind==='pin'?pinSpots(svg).find(q=>q.ref===from.ref&&q.pin===from.pin):new DOMPoint(e.detail.x,e.detail.y).matrixTransform(ctm.inverse());
+          if(!spot)return;
+          e.preventDefault();
+          const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+          line.setAttribute('class','wire-rubber');line.setAttribute('x1',String(spot.x));line.setAttribute('y1',String(spot.y));
+          line.setAttribute('x2',String(spot.x));line.setAttribute('y2',String(spot.y));svg.append(line);
+          held={wire:true,from,line,x:e.detail.x,y:e.detail.y};return;
+        }
+        if(app.dataset.place==='on'||app.dataset.tool)return;
+        const hit=pick(svg,e.detail.x,e.detail.y), ctm=svg.getScreenCTM?.();
+        if(!ctm)return;
+        // Pressing on a wire and dragging moves the whole branch it joins, everything
+        // connected to it except through ground, as when a group is moved in a SPICE editor.
+        if(hit?.kind==='net'&&hit.id!=='0'){
+          const refs=branchOf(hit.id);if(!refs.length)return;
+          const gs=[...svg.querySelectorAll('.ss-symbols > g[data-ref]')].filter(x=>refs.includes(x.dataset.ref));
+          e.preventDefault();held={branch:refs,gs:gs.map(g=>[g,g.getAttribute('transform')??'']),scale:Math.hypot(ctm.a,ctm.b)||1,dx:0,dy:0};return;
+        }
+        if(hit?.kind!=='part')return;
+        const g=[...svg.querySelectorAll('.ss-symbols > g[data-ref]')].find(x=>x.dataset.ref===hit.id);
+        if(!g)return;
         e.preventDefault();held={hit,g,base:g.getAttribute('transform')??'',scale:Math.hypot(ctm.a,ctm.b)||1,dx:0,dy:0};
       });
       host.addEventListener('schematic:drag',e=>{
         if(!held)return;
+        if(held.wire){
+          const ctm=svg.getScreenCTM?.();if(!ctm)return;
+          const q=new DOMPoint(held.x+e.detail.dx,held.y+e.detail.dy).matrixTransform(ctm.inverse());
+          held.line.setAttribute('x2',String(q.x));held.line.setAttribute('y2',String(q.y));return;
+        }
         held.dx=Math.round(e.detail.dx/held.scale/50)*50;held.dy=Math.round(e.detail.dy/held.scale/50)*50;
+        if(held.branch){for(const [g,base] of held.gs){g.setAttribute('transform',`translate(${held.dx} ${held.dy}) ${base}`);g.classList.add('is-dragging');}return;}
         held.g.setAttribute('transform',`translate(${held.dx} ${held.dy}) ${held.base}`);held.g.classList.add('is-dragging');
       });
       host.addEventListener('schematic:drop',e=>{
         if(!held)return;
-        const h=held;held=null;h.g.setAttribute('transform',h.base);h.g.classList.remove('is-dragging');
+        if(held.wire){
+          const h=held;held=null;h.line.remove();
+          if(!e.detail.moved)return; // a plain tap on the pin follows as a tap
+          const to=pick(svg,h.x+e.detail.dx,h.y+e.detail.dy);
+          if(!to||to.kind==='pin'&&to.ref===h.from.ref&&to.pin===h.from.pin){app.dispatchEvent(new CustomEvent('studio:wire-miss'));return;}
+          app.dispatchEvent(new CustomEvent('studio:wire-reset'));
+          if(h.from.kind==='pin'){choose(h.from);choose(to);return;}
+          // From a wire: to a pin joins that pin to it; to another wire joins the two nodes.
+          if(to.kind==='part')return app.dispatchEvent(new CustomEvent('studio:wire-miss'));
+          const parts=admitted?.project?.design_inputs?.components??[];
+          let ask=null;
+          if(to.kind==='pin')ask={op:'join',ref:to.ref,pin:to.pin,toNet:h.from.id};
+          else if(to.id!==h.from.id){const p=parts.find(q=>Object.values(q.pins).includes(to.id));const pin=p&&Object.keys(p.pins).find(k=>p.pins[k]===to.id);if(p)ask={op:'join',ref:p.ref,pin,toNet:h.from.id};}
+          if(ask)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:ask}));
+          else app.dispatchEvent(new CustomEvent('studio:wire-miss'));
+          return;
+        }
+        const h=held;held=null;
+        if(h.branch){
+          for(const [g,base] of h.gs){g.setAttribute('transform',base);g.classList.remove('is-dragging');}
+          if(!e.detail.moved||(!h.dx&&!h.dy))return;
+          app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'move-group',refs:h.branch,dx:h.dx/50,dy:h.dy/50}}));return;
+        }
+        h.g.setAttribute('transform',h.base);h.g.classList.remove('is-dragging');
         if(!e.detail.moved||(!h.dx&&!h.dy))return;
         choose(h.hit);
         app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'move',ref:h.hit.id,dx:h.dx/50,dy:h.dy/50,steps:true}}));
@@ -583,7 +651,14 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(hasGround){
       const reach=new Set(['0']);
       for(const _ of parts)for(const p of parts){const n=Object.values(p.pins);if(n.some(k=>reach.has(k)))n.forEach(k=>reach.add(k));}
-      for(const p of parts)if(p.type!=='ground'&&!Object.values(p.pins).some(n=>reach.has(n)))out.push({kind:'island',ref:p.ref});
+      // Parts that reach each other but not ground are one group, named together.
+      const cut=parts.filter(p=>p.type!=='ground'&&!Object.values(p.pins).some(n=>reach.has(n))), seen=new Set();
+      for(const p of cut){
+        if(seen.has(p.ref))continue;
+        const nets=new Set(Object.values(p.pins).filter(n=>!looseNet.test(n))), refs=[p.ref];seen.add(p.ref);
+        for(let grew=true;grew;){grew=false;for(const q of cut)if(!seen.has(q.ref)&&Object.values(q.pins).some(n=>nets.has(n))){seen.add(q.ref);refs.push(q.ref);Object.values(q.pins).forEach(n=>{if(!looseNet.test(n))nets.add(n);});grew=true;}}
+        out.push({kind:'island',ref:p.ref,refs});
+      }
     }
     return out;
   }
@@ -742,7 +817,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }
-    if(!part&&!['add','place','add-at','cut','label'].includes(op))return;
+    if(!part&&!['add','place','add-at','cut','label','move-group'].includes(op))return;
     if(op==='move'){
       // Arrow buttons move one grid step; a drag moves any whole number of steps.
       const step=v=>request.steps?Math.max(-40,Math.min(40,Math.round(Number(v)||0))):Math.sign(v||0);
@@ -750,6 +825,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(!place||(!dx&&!dy))return;
       place[0]+=dx;place[1]+=dy;
       const label=layout.label_at?.[ref];if(label){label[0]+=dx;label[1]+=dy;}
+      if(request.steps){request.nudge=[ref];request.shift=[dx,dy];}
       fail='There’s no room to move '+ref+' that way without touching another part or wire';
       if(label)await bestLabel(graph,layout,ref);
     }else if(op==='rotate'){
@@ -888,12 +964,38 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const fresh={ref:newRef,type,value:type==='ground'?'0 V':value,pins:{}};
       for(const p of pins){fresh.pins[p]=type==='ground'?'0':freshLoose(graph,Object.values(fresh.pins));}
       graph.components.push(fresh);
-      layout.placements[newRef]=[Math.max(100,x),Math.max(100,y),0];
-      if(type!=='ground')layout.label_at[newRef]=[Math.max(100,x)+150,Math.max(100,y)-20];
-      layout.sheet=[Math.min(4800,Math.max(layout.sheet[0],x+500)),Math.min(4800,Math.max(layout.sheet[1],y+400))];
-      if(type!=='ground')await bestLabel(graph,layout,newRef);
-      fail='Studio couldn’t put '+newRef+' there';
-      request.placed=[newRef];
+      // A finger rarely lands on a free grid spot, so try the tapped spot first, then the
+      // nearest free spots around it, closest first.
+      const tries=[[0,0]];
+      for(const r of [100,200,300])for(const [u,v] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]])tries.push([u*r,v*r]);
+      fail='Studio couldn’t find room for '+newRef+' near there. Try an open part of the drawing';
+      editState('drawing',{op});
+      try{
+        for(const [ox,oy] of tries){
+          const px=Math.max(100,x+ox), py=Math.max(100,y+oy), attempt=structuredClone(layout);
+          attempt.placements[newRef]=[px,py,0];
+          if(type!=='ground')attempt.label_at[newRef]=[px+150,py-20];
+          attempt.sheet=[Math.min(4800,Math.max(attempt.sheet[0],px+500)),Math.min(4800,Math.max(attempt.sheet[1],py+400))];
+          if(type!=='ground')await bestLabel(graph,attempt,newRef);
+          try{done=await apply(row,{graph:structuredClone(graph),layout:attempt,relayout:false,rerun:'if-ran',fail,draft:true});}
+          catch(err){if(err?.name==='AbortError')throw err;continue;}
+          if(done||admitted!==row)break;
+        }
+        if(admitted===row)throw new Error(fail);
+        editState('done',{op,placed:[newRef],draft:!!admitted?.draft});
+      }catch(err){if(admitted===row)editState('failed',{op,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});}
+      finally{drain();}
+      return;
+    }else if(op==='move-group'){
+      const refs=Array.isArray(request.refs)?request.refs.filter(r=>layout.placements?.[r]):[];
+      const step=v=>Math.max(-40,Math.min(40,Math.round(Number(v)||0)))*50, dx=step(request.dx), dy=step(request.dy);
+      if(!refs.length||(!dx&&!dy))return;
+      for(const r of refs){const p=layout.placements[r];p[0]+=dx;p[1]+=dy;const l=layout.label_at?.[r];if(l){l[0]+=dx;l[1]+=dy;}}
+      const xs=refs.map(r=>layout.placements[r][0]),ys=refs.map(r=>layout.placements[r][1]);
+      if(Math.min(...xs)<50||Math.min(...ys)<50)return editState('failed',{op,message:'That would move the branch off the edge of the sheet.'});
+      layout.sheet=[Math.min(4800,Math.max(layout.sheet[0],Math.max(...xs)+500)),Math.min(4800,Math.max(layout.sheet[1],Math.max(...ys)+400))];
+      request.moved=refs;request.nudge=refs;request.shift=[dx,dy];
+      fail='There’s no room to move that branch there without touching another part or wire';
     }else if(op==='cut'){
       // Split a node in two: the pins on the far side of the cut get a node of their own.
       const net=request.net, on=[];
@@ -936,7 +1038,20 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     editState('drawing',{op,ref});
     try{
       const args={graph,layout,relayout,rerun:'if-ran',fail,record,draft:true,labels};
-      done=await apply(row,args);
+      // A part dropped by hand settles in the nearest free spot if the exact one is taken.
+      const nudges=request.nudge?[[0,0],[0,50],[0,-50],[50,0],[-50,0],[50,50],[-50,50],[50,-50],[-50,-50],[0,100],[0,-100],[100,0],[-100,0]]:[[0,0]];
+      for(const [nx,ny] of nudges){
+        const attempt=structuredClone(layout);
+        for(const r of request.nudge??[]){const p=attempt.placements[r];if(!p)continue;p[0]+=nx;p[1]+=ny;const l=attempt.label_at?.[r];if(l){l[0]+=nx;l[1]+=ny;}}
+        if((request.nudge??[]).some(r=>attempt.placements[r]&&(attempt.placements[r][0]<50||attempt.placements[r][1]<50)))continue;
+        // Never settle back where it started: that would undo the drag without saying so.
+        if(request.shift&&request.shift[0]+nx===0&&request.shift[1]+ny===0)continue;
+        const run={...args,layout:attempt};
+        try{done=await apply(row,run);args.unlabelled=run.unlabelled;}
+        catch(err){if(err?.name==='AbortError'||nx===nudges.at(-1)[0]&&ny===nudges.at(-1)[1])throw err;continue;}
+        if(done||admitted!==row)break;
+      }
+      if(!done&&admitted===row)throw new Error(fail);
       if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft,cut:request.cut,named:request.named,merged:request.merged,unlabelled:args.unlabelled??[]});
     }catch(err){
       if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
@@ -944,8 +1059,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo'].includes(detail.op))return;
-    if(!['undo','redo','add','place','add-at','cut','label'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','move-group','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo'].includes(detail.op))return;
+    if(!['undo','redo','add','place','add-at','cut','label','move-group'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 
