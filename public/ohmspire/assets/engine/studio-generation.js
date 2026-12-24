@@ -286,8 +286,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     // The reach is about a fingertip on screen, however far the drawing is zoomed out.
     const k=Math.hypot(ctm.a,ctm.b)||1;
     const segKey=s=>s.net+'|'+Math.round(s.a[0])+','+Math.round(s.a[1])+'|'+Math.round(s.b[0])+','+Math.round(s.b[1]);
-    for(const s of segs){if(cutPending.has(segKey(s)))continue;const d=far(s);if(d<bd){bd=d;best=s;}}
+    for(const s of segs){const d=far(s);if(d<bd){bd=d;best=s;}}
     if(!best||bd>Math.max(40,26/k))return {miss:true};
+    // Tapping a piece already cut (dashed) puts it back.
+    if(cutPending.has(segKey(best))){cutPending.delete(segKey(best));for(const d of drawings)for(const w of wireSegments(d))if(segKey(w)===segKey(best))w.el.classList.remove('is-cut');return {net:best.net,restored:true};}
     const key=q=>Math.round(q[0])+','+Math.round(q[1]), up=new Map();
     const root=k=>{while(up.has(k)&&up.get(k)!==k)k=up.get(k);return k;};
     const join=(a,b)=>{const ra=root(a),rb=root(b);if(ra!==rb)up.set(ra,rb);};
@@ -296,7 +298,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     if(!up.has(ka))up.set(ka,ka);if(!up.has(kb))up.set(kb,kb);
     // A piece on a loop of wire: it is cut (shown dashed), but the node is still joined the
     // other way round, so nothing splits until a second piece of that loop is cut too.
-    const hold=()=>{cutPending.add(segKey(best));for(const d of drawings)for(const w of wireSegments(d))if(segKey(w)===segKey(best))w.el.classList.add('is-cut');return {net:best.net,loop:true};};
+    // On a route the user drew with corners, a piece that splits nothing is part of that route:
+    // cutting it takes the drawn route out, and the node is redrawn on a plain route.
+    const hold=()=>{if(admitted?.project?.layout?.wire_hints?.[best.net])return {net:best.net,unroute:true};cutPending.add(segKey(best));for(const d of drawings)for(const w of wireSegments(d))if(segKey(w)===segKey(best))w.el.classList.add('is-cut');return {net:best.net,loop:true};};
     if(root(ka)===root(kb))return hold();
     const parts=admitted?.project?.design_inputs?.components??[], sideA=[],sideB=[];
     for(const g of svg.querySelectorAll('.ss-symbols > g[data-ref]')){
@@ -473,7 +477,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(app.dataset.tool==='cut'){
           const cut=cutAt(svg,detail.x,detail.y);
           if(cut?.away)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'cut',net:cut.net,away:cut.away}}));
-          else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop,net:cut?.net==='0'?'0 V':cut?.net}}));
+          else if(cut?.unroute)app.dispatchEvent(new CustomEvent('studio:edit-request',{detail:{op:'unroute',net:cut.net}}));
+          else app.dispatchEvent(new CustomEvent('studio:cut-miss',{detail:{loop:!!cut?.loop,restored:!!cut?.restored,net:cut?.net==='0'?'0 V':cut?.net}}));
           return;
         }
         const hit=pick(svg,detail.x,detail.y);if(hit)choose(hit);
@@ -546,7 +551,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
             if(!ctm)return app.dispatchEvent(new CustomEvent('studio:wire-miss'));
             const q=new DOMPoint(h.x+e.detail.dx,h.y+e.detail.dy).matrixTransform(ctm.inverse());
             // A corner stays on the sheet: past an edge it sits on the edge's last grid line.
-            const vb=(svg.getAttribute('viewBox')??'0 0 4800 4800').split(/\s+/).map(Number), fit=(v,max)=>Math.min(Math.max(50,Math.round(v/50)*50),Math.min(4750,Math.floor((max-50)/50)*50));
+            const vb=[0,0,4800,4800], fit=(v,max)=>Math.min(Math.max(50,Math.round(v/50)*50),Math.min(4750,Math.floor((max-50)/50)*50));
             const at=[fit(q.x,vb[2]||4800),fit(q.y,vb[3]||4800)];
             if(!h.chain){bends=[];bendFrom=h.from.kind==='pin'?{kind:'pin',ref:h.from.ref,pin:h.from.pin}:{kind:'net',id:h.from.id,at:h.origin.map(v=>Math.round(v/50)*50)};}
             if(bends.length<8&&!(bends.length&&bends.at(-1)[0]===at[0]&&bends.at(-1)[1]===at[1]))bends.push(at);
@@ -965,7 +970,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       finally{drain();}
       return;
     }
-    if(!part&&!['add','place','add-at','cut','label','move-group'].includes(op))return;
+    if(!part&&!['add','place','add-at','cut','label','move-group','unroute'].includes(op))return;
     if(op==='move'){
       // Arrow buttons move one grid step; a drag moves any whole number of steps.
       const step=v=>request.steps?Math.max(-40,Math.min(40,Math.round(Number(v)||0))):Math.sign(v||0);
@@ -1226,6 +1231,16 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       for(const k of away){const [r,q]=k.split('.');graph.components.find(p=>p.ref===r).pins[q]=fresh;}
       request.cut={net,away:away.map(k=>k.split('.'))};
       fail='Studio couldn’t draw the circuit with that wire cut';
+    }else if(op==='unroute'){
+      const net=String(request.net??'');
+      if(!layout.wire_hints?.[net])return;
+      delete layout.wire_hints[net];if(!Object.keys(layout.wire_hints).length)delete layout.wire_hints;
+      fail='Studio couldn’t redraw that wire';
+      editState('drawing',{op});
+      try{done=await apply(row,{graph,layout,relayout:false,rerun:'if-ran',fail,draft:true});if(admitted===row&&!done)throw new Error(fail);editState('done',{op,net,draft:!!admitted?.draft});}
+      catch(err){if(admitted===row)editState('failed',{op,message:String(err?.message||fail).replace(/\.?$/,'.')});}
+      finally{drain();}
+      return;
     }else if(op==='label'){
       // Name a node. Giving it a name another node already has joins the two, as in a SPICE editor.
       const net=request.net, name=String(request.name??'').trim().toUpperCase().replace(/[\s-]+/g,'_');
@@ -1277,8 +1292,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   app.addEventListener('studio:retune-request',({detail})=>{if(detail&&typeof detail.ref==='string'&&typeof detail.value==='string')void retune(detail.ref,detail.value);});
   app.addEventListener('studio:edit-request',({detail})=>{
-    if(!detail||!['move','move-group','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo','finish','reverse'].includes(detail.op))return;
-    if(!['undo','redo','add','place','add-at','cut','label','move-group','finish'].includes(detail.op)&&typeof detail.ref!=='string')return;
+    if(!detail||!['move','move-group','rotate','mirror','delete','value','connect','join','loose','place','duplicate','add','add-at','cut','label','undo','redo','finish','reverse','unroute'].includes(detail.op))return;
+    if(!['undo','redo','add','place','add-at','cut','label','move-group','finish','unroute'].includes(detail.op)&&typeof detail.ref!=='string')return;
     void edit(detail);
   });
 

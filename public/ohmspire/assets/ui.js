@@ -1550,7 +1550,7 @@ if(app&&card&&runBtn){
   if(f&&(!wireFrom||wireFrom.ref!==f.ref||wireFrom.pin!==f.pin))setWire(true,{ref:f.ref,pin:f.pin,name:f.ref+' '+pinName(drawn?.type,f.pin),net:drawn?.pins?.[f.pin]});
   editNote=(e.detail?.count>1?'Another corner added.':'Corner added.')+' Drag on from it to the next corner, or onto the pin or wire it goes to.';renderEdit();});
  app.addEventListener('studio:cut-miss',e=>{if(!editing)return;
-  editNote=e.detail?.loop?'Cut that piece, shown dashed. Node '+e.detail.net+' is still joined the other way round its loop of wire, so cut one more piece of that loop to split it.':'No wire there. Tap on a wire to cut it.';renderEdit();});
+  editNote=e.detail?.restored?'Put that piece back.':e.detail?.loop?'Cut that piece, shown dashed. Node '+e.detail.net+' is still joined the other way round its loop of wire, so cut one more piece of that loop to split it.':'No wire there. Tap on a wire to cut it.';renderEdit();});
  // Keys, as in a SPICE editor. They work only while editing and not while typing in a field.
  addEventListener('keydown',e=>{
   if(!editing||e.defaultPrevented||e.altKey)return;
@@ -1587,6 +1587,7 @@ if(app&&card&&runBtn){
    editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}
   if(op==='loose'&&phase==='done')editNote='Disconnected. That pin stays on the drawing with an open end.';
   if(op==='mirror'&&phase==='done')editNote='Flipped.';
+  if(op==='unroute'&&phase==='done')editNote='Cut. That piece was on the route you drew for '+(e.detail.net==='0'?'0 V':e.detail.net)+', so that node now takes a plain route. Draw it again with Wire for another path.';
   if(op==='reverse'&&phase==='done'){const q=drawnParts?.find(p=>p.ref===e.detail.ref), k=Object.keys(e.detail.pins??{});editNote='Turned '+e.detail.ref+' around. '+k.map(x=>pinName(q?.type,x)+' is now on '+(e.detail.pins[x]==='0'?'0 V':e.detail.pins[x])).join(', ')+'.';}
   if(op==='move-group'&&phase==='done')editNote='Moved the branch together. Undo puts it back.';
   if(op==='cut'&&phase==='done'){const away=(e.detail.cut?.away??[]).map(([r,q])=>r+' '+pinName(drawnParts?.find(p=>p.ref===r)?.type,q));
