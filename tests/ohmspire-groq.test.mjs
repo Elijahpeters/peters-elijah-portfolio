@@ -61,9 +61,14 @@ test('a correction Groq has no tokens left for goes to Gemini',async()=>{
  assert.equal(last.answer.kind,'clarify');
 });
 
-test('the home chat stays on Gemini, and no Groq key means Gemini only',async()=>{
- const home=await send(env,[()=>gemini(gem)],{conversation:[{role:'user',text:'hello'}]},'/ohmspire/api/chat');
- assert.match(home.calls[0].url,/googleapis/);
+test('the home chat asks Groq first with Gemini as backup, and no Groq key means Gemini only',async()=>{
+ const turns={conversation:[{role:'user',text:'hello'}]};
+ const home=await send(env,[()=>groq({kind:'chat',message:'Hello there.',brief:null})],turns,'/ohmspire/api/chat');
+ assert.match(home.calls[0].url,/api\.groq\.com/);
+ assert.equal(home.last.answer.message,'Hello there.');
+ const down=await send(env,[()=>new Response('{}',{status:429}),()=>gemini({kind:'chat',message:'from the backup'})],turns,'/ohmspire/api/chat');
+ assert.match(down.calls.at(-1).url,/googleapis/);
+ assert.equal(down.last.answer.message,'from the backup');
  const plain=await send({GEMINI_API_KEY:'mock'},[()=>gemini(gem)]);
  assert.match(plain.calls[0].url,/googleapis/);
 });

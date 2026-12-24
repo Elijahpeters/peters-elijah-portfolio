@@ -1308,15 +1308,14 @@ function groqAllowance(env,prompt,home){
 const models={'gemini-helium':{config:{thinking_level:'medium',max_output_tokens:16384}},
  'gemini-3.5-flash-lite':{config:{max_output_tokens:8192}}};
 const geminiModels=['gemini-helium','gemini-3.5-flash-lite'];
-// The home page chat is small talk and routing, so it leaves Groq's per-minute
-// tokens for the circuit and uses Groq only as its backup.
-function modelOrder(env,home){
+// Every Ohmspire chat, home page included, asks Groq first and Gemini second.
+function modelOrder(env){
  const pin=env.OHMSPIRE_PROVIDER;
  const groq=env.GROQ_API_KEY&&pin!=='gemini'?[groqModel]:[];
  const gemini=env.GEMINI_API_KEY&&pin!=='groq'?geminiModels:[];
- return home?[...gemini,...groq]:[...groq,...gemini];
+ return [...groq,...gemini];
 }
-const configured=env=>modelOrder(env,false).length>0;
+const configured=env=>modelOrder(env).length>0;
 // Limits can be changed with plain-text Worker variables of the same name.
 function retryConfig(env){
  const n=(key,lo,hi,d)=>{const v=Number(env?.[key]);return Number.isFinite(v)&&v>=lo&&v<=hi?v:d;};
@@ -1426,7 +1425,7 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
  };
  // Groq now and then fails its own JSON check (a 400); with no backup, ask again.
  const transient=a=>['timeout','network','unreadable'].includes(a.net)||a.bad||[500,502,503,504].includes(a.http)||a.model===groqModel&&a.http===400;
- const order=modelOrder(env,Array.isArray(input.conversation));
+ const order=modelOrder(env);
  outer:for(const [m,model] of order.entries()){
   if(m>0)fallback=true;
   const reserve=m<order.length-1?config.reserveMs:0;
