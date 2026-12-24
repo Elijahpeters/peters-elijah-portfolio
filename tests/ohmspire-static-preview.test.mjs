@@ -147,7 +147,7 @@ test('validation points at the corrected run and availability is clear before cl
   assert.match(home,/id="featured-startup-waveform"/);
   assert.match(validation,/href="\.\.\/#featured-startup-waveform">View the corrected startup waveform/);
   assert.match(about,/Interactive Circuit Studio and recorded benchmarks/);
-  assert.match(home,/PCB Studio · Coming Later/);
+  assert.doesNotMatch(home,/PCB Studio · Coming Later/);
   assert.match(studio,/id="edit-schematic"[^>]*>[\s\S]*?Edit drawing<\/button>/);
   assert.match(studio,/data-graph-example>JSON divider graph/);
 });

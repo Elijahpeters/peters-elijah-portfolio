@@ -118,6 +118,8 @@
 
 <section class="aisec" aria-label="Ask Ohmspire">
  <div class="wrap ask">
+  <div class="chatcard">
+  <div class="chathead">
   <div class="bot" id="bot" data-mood="smile" aria-hidden="true">
    <svg class="bot-svg" viewBox="0 0 240 240" focusable="false">
     <defs>
@@ -159,13 +161,15 @@
     </g>
    </svg>
   </div>
+  <div><h2>Ask Ohmspire</h2><p>Electronics questions, or a circuit you want built.</p></div>
+  </div>
+  <p class="ask-hello"><span class="sr">Ohmspire: </span>Hi, I’m Ohmspire. Ask me anything about electronics, or tell me what you’d like to build.</p>
+  <div class="home-chat-history"><div class="ask-out" id="ask-out" role="log" aria-live="polite" aria-label="Conversation" tabindex="0"></div><button type="button" class="home-chat-latest" id="home-chat-latest" aria-controls="ask-out" hidden>Latest messages ↓</button></div>
   <div class="askchips" aria-label="Examples">
    <button type="button" data-ask="Simulate a series RL circuit">Simulate a series RL circuit</button>
-   <a href="#featured-startup-waveform">View the buck converter example</a>
    <button type="button" data-ask="Full-wave bridge rectifier">Full-wave bridge rectifier</button>
-   <span>PCB Studio · Coming Later</span>
+   <a href="#featured-startup-waveform">View the buck converter example</a>
   </div>
-  <div class="home-chat-history"><div class="ask-out" id="ask-out" role="log" aria-live="polite" aria-label="Conversation" tabindex="0"></div><button type="button" class="home-chat-latest" id="home-chat-latest" aria-controls="ask-out" hidden>Latest messages ↓</button></div>
   <div class="askbox">
    <label class="sr" for="ask">Ask Ohmspire</label>
    <textarea id="ask" rows="1" maxlength="2000" placeholder="Ask Ohmspire about electronics…" autocomplete="off" spellcheck="true"></textarea>
@@ -173,6 +177,7 @@
   </div>
   <p class="ask-note" id="ask-status" role="status"></p>
   <p class="ask-note">Ask a question here, or tell Ohmspire what you’d like to build.</p>
+  </div>
  </div>
 </section>
 

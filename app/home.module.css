@@ -57,6 +57,14 @@
 .home :global(.contact-actions a) { min-height: 44px; }
 .home :global(footer) { padding: 1.5rem max(1.5rem, calc((100% - var(--content)) / 2)); }
 .home :global(#what-i-build), .projectCard { scroll-margin-top: 6.25rem; }
+.featured { scroll-margin-top: 6.25rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 1.25rem; border: 1px solid var(--line); border-top: 2px solid var(--blue); border-radius: 10px; background: var(--paper-bright); }
+.featuredBody { min-width: 0; display: flex; flex-direction: column; padding: 1.5rem; }
+.featuredBody h3 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.035em; margin: 0.8rem 0; }
+.featuredBody > p:not(.status):not(.stack) { font-size: 1rem; color: var(--muted); line-height: 1.7; margin: 0 0 1.25rem; }
+.featuredChat { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.75rem; padding: 1.5rem; background: #0d1a33; border-radius: 0 7px 9px 0; }
+.featuredChat p { margin: 0; max-width: 88%; padding: 0.65rem 0.9rem; font-size: 0.9375rem; line-height: 1.5; border-radius: 18px 18px 18px 6px; background: #1b2b4d; border: 1px solid #2f436b; color: #eaf0fb; }
+.featuredChat p[data-who="you"] { align-self: flex-end; border: 0; border-radius: 18px 18px 6px 18px; background: var(--blue); color: #fff; font-weight: 500; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .buildGrid, .projectGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .buildGrid article { min-width: 0; padding: 1.5rem; border-top: 2px solid var(--blue); background: white; }
 .buildGrid article > span { font: 0.6875rem var(--mono); color: var(--blue); letter-spacing: 0.05em; }
@@ -109,6 +117,8 @@
   .home :global(.experience-number) { display: none; }
 }
 @media (max-width: 820px) {
+  .featured { grid-template-columns: 1fr; }
+  .featuredChat { border-radius: 0 0 9px 9px; }
   .home :global(.hero) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "copy" "portrait" "facts" "footer"; gap: 2rem; padding: 3rem 0 1.5rem; }
   .home :global(.hero-copy) { max-width: 650px; }
   .home :global(.hero h1) { max-width: 15ch; }

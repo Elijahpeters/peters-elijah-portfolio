@@ -132,8 +132,24 @@ export default function Home() {
         <header className="section-heading">
           <p className="section-label">02 / Featured Engineering Projects</p>
           <h2>Selected engineering work.</h2>
-          <p className="section-intro">The problem, the implementation and the evidence. Full technical details are in each case study. <a href="/ohmspire/" aria-label="Open the Ohmspire AI development preview">Ohmspire AI development preview →</a></p>
+          <p className="section-intro">The problem, the implementation and the evidence. Full technical details are in each case study.</p>
         </header>
+        <article className={styles.featured} id="ohmspire">
+          <div className={styles.featuredBody}>
+            <p className={styles.status}>Live beta · free to use</p>
+            <h3>Ohmspire AI</h3>
+            <p>A circuit design workspace. Describe a circuit in plain words, approve the parts, then draw and simulate it in Circuit Studio.</p>
+            <p className={styles.stack}>TypeScript / Cloudflare Workers / Circuit simulation</p>
+            <div className={styles.projectLinks}>
+              <a href="/ohmspire/">Open Ohmspire →</a>
+              <a href="/ohmspire/circuit-studio/">Open Circuit Studio →</a>
+            </div>
+          </div>
+          <div className={styles.featuredChat} aria-label="Example of asking Ohmspire for a circuit">
+            <p data-who="you"><span className={styles.srOnly}>Visitor: </span>Simulate a series RL circuit</p>
+            <p data-who="ohmspire"><span className={styles.srOnly}>Ohmspire: </span>I’ll list the parts first. Change anything you like, then approve them and I’ll draw it.</p>
+          </div>
+        </article>
         <div className={styles.projectGrid}>
           <article className={styles.projectCard} id="aurapass">
             <figure className={styles.projectImage}>

@@ -389,3 +389,25 @@ dialog#feedback::backdrop{background:color-mix(in srgb,#070f27 40%,transparent);
 .ask-out p[data-who=you]{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--hot);color:var(--on);font-weight:500;box-shadow:0 6px 16px -12px var(--hot)}
 .ask-out p[data-who=ohmspire]{align-self:flex-start;max-width:94%;border-radius:18px 18px 18px 6px;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--gline)}
 @media(max-width:520px){.ask-out p[data-who=you]{max-width:90%}.ask-out p[data-who=ohmspire]{max-width:100%}}
+/* Home chat as one tidy panel, with the same bubbles as Circuit Studio. */
+.chatcard{width:min(720px,100%);padding:20px;border-radius:28px;text-align:left;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--gline);box-shadow:var(--shadow)}
+.chathead{display:flex;align-items:center;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--gline)}
+.chathead .bot{width:76px;flex:none;margin:0}
+.chathead h2{margin:0;font-size:22px;line-height:1.2;letter-spacing:-.02em}
+.chathead p{margin:4px 0 0;font-size:14px;line-height:1.45;color:var(--sub)}
+.ask-hello{width:fit-content;max-width:94%;margin:16px 0 0;padding:10px 14px;font-size:15px;line-height:1.5;color:var(--ink);border-radius:18px 18px 18px 6px;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--gline)}
+.chatcard .home-chat-history{width:100%}
+.chatcard .ask-out{max-width:none;margin-top:10px}
+.chatcard .askchips{justify-content:flex-start;margin-top:14px}
+.chatcard:has(.ask-out:not(:empty)) .askchips{display:none}
+.chatcard .askbox{width:100%;margin-top:14px;padding:6px 6px 6px 16px;border-radius:24px}
+.chatcard .askbox textarea{min-height:46px;padding:11px 0;font-size:16px}
+.chatcard .ask-go{width:46px;height:46px}
+.chatcard .ask-note{max-width:none;margin:10px 2px 0;font-size:12px}
+@media(max-width:520px){
+.chatcard{padding:14px;border-radius:22px}
+.chathead .bot{width:64px}
+.chatcard .askchips :is(button,a){font-size:13px;padding:0 14px}
+/* keep the bottom tab bar off the message box while typing */
+body:has(#ask:focus) .tabs{opacity:0;pointer-events:none}
+}
