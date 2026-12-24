@@ -305,6 +305,12 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   }
   // Node labels: dropped when their node is gone, and put back on their wire after a change moves it.
   function pruneLabels(graph,layout){
+    // A wire's bends go with its node: dropped when the node is gone.
+    if(layout?.wire_hints){
+      const live=new Set(graph.components.flatMap(p=>Object.values(p.pins)));
+      for(const n of Object.keys(layout.wire_hints))if(looseNet.test(n)||!live.has(n))delete layout.wire_hints[n];
+      if(!Object.keys(layout.wire_hints).length)delete layout.wire_hints;
+    }
     if(!layout?.net_labels)return;
     const nets=new Set(graph.components.flatMap(p=>Object.values(p.pins)));
     for(const n of Object.keys(layout.net_labels))if(n==='0'||looseNet.test(n)||!nets.has(n))delete layout.net_labels[n];
@@ -379,7 +385,29 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       svg.append(g);
     }
   }
-  app.addEventListener('studio:wire-mode',({detail})=>{wireFrom=detail?.from??null;pinMarks();});
+  // Bends: dragging a wire from a pin to an empty spot leaves a corner there. The next drag
+  // starts from that corner, and the wire that is finally joined goes through every corner.
+  let bends=[], bendFrom=null;
+  const orth=points=>{const out=[points[0]];for(const q of points.slice(1)){const p=out.at(-1);if(p[0]!==q[0]&&p[1]!==q[1])out.push([q[0],p[1]]);out.push(q);}return out;};
+  function bendStart(svg){
+    if(!bendFrom)return null;
+    if(bendFrom.kind==='pin'){const q=pinSpots(svg).find(q=>q.ref===bendFrom.ref&&q.pin===bendFrom.pin);return q?[q.x,q.y]:null;}
+    return bendFrom.at??null;
+  }
+  function drawBends(){
+    for(const svg of drawings){
+      svg.querySelector('.wire-pending')?.remove();
+      const start=bendStart(svg);
+      if(!bends.length||!start)continue;
+      const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+      line.setAttribute('class','wire-rubber wire-pending');
+      line.setAttribute('points',orth([start,...bends]).map(q=>q.join(',')).join(' '));
+      svg.append(line);
+      for(const b of bends){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('class','wire-pending wire-bend');c.setAttribute('cx',String(b[0]));c.setAttribute('cy',String(b[1]));c.setAttribute('r',String(Math.round(Math.max(14,6/perUnit(svg)))));svg.append(c);}
+    }
+  }
+  function clearBends(){bends=[];bendFrom=null;drawBends();}
+  app.addEventListener('studio:wire-mode',({detail})=>{wireFrom=detail?.from??null;if(!detail?.on)clearBends();pinMarks();drawBends();});
   function mark(hit){
     for(const svg of drawings){
       for(const el of svg.querySelectorAll('.is-picked'))el.classList.remove('is-picked');
@@ -424,16 +452,27 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(!app.classList.contains('editing-big'))return;
         // Wiring: press on a pin and drag to another pin or a wire, as on a phone.
         if(app.dataset.wire==='on'){
+          const ctm0=svg.getScreenCTM?.();
+          if(bends.length&&ctm0){
+            const p=new DOMPoint(e.detail.x,e.detail.y).matrixTransform(ctm0.inverse()), last=bends.at(-1), k=perUnit(svg);
+            if(Math.hypot(p.x-last[0],p.y-last[1])<=Math.max(55,40/k)){
+              e.preventDefault();
+              const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+              line.setAttribute('class','wire-rubber');line.setAttribute('points',last.join(','));svg.append(line);
+              held={wire:true,from:bendFrom,line,x:e.detail.x,y:e.detail.y,origin:last,chain:true};return;
+            }
+          }
           const from=pick(svg,e.detail.x,e.detail.y), ctm=svg.getScreenCTM?.();
           if(!['pin','net'].includes(from?.kind)||!ctm)return;
           // A wire can start on a pin end or anywhere on an existing wire.
           const spot=from.kind==='pin'?pinSpots(svg).find(q=>q.ref===from.ref&&q.pin===from.pin):new DOMPoint(e.detail.x,e.detail.y).matrixTransform(ctm.inverse());
           if(!spot)return;
           e.preventDefault();
-          const line=document.createElementNS('http://www.w3.org/2000/svg','line');
-          line.setAttribute('class','wire-rubber');line.setAttribute('x1',String(spot.x));line.setAttribute('y1',String(spot.y));
-          line.setAttribute('x2',String(spot.x));line.setAttribute('y2',String(spot.y));svg.append(line);
-          held={wire:true,from,line,x:e.detail.x,y:e.detail.y};return;
+          // A new wire from somewhere else drops the corners of an unfinished one.
+          if(bends.length)clearBends();
+          const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+          line.setAttribute('class','wire-rubber');line.setAttribute('points',spot.x+','+spot.y);svg.append(line);
+          held={wire:true,from,line,x:e.detail.x,y:e.detail.y,origin:[spot.x,spot.y]};return;
         }
         if(app.dataset.place==='on'||app.dataset.tool)return;
         const hit=pick(svg,e.detail.x,e.detail.y), ctm=svg.getScreenCTM?.();
@@ -455,7 +494,8 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(held.wire){
           const ctm=svg.getScreenCTM?.();if(!ctm)return;
           const q=new DOMPoint(held.x+e.detail.dx,held.y+e.detail.dy).matrixTransform(ctm.inverse());
-          held.line.setAttribute('x2',String(q.x));held.line.setAttribute('y2',String(q.y));return;
+          // The wire being drawn runs at right angles, as it will be drawn.
+          held.line.setAttribute('points',orth([held.origin,[q.x,q.y]]).map(v=>v.join(',')).join(' '));return;
         }
         held.dx=Math.round(e.detail.dx/held.scale/50)*50;held.dy=Math.round(e.detail.dy/held.scale/50)*50;
         if(held.branch){for(const [g,base] of held.gs){g.setAttribute('transform',`translate(${held.dx} ${held.dy}) ${base}`);g.classList.add('is-dragging');}return;}
@@ -467,7 +507,18 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           const h=held;held=null;h.line.remove();
           if(!e.detail.moved)return; // a plain tap on the pin follows as a tap
           const to=pick(svg,h.x+e.detail.dx,h.y+e.detail.dy);
-          if(!to||to.kind==='pin'&&to.ref===h.from.ref&&to.pin===h.from.pin){app.dispatchEvent(new CustomEvent('studio:wire-miss'));return;}
+          // Let go on an empty spot: that is a corner, and the wire carries on from it.
+          if(!to||to.kind==='part'){
+            const ctm=svg.getScreenCTM?.();
+            if(!ctm)return app.dispatchEvent(new CustomEvent('studio:wire-miss'));
+            const q=new DOMPoint(h.x+e.detail.dx,h.y+e.detail.dy).matrixTransform(ctm.inverse()), at=[Math.round(q.x/50)*50,Math.round(q.y/50)*50];
+            if(!h.chain){bends=[];bendFrom=h.from.kind==='pin'?{kind:'pin',ref:h.from.ref,pin:h.from.pin}:{kind:'net',id:h.from.id,at:h.origin.map(v=>Math.round(v/50)*50)};}
+            if(bends.length<8&&!(bends.length&&bends.at(-1)[0]===at[0]&&bends.at(-1)[1]===at[1]))bends.push(at);
+            drawBends();
+            app.dispatchEvent(new CustomEvent('studio:wire-bend',{detail:{count:bends.length,from:bendFrom.kind==='pin'?{ref:bendFrom.ref,pin:bendFrom.pin}:null}}));
+            return;
+          }
+          if(to.kind==='pin'&&to.ref===h.from.ref&&to.pin===h.from.pin){app.dispatchEvent(new CustomEvent('studio:wire-miss'));return;}
           app.dispatchEvent(new CustomEvent('studio:wire-reset'));
           if(h.from.kind==='pin'){choose(h.from);choose(to);return;}
           // From a wire: to a pin joins that pin to it; to another wire joins the two nodes.
@@ -888,8 +939,16 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(looseNet.test(keep)){const used=new Set(graph.components.flatMap(p=>Object.values(p.pins)));let k=1;while(used.has('N'+k))k++;
         const fresh='N'+k;for(const p of graph.components)for(const q of Object.keys(p.pins))if(p.pins[q]===keep)p.pins[q]=fresh;keep=fresh;}
       for(const p of graph.components)for(const k of Object.keys(p.pins))if(p.pins[k]===drop)p.pins[k]=keep;
-      const shorted=graph.components.find(p=>p.type!=='ground'&&new Set(Object.values(p.pins)).size<Object.keys(p.pins).length);
+      const short=p=>p.type!=='ground'&&new Set(Object.values(p.pins)).size<Object.keys(p.pins).length;
+      // A resistor or capacitor can be shorted out, as on a real board; the note says so. Other parts can't.
+      const shorted=graph.components.find(p=>short(p)&&!['resistor','capacitor','ecap'].includes(p.type));
       if(shorted)return editState('failed',{op,ref,message:'That wire would join two pins of '+shorted.ref+' together and short it out.'});
+      const before=new Map((admitted?.project?.design_inputs?.components??[]).map(p=>[p.ref,p]));
+      request.shorted=graph.components.filter(p=>short(p)&&!(before.has(p.ref)&&short(before.get(p.ref)))).map(p=>p.ref);
+      // The corners drawn for this wire stay with its node.
+      const mine=bendFrom&&bends.length&&(bendFrom.kind==='pin'&&(bendFrom.ref===ref&&bendFrom.pin===pin||bendFrom.ref===request.toRef&&bendFrom.pin===toPin)||bendFrom.kind==='net'&&(bendFrom.id===request.toNet||bendFrom.id===a||bendFrom.id===b));
+      if(mine)layout.wire_hints={...(layout.wire_hints??{}),[keep]:bends.map(q=>[...q])};
+      clearBends();
       relayout=true;
       fail='Studio couldn’t draw the circuit with that wire';
     }else if(op==='place'){
@@ -1065,7 +1124,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
         if(done||admitted!==row)break;
       }
       if(!done&&admitted===row)throw new Error(fail);
-      if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft,cut:request.cut,named:request.named,merged:request.merged,unlabelled:args.unlabelled??[]});
+      if(done)editState('done',{op,ref,placed:request.placed,draft:!!admitted?.draft,cut:request.cut,named:request.named,merged:request.merged,unlabelled:args.unlabelled??[],shorted:request.shorted??[]});
     }catch(err){
       if(admitted===row)editState('failed',{op,ref,message:err?.name==='AbortError'?'That change took too long, so the circuit stays as it was.':String(err?.message||fail).replace(/\.?$/,'.')});
     }finally{drain();}

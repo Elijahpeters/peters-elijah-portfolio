@@ -150,7 +150,8 @@ function validateElectricalGraph(graph,bank,draft=false){
       type==='relay'&&pins.COIL1!==pins.COIL2&&new Set([pins.COM,pins.NO,pins.NC]).size===3&&[pins.NO,pins.NC].every(n=>n!==pins.COIL1&&n!==pins.COIL2)||
       type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||pins[a]!==pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(pins))||
       ['lm358','tl072'].includes(type)&&pins.INP!==pins.INN&&(pins.OUT===pins.INN||pins.OUT===pins.INP)&&new Set([pins.INP,pins.INN,pins.VCC,pins.VEE]).size===4;
-    if(!diodeConnected&&new Set(nets).size!==nets.length){
+    // A resistor or capacitor with both ends on one node is shorted out, as on a real board: allowed.
+    if(!diodeConnected&&!['resistor','capacitor','ecap'].includes(type)&&new Set(nets).size!==nets.length){
       const shared=nets.find((net,index)=>nets.indexOf(net)!==index);
       const roles=Object.keys(pins).filter(role=>pins[role]===shared);
       const joined=roles.length===2?roles.join(' and '):roles.join(', ');
@@ -204,7 +205,7 @@ function validateElectricalGraph(graph,bank,draft=false){
   return {parts,refs,counts,circuit:{name:graph.title,ground_net:'SCHEMATIC_RETURN',components,nets:[...nets].map(([name,connections])=>({name,connections}))}};
 }
 function validateLayout(layout,{parts,refs,counts}){
-  fields(layout,['sheet','placements','label_at'],['net_labels']);
+  fields(layout,['sheet','placements','label_at'],['net_labels','wire_hints']);
   pair(layout.sheet,600,4800,50);
   fields(layout.placements,refs);
   fields(layout.label_at,parts.filter(p=>p.type!=='ground').map(p=>p.ref));
@@ -214,6 +215,14 @@ function validateLayout(layout,{parts,refs,counts}){
     require([0,90,180,270].includes(a[2])&&(a.length===3||typeof a[3]==='boolean'),'Invalid symbol orientation');
   }
   for(const a of Object.values(layout.label_at))pair(a,0,4800);
+  // Bends the user chose for a wire: the route for that node goes through these points in order.
+  if(hasOwn(layout,'wire_hints')){
+    require(object(layout.wire_hints)&&Object.keys(layout.wire_hints).length<=24&&Object.keys(layout.wire_hints).every(k=>counts.has(k)),'Invalid wire bends');
+    for(const points of Object.values(layout.wire_hints)){
+      require(Array.isArray(points)&&points.length>=1&&points.length<=8,'Invalid wire bends');
+      for(const p of points)pair(p,50,4750,50);
+    }
+  }
   if(hasOwn(layout,'net_labels')){
     require(object(layout.net_labels)&&Object.keys(layout.net_labels).length<=Math.min(24,counts.size)&&
       Object.keys(layout.net_labels).every(k=>k!=='0'&&counts.has(k)),'Invalid or excessive port labels');
@@ -347,8 +356,7 @@ function draw(graph,layout,bank,guard,draft=false){
   for(const [rid,pairs] of sorted(groups,(a,b)=>Number(isReturn(a[0]))-Number(isReturn(b[0]))||a[1].length-b[1].length||cmp(a[0],b[0]))){
     const net=isReturn(rid)?'0':rid;
     if(rid.startsWith('0@'))require(draft||pairs.length>1,'Ground symbol '+rid.slice(2)+' isn’t wired to anything');
-    const goals=new Set([key(pairs[0][1])]);
-    for(const [,start] of pairs.slice(1)){
+    const find=(start,goals)=>{
       guard();
       const forbid=new Set([...used].filter(([,n])=>n!==rid).map(([k])=>k));
       for(const [,q] of pairs){const k=key(q);if(k!==key(start)&&!goals.has(k))forbid.add(k);}
@@ -365,8 +373,9 @@ function draw(graph,layout,bank,guard,draft=false){
         const p=pt(k);
         if(incident.length===2&&identical(plus(...incident),[2*p[0],2*p[1]])&&incident.every(q=>man(p,q)===50))crossings.set(k,incident[0][1]===p[1]?0:1);
       }
-      const path=route(start,goals,occupied,dim,new Set([...forbid,...anchors.keys(),...jumped]),crossings,guard);
-      if(!path)throw Error(`net='${net}' start=${repr(start)} goals={${[...goals].map(k=>repr(pt(k))).join(', ')}}: No unambiguous route; adjust placement, not electrical connectivity`.slice(0,160));
+      return route(start,goals,occupied,dim,new Set([...forbid,...anchors.keys(),...jumped]),crossings,guard);
+    };
+    const commit=(path,goals)=>{
       for(let i=1;i<path.length;i++){
         const p=path[i-1],q=path[i];
         if(man(p,q)===100)jumped.add(key([(p[0]+q[0])/2,(p[1]+q[1])/2]));
@@ -374,6 +383,28 @@ function draw(graph,layout,bank,guard,draft=false){
         require(wires.size<=1400,'Schematic wire budget exceeded');
       }
       path.forEach(p=>goals.add(key(p)));
+    };
+    // The user's own bends: a spine from the pin nearest the first bend through each bend in turn.
+    // If the bends no longer fit (a part moved onto one), the wire is routed as usual.
+    let rest=pairs.slice(1), goals=new Set([key(pairs[0][1])]);
+    const bends=rid===net?layout.wire_hints?.[net]??[]:[];
+    if(bends.length&&bends.every(v=>{const k=key(v);return !occupied.has(k)&&!anchors.has(k)&&!reserved.has(k)&&(used.get(k)??rid)===rid;})){
+      const first=pairs.reduce((a,b)=>man(b[1],bends[0])<man(a[1],bends[0])?b:a), others=pairs.filter(x=>x!==first);
+      const spine=[];let prev=new Set([key(first[1])]);
+      for(const v of bends){const path=key(v)===[...prev][0]?[v]:find(v,prev);if(!path){spine.length=0;break;}spine.push(path);prev=new Set([key(v)]);}
+      // The last corner then runs on to the nearest other pin, so no corner is left as a dead end.
+      if(spine.length===bends.length&&others.length){const close=find(bends.at(-1),new Set(others.map(x=>key(x[1]))));if(close)spine.push(close);else spine.length=0;}
+      if(spine.length&&spine.length>=bends.length){
+        goals=new Set([key(first[1])]);
+        for(const path of spine)commit(path,goals);
+        rest=pairs.filter(x=>x!==first);
+      }
+    }
+    for(const [,start] of rest){
+      if(goals.has(key(start)))continue;
+      const path=find(start,goals);
+      if(!path)throw Error(`net='${net}' start=${repr(start)} goals={${[...goals].map(k=>repr(pt(k))).join(', ')}}: No unambiguous route; adjust placement, not electrical connectivity`.slice(0,160));
+      commit(path,goals);
     }
   }
   const blocked=[...inst.values()].map(r=>r.body);

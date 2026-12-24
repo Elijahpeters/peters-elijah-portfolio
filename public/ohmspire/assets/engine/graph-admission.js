@@ -73,7 +73,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
       p.type==='relay'&&p.pins.COIL1!==p.pins.COIL2&&new Set([p.pins.COM,p.pins.NO,p.pins.NC]).size===3&&[p.pins.NO,p.pins.NC].every(n=>n!==p.pins.COIL1&&n!==p.pins.COIL2)||
       p.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||p.pins[a]!==p.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(p.pins))||
       ['lm358','tl072'].includes(p.type)&&p.pins.INP!==p.pins.INN&&(p.pins.OUT===p.pins.INN||p.pins.OUT===p.pins.INP)&&new Set([p.pins.INP,p.pins.INN,p.pins.VCC,p.pins.VEE]).size===4;
-      insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||new Set(nets).size===nets.length),'Invalid net name or local pin short');
+      insist(nets.every(n=>n==='0'||identity(n))&&(diodeConnected||['resistor','capacitor','ecap'].includes(p.type)||new Set(nets).size===nets.length),'Invalid net name or local pin short');
       if(p.type==='ground'){
         grounds++;insist(p.pins.REF==='0'&&p.value==='0 V','Invalid reference symbol');
       }
@@ -137,7 +137,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     insist(typeof circuit?.name==='string'&&circuit.name===graph.title&&circuit.ground_net===reference&&
       stable(normal(circuit))===stable(normal(expectedCircuit)),'Graph differs from the canonical structural mapping');
 
-    insist(keys(layout,['sheet','placements','label_at'],['net_labels'])&&point(layout.sheet,600,4800,50)&&
+    insist(keys(layout,['sheet','placements','label_at'],['net_labels','wire_hints'])&&point(layout.sheet,600,4800,50)&&
       keys(layout.placements,[...refs])&&keys(layout.label_at,graph.components.filter(p=>p.type!=='ground').map(p=>p.ref)),
       'Invalid layout or sheet budget');
     for(const a of Object.values(layout.placements))insist(Array.isArray(a)&&(a.length===3||a.length===4)&&point(a.slice(0,2),0,4800,50)&&
@@ -151,6 +151,10 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
         point(l.offset,-12,52)&&l.offset[0]===12&&[-12,52].includes(l.offset[1])&&
         (!Object.hasOwn(l,'display')||[n,n==='IN'?'VIN':n==='OUT'?'VOUT':n].includes(l.display)),'Invalid port label');
     }
+    // Wire bends the user drew: grid points on the sheet, for nodes that exist.
+    const hints=layout.wire_hints??{};
+    insist(hints&&typeof hints==='object'&&!Array.isArray(hints)&&Object.keys(hints).length<=24&&
+      Object.entries(hints).every(([n,ps])=>(n==='0'||netMap.has(n))&&Array.isArray(ps)&&ps.length>=1&&ps.length<=8&&ps.every(q=>point(q,50,4750,50))),'Invalid wire bends');
     return {circuit,design:graph,layout};
   }
   return {admit,stable};

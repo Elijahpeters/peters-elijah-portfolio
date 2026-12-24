@@ -342,7 +342,7 @@ function compileGeneric(graph,reject){
       r.type==='relay'&&r.pins.COIL1!==r.pins.COIL2&&new Set([r.pins.COM,r.pins.NO,r.pins.NC]).size===3&&[r.pins.NO,r.pins.NC].every(n=>n!==r.pins.COIL1&&n!==r.pins.COIL2)||
       r.type==='ne555'&&(k=>k.every((a,i)=>k.every((b,j)=>j<=i||r.pins[a]!==r.pins[b]||new Set(['TRIG|THR','RESET|VCC','THR|DIS','TRIG|DIS']).has([a,b].sort((x,y)=>['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(x)-['GND','TRIG','OUT','RESET','CTRL','THR','DIS','VCC'].indexOf(y)).join('|')))))(Object.keys(r.pins))||
       ['lm358','tl072'].includes(r.type)&&r.pins.INP!==r.pins.INN&&(r.pins.OUT===r.pins.INN||r.pins.OUT===r.pins.INP)&&new Set([r.pins.INP,r.pins.INN,r.pins.VCC,r.pins.VEE]).size===4;
-    if(!ports.every(checkNet)||(!diodeConnected&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
+    if(!ports.every(checkNet)||(!diodeConnected&&!['resistor','capacitor','ecap'].includes(r.type)&&new Set(ports).size!==ports.length))return reject('unsupported terminal connections on '+r.ref);
     used.add(r.ref.toUpperCase());
     // A battery runs as an ideal DC source and an electrolytic as an ideal capacitor.
     const t=({battery:'vdc',ecap:'capacitor'})[r.type]??r.type;

@@ -1097,7 +1097,7 @@ if(app&&card&&runBtn){
  const looseNet=n=>/^NC_\d+$/.test(n);
  // Drawing a wire: off, waiting for the first pin, or holding it until the second pin is clicked.
  let wire=false, wireFrom=null, foldedForEdit=false, editNet=null, wasDraft=false;
- const wireNote='Press on a pin end (a dot) or a wire and drag to where the wire goes. Tapping one dot and then another works too.';
+ const wireNote='Press on a pin end (a dot) or a wire and drag to where the wire goes. Let go on an empty spot to put a corner there, then drag on from it. Tapping one dot and then another works too.';
  function setWire(on,from=null){
   wire=on;wireFrom=on?from:null;
   if(on)app.dataset.wire='on';else delete app.dataset.wire;
@@ -1380,6 +1380,11 @@ if(app&&card&&runBtn){
  app.addEventListener('studio:wire-miss',()=>{if(!editing||!wire)return;
   editNote=wireFrom?'That missed. Drag or tap onto another pin end (a dot) or a wire.':'That missed. Press on a pin end (a dot) or a wire and drag to where the wire goes.';renderEdit();});
  app.addEventListener('studio:wire-reset',()=>{if(wire&&wireFrom&&!wireFrom.move)setWire(true);});
+ // A corner was left on an empty spot: the wire carries on from it.
+ app.addEventListener('studio:wire-bend',e=>{if(!editing||!wire)return;
+  const f=e.detail?.from,drawn=f&&drawnParts?.find(p=>p.ref===f.ref);
+  if(f&&(!wireFrom||wireFrom.ref!==f.ref||wireFrom.pin!==f.pin))setWire(true,{ref:f.ref,pin:f.pin,name:f.ref+' '+pinName(drawn?.type,f.pin),net:drawn?.pins?.[f.pin]});
+  editNote=(e.detail?.count>1?'Another corner added.':'Corner added.')+' Drag on from it to the next corner, or onto the pin or wire it goes to.';renderEdit();});
  app.addEventListener('studio:cut-miss',e=>{if(!editing)return;
   editNote=e.detail?.loop?'That piece of wire is part of a loop, so cutting it there splits nothing. Cut another piece.':'Tap right on a wire to cut it.';renderEdit();});
  // Keys, as in a SPICE editor. They work only while editing and not while typing in a field.
@@ -1412,7 +1417,7 @@ if(app&&card&&runBtn){
   editBusy=phase==='drawing';
   if(phase==='drawing'){wasDraft=!!drawnDraft;if(['add-at','loose','mirror'].includes(op))editNote='Redrawing…';}
   editNote=phase==='drawing'?'Redrawing and checking…':phase==='failed'?(message??'That change didn’t work, so the circuit stays as it was.'):
-   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?(e.detail.draft?'Rewired.':'Rewired. The drawing passed its check.'):op==='join'?(e.detail.draft?'Wired. Next: drag from another dot, or tap a dot and then a pin or wire.':'Wired. The drawing passed its check.'):op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
+   op==='delete'?'Removed. Undo brings it back.':op==='add'||op==='duplicate'?'Added. Tap it to move or rewire it.':op==='connect'?(e.detail.draft?'Rewired.':'Rewired. The drawing passed its check.'):op==='join'?(e.detail.shorted?.length?e.detail.shorted.join(' and ')+(e.detail.shorted.length>1?' now have':' now has')+' both ends on the same node, so '+(e.detail.shorted.length>1?'they are':'it is')+' shorted out and carries no current. Undo takes the wire back.':e.detail.draft?'Wired. Next: drag from another dot, or tap a dot and then a pin or wire.':'Wired. The drawing passed its check.'):op==='undo'?'Undone.':op==='redo'?'Redone.':phase==='done'?'Done. The drawing passed its check.':editNote;
   if(phase==='done'&&op==='delete')editRef=null;
   if(op==='add-at'&&phase==='done'&&e.detail.placed?.[0]){editRef=e.detail.placed[0];app.dispatchEvent(new CustomEvent('studio:pick-mark',{detail:{kind:'part',id:editRef}}));
    editNote='Placed '+editRef+'. Its open pin ends show as rings. Tap Wire, then a ring and the pin or wire it goes to.';}
@@ -1424,7 +1429,7 @@ if(app&&card&&runBtn){
   if(op==='label'&&phase==='done'){const n=e.detail.named;editNet=null;
    editNote=(e.detail.merged?'Labelled '+n+'. Another node already had that name, so the two are now joined.':'Labelled '+n+'.')+
     (e.detail.unlabelled?.includes(n)?' The name is set, but it shows on the drawing once that node has a wire with room for it.':'');}
-  if(phase==='done'&&wasDraft&&e.detail.draft===false)editNote=(op==='label'?editNote+' ':'')+'The circuit is complete and passed its check, so Simulate is ready.';
+  if(phase==='done'&&wasDraft&&e.detail.draft===false)editNote=(op==='label'||e.detail.shorted?.length?editNote+' ':'')+'The circuit is complete and passed its check, so Simulate is ready.';
   renderEdit();
  });
  app.addEventListener('studio:retune',({detail:d})=>{
