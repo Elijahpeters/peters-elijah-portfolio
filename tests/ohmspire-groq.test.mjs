@@ -72,3 +72,10 @@ test('the provider can be pinned for a comparison',async()=>{
  const only=await send({...env,OHMSPIRE_PROVIDER:'gemini'},[()=>gemini(gem)]);
  assert.match(only.calls[0].url,/googleapis/);
 });
+
+test('a part name the user never wrote is dropped, so Studio numbers the part',async()=>{
+ const named=circuit([{...part('vdc',9,['IN','0']),ref:'BATTERY'},{...part('resistor',890,['IN','A']),ref:'Rlimit'},{...part('led',0,['A','0']),ref:'LED1'}]);
+ const {calls,last}=await send(env,[()=>groq(named)],{turns:['9 V battery, a resistor Rlimit and an LED']});
+ assert.equal(calls.length,1);
+ assert.deepEqual(last.answer.parts.map(p=>p.ref),['V1','Rlimit','D1']);
+});
