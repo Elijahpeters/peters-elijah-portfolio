@@ -124,7 +124,7 @@ function targets(text){
 function plan(graph,want){
   const has=type=>(graph.components??[]).some(p=>p.type===type);
   const driven=has('vac')||has('pulse'),converter=has('pulse')&&has('inductor');
-  const out={hz:driven?null:want.hz,duty:driven?null:want.duty,vout:has('pulse')&&!has('inductor')?null:want.vout};
+  const out={timer:has('ne555'),hz:driven?null:want.hz,duty:driven?null:want.duty,vout:has('pulse')&&!has('inductor')?null:want.vout};
   if(out.hz===null&&out.duty===null&&out.vout===null)return null;
   const stop=out.vout!==null&&converter?20000:out.hz?Math.max(20,Math.min(maxStopUs,Math.ceil(4/out.hz*1e6))):undefined;
   return {want:out,stop};
@@ -144,10 +144,16 @@ function cycle(time,v){
     if(!high&&v[i]>lo+.6*swing){high=true;rises.push(time[i]);}
     else if(high&&v[i]<lo+.4*swing){high=false;falls.push(time[i]);}
   }
-  if(rises.length<2)return null;
-  const a=rises.at(-2),b=rises.at(-1),fall=falls.find(f=>f>a&&f<b);
-  if(fall===undefined)return null;
-  return {hz:1/(b-a),duty:100*(fall-a)/(b-a),swing};
+  const edges=rises.length+falls.length;
+  if(rises.length>=2){
+    const a=rises.at(-2),b=rises.at(-1),fall=falls.find(f=>f>a&&f<b);
+    return fall===undefined?null:{hz:1/(b-a),duty:100*(fall-a)/(b-a),swing};
+  }
+  if(falls.length>=2){
+    const a=falls.at(-2),b=falls.at(-1),rise=rises.find(r=>r>a&&r<b);
+    return rise===undefined?null:{hz:1/(b-a),duty:100*(b-rise)/(b-a),swing};
+  }
+  return {hz:null,edges,swing};
 }
 // The output's settled level: a node the circuit calls its output, or any node.
 function level(want,probe){
@@ -165,8 +171,15 @@ function judge(want,probe,stopUs){
   if(!want||!probe?.time?.length||!probe.nodes?.length)return null;
   if(want.vout!==null&&want.vout!==undefined){const off=level(want.vout,probe);if(off)return off;}
   if(!want.hz&&(want.duty===null||want.duty===undefined))return null;
-  const found=probe.nodes.map(v=>cycle(probe.time,v)).filter(Boolean);
-  if(!found.length)return want.hz&&stopUs/1e6>=3/want.hz?{hz:0,duty:null}:null;
+  const seen=probe.nodes.map(v=>cycle(probe.time,v)).filter(Boolean),found=seen.filter(c=>c.hz!==null);
+  if(!found.length){
+    // Too few edges in a run long enough for the asked rate means it is slower.
+    const enough=want.hz&&stopUs/1e6>=2.5/want.hz;
+    if(seen.some(c=>c.edges))return enough?{hz:Number((1e6/stopUs).toPrecision(2)),duty:null,slower:true}:{unchecked:true};
+    // A two-transistor oscillator is perfectly balanced in the solver and never
+    // starts there, so only a timer that stays still counts as a fault.
+    return enough&&want.timer?{hz:0,duty:null}:{unchecked:true};
+  }
   const off=c=>(want.hz?Math.abs(c.hz-want.hz)/want.hz/.25:0)+(want.duty!==null?Math.abs(c.duty-want.duty)/8:0);
   if(found.some(c=>(!want.hz||Math.abs(c.hz-want.hz)<=.25*want.hz)&&(want.duty===null||Math.abs(c.duty-want.duty)<=8)))return null;
   const best=found.sort((a,b)=>off(a)-off(b)||b.swing-a.swing)[0];
@@ -224,6 +237,7 @@ async function hold(text,answer,{parse,run:solve,again,signal,onCheck}){
   };
   const lacks=a=>a.message.includes('Not in this circuit');
   let miss=await measure(answer);
+  if(miss?.unchecked)miss=false;
   for(let round=0;round<2&&miss&&!signal?.aborted;round++){
     let next;
     const measured={...miss,...(judged.hz?{wantHz:judged.hz}:{}),...(judged.duty!=null?{wantDuty:judged.duty}:{}),...(judged.vout!=null?{wantVout:judged.vout}:{})};
@@ -232,13 +246,14 @@ async function hold(text,answer,{parse,run:solve,again,signal,onCheck}){
     // A correction may not cost a requested part.
     if(next.kind!=='proposal'||lacks(next)&&!lacks(answer))break;
     answer=next;miss=await measure(answer);
+    if(miss?.unchecked)miss=false;
   }
-  if(miss===false&&judged.vout!=null)return {...answer,message:answer.message+' I could not simulate this to check the '+judged.vout+' V output, so check it before relying on it.'};
-  if(!miss)return answer;
   const asked=[judged.vout!=null?judged.vout+' V out':'',judged.hz?judged.hz+' Hz':'',judged.duty!=null?judged.duty+' % duty':''].filter(Boolean).join(' and ');
+  if(miss===false)return {...answer,message:answer.message+' The simulator couldn\u2019t check '+asked+' on this circuit, so check it yourself before relying on it.'};
+  if(!miss)return answer;
   return {kind:'clarify',message:'I couldn\u2019t get a circuit that does what you asked ('+asked+'). In simulation my best attempt '+words(miss)+', so I haven\u2019t offered it. Ask again, or give me values to use.'};
 }
 const base=globalThis.document?.currentScript?.src??'http://localhost/';
-const words=m=>m.vout!==undefined?(m.settled?'gave '+m.vout+' V':'had not settled ('+m.vout+' V and still moving)'):m.hz===0?'had nothing switching on and off':'switched at '+m.hz+' Hz with '+m.duty+' % duty';
+const words=m=>m.vout!==undefined?(m.settled?'gave '+m.vout+' V':'had not settled ('+m.vout+' V and still moving)'):m.hz===0?'had nothing switching on and off':m.slower?'switched slower than '+m.hz+' Hz':'switched at '+m.hz+' Hz with '+m.duty+' % duty';
 globalThis.ohmspireRequestCheck=Object.freeze({targets,plan,cycle,judge,run,words,nodesOf,hold,maxStopUs});
 }

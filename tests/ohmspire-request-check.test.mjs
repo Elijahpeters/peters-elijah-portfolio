@@ -159,3 +159,14 @@ test('a buck that does not give 5 V goes back, and only the one that does is off
   assert.equal(shown.kind, 'proposal');
   assert.equal(shown.graph.transientStopUs, 20000);
 });
+
+test('a balanced two-transistor blinker is reported unchecked, not refused', async () => {
+  const parts = [part('battery', 9, ['VCC', '0']), part('resistor', 4700, ['VCC', 'A']), part('resistor', 4700, ['VCC', 'B']),
+    part('resistor', 10000, ['VCC', 'BA']), part('resistor', 10000, ['VCC', 'BB']), part('npn', 0, ['A', 'BA', '0']), part('npn', 0, ['B', 'BB', '0']),
+    part('capacitor', 2.2e-5, ['A', 'BB']), part('capacitor', 2.2e-5, ['B', 'BA'])];
+  const request = 'A two transistor astable that switches at 2 Hz';
+  const first = await ask(request, [{ kind: 'proposal', message: 'Astable.', title: 'Astable', parts }]);
+  const shown = await check.hold(request, structuredClone(first.answer), { parse: g => g, run: simulate, again: async () => assert.fail('nothing to correct') });
+  assert.equal(shown.kind, 'proposal');
+  assert.match(shown.message, /couldn.t check 2 Hz/);
+});
