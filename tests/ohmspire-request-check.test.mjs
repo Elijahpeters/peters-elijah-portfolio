@@ -91,10 +91,10 @@ test('measured behaviour goes back to the AI as the reason', async () => {
 
 test('simulation measures a 67 % blinker as a miss and a 50 % one as a match', async () => {
   const want = check.targets(turn);
-  assert.deepEqual({ ...want }, { hz: 1, duty: 50 });
+  assert.deepEqual({ ...want }, { hz: 1, duty: 50, vout: null });
   for (const [ra, rb, c, expected] of [[4700, 4700, 1e-4, true], [1000, 68000, 1e-5, false]]) {
     const { answer } = await ask(turn, [blinker(ra, rb, c, [supply])]);
-    const stop = check.stopFor(answer.graph, want);
+    const { stop } = check.plan(answer.graph, want);
     assert.equal(stop, 4000000);
     const miss = check.judge(want, await simulate({ ...answer.graph, transientStopUs: stop }), stop);
     if (expected) { assert.ok(Math.abs(miss.duty - 67) <= 2, JSON.stringify(miss)); assert.ok(Math.abs(miss.hz - 1) < .1); }
@@ -103,9 +103,10 @@ test('simulation measures a 67 % blinker as a miss and a 50 % one as a match', a
 });
 
 test('a stated frequency with its own source is an input, not something to measure', () => {
-  assert.equal(check.stopFor({ components: [{ type: 'vac' }] }, check.targets('50 Hz sine into a bridge')), null);
-  assert.equal(check.targets('a voltage divider from 9 V'), null);
+  assert.equal(check.plan({ components: [{ type: 'vac' }] }, check.targets('50 Hz sine into a bridge')), null);
+  assert.equal(check.targets('a voltage divider with two resistors'), null);
   assert.equal(check.targets('blink every 2 seconds').hz, .5);
+  assert.equal(check.targets('a buck converter that converters 12v to 5v').vout, 5);
 });
 
 test('the page sends a miss back and shows the corrected circuit', async () => {
@@ -122,11 +123,39 @@ test('the page sends a miss back and shows the corrected circuit', async () => {
   assert.equal(shown.graph.transientStopUs, 4000000);
 });
 
-test('a miss that stays is said, with what was measured', async () => {
+test('a miss that stays is not offered for approval, and the reply says what was measured', async () => {
   const first = await ask(turn, [blinker(4700, 4700, 1e-4, [supply])]);
   let tries = 0;
   const shown = await check.hold(turn, structuredClone(first.answer), { parse: g => g, run: simulate,
     again: async () => { tries++; return structuredClone(first.answer); } });
   assert.equal(tries, 2);
-  assert.match(shown.message, /In simulation it switches at 1\.0\d? Hz with 6\d % duty; you asked for 1 Hz and 50 % duty\./);
+  assert.equal(shown.kind, 'clarify');
+  assert.equal(shown.graph, undefined);
+  assert.match(shown.message, /my best attempt switched at 1\.0\d? Hz with 6\d % duty, so I haven/);
+});
+
+const converter = parts => ({ kind: 'proposal', message: 'A converter.', title: 'Buck', parts });
+const drive = high => ({ ...part('pulse', 12, ['GATE', '0']), pulsePeriodUs: 200, pulseHighUs: high });
+const output = [part('capacitor', 2.2e-4, ['VOUT', '0']), part('resistor', 5, ['VOUT', '0'])];
+// What the AI really sent for "12 V to 5 V": the switch on the low side.
+const notABuck = converter([part('vdc', 12, ['VIN', '0']), drive(100), part('nmos', 0, ['VOUT', 'GATE', '0']),
+  part('inductor', 1e-3, ['VIN', 'VOUT']), part('schottky', 0, ['VOUT', 'VIN']), ...output]);
+const buck = converter([part('vdc', 12, ['VIN', '0']), drive(112), part('pmos', 0, ['SW', 'GATE', 'VIN']),
+  part('schottky', 0, ['0', 'SW']), part('inductor', 1e-3, ['SW', 'VOUT']), ...output]);
+
+test('a buck that does not give 5 V goes back, and only the one that does is offered', async () => {
+  const request = 'Design a buck converter that converts 12 V to 5 V';
+  const first = await ask(request, [notABuck]);
+  let measured, reason;
+  const shown = await check.hold(request, structuredClone(first.answer), { parse: g => g, run: simulate, again: async (prior, m) => {
+    measured = m;
+    const next = await ask(request, [buck], { previousProposal: prior, measured: m });
+    reason = next.sent[0].rejectedProposal.reason;
+    return structuredClone(next.answer);
+  } });
+  assert.equal(measured.wantVout, 5);
+  assert.ok(Math.abs(measured.vout - 5) > 1, JSON.stringify(measured));
+  assert.match(reason, /the output measured .* V.*asks for 5 V/);
+  assert.equal(shown.kind, 'proposal');
+  assert.equal(shown.graph.transientStopUs, 20000);
 });

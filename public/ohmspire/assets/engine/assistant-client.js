@@ -104,18 +104,30 @@ else if(onStudio()||onHome()){
 const maxStopUs=5000000;
 function targets(text){
   const t=String(text??'');
-  let hz=null,duty=null,m;
+  let hz=null,duty=null,vout=null,m;
   if((m=t.match(/(\d+(?:\.\d+)?)\s*(k?)Hz\b/i)))hz=Number(m[1])*(m[2]?1000:1);
   else if((m=t.match(/\bevery\s+(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)\b/i)))hz=1/Number(m[1]);
   else if(/\b(?:once (?:a|per) second|every second)\b/i.test(t))hz=1;
   else if(/\btwice (?:a|per) second\b/i.test(t))hz=2;
   if((m=t.match(/(\d{1,2})\s*%\s*duty/i)??t.match(/duty(?:\s*cycle)?\s*(?:of|=|:|at)?\s*(?:about|around|roughly)?\s*(\d{1,2})\s*%/i)))duty=Number(m[1]);
+  const volts='(\\d+(?:\\.\\d+)?)\\s*v(?:olts?)?\\b';
+  m=t.match(new RegExp(volts+'\\s*(?:dc\\s*)?(?:to|->|\u2192|down to|up to|into)\\s*(?:a\\s+)?(\\d+(?:\\.\\d+)?)\\s*v(?:olts?)?\\b','i'));
+  if(m)vout=Number(m[2]);
+  else if((m=t.match(new RegExp('\\b(?:output(?:\\s+voltage)?|vout)\\s*(?:of|=|:|at|to)?\\s*(?:about\\s+|around\\s+)?'+volts,'i'))??t.match(new RegExp(volts+'\\s+(?:regulated\\s+|dc\\s+)?output\\b','i'))))vout=Number(m[1]);
   if(!(hz>0))hz=null;
-  return hz===null&&duty===null?null:{hz,duty};
+  if(!(vout>0))vout=null;
+  return hz===null&&duty===null&&vout===null?null:{hz,duty,vout};
 }
-function stopFor(graph,want){
-  if(!want?.hz||(graph.components??[]).some(p=>p.type==='vac'||p.type==='pulse'))return null;
-  return Math.max(20,Math.min(maxStopUs,Math.ceil(4/want.hz*1e6)));
+// What can be judged on this circuit, and how long to run it. A converter has to
+// run long enough to settle; with a sine or pulse source a stated frequency
+// describes the input, not something to measure.
+function plan(graph,want){
+  const has=type=>(graph.components??[]).some(p=>p.type===type);
+  const driven=has('vac')||has('pulse'),converter=has('pulse')&&has('inductor');
+  const out={hz:driven?null:want.hz,duty:driven?null:want.duty,vout:has('pulse')&&!has('inductor')?null:want.vout};
+  if(out.hz===null&&out.duty===null&&out.vout===null)return null;
+  const stop=out.vout!==null&&converter?20000:out.hz?Math.max(20,Math.min(maxStopUs,Math.ceil(4/out.hz*1e6))):undefined;
+  return {want:out,stop};
 }
 // Frequency and duty of one two-level signal, or null if it isn't one.
 function cycle(time,v){
@@ -137,9 +149,22 @@ function cycle(time,v){
   if(fall===undefined)return null;
   return {hz:1/(b-a),duty:100*(fall-a)/(b-a),swing};
 }
+// The output's settled level: a node the circuit calls its output, or any node.
+function level(want,probe){
+  const names=probe.names??[],mean=(v,a,b)=>{let x=0;for(let i=a;i<b;i++)x+=v[i];return x/(b-a);};
+  const nodes=probe.nodes.map((v,i)=>{const n=v.length,early=mean(v,Math.floor(n*.6),Math.floor(n*.8)),late=mean(v,Math.floor(n*.8),n);
+    return {name:names[i]??'',value:late,settled:Math.abs(late-early)<=Math.max(.05,.03*want)};});
+  const named=nodes.filter(x=>/^(?:v_?out|out|vo|output)/i.test(x.name));
+  const candidates=named.length?named:nodes;
+  if(candidates.some(x=>x.settled&&Math.abs(x.value-want)<=.1*want))return null;
+  const best=candidates.sort((a,b)=>Math.abs(a.value-want)-Math.abs(b.value-want))[0];
+  return best?{vout:Number(best.value.toPrecision(3)),settled:best.settled}:null;
+}
 // null: matches, or cannot be judged. Otherwise what was measured.
 function judge(want,probe,stopUs){
   if(!want||!probe?.time?.length||!probe.nodes?.length)return null;
+  if(want.vout!==null&&want.vout!==undefined){const off=level(want.vout,probe);if(off)return off;}
+  if(!want.hz&&(want.duty===null||want.duty===undefined))return null;
   const found=probe.nodes.map(v=>cycle(probe.time,v)).filter(Boolean);
   if(!found.length)return want.hz&&stopUs/1e6>=3/want.hz?{hz:0,duty:null}:null;
   const off=c=>(want.hz?Math.abs(c.hz-want.hz)/want.hz/.25:0)+(want.duty!==null?Math.abs(c.duty-want.duty)/8:0);
@@ -147,12 +172,12 @@ function judge(want,probe,stopUs){
   const best=found.sort((a,b)=>off(a)-off(b)||b.swing-a.swing)[0];
   return {hz:Number(best.hz.toPrecision(3)),duty:Math.round(best.duty)};
 }
-// Runs the circuit once in the same browser solver the Simulate button uses.
 // The node voltages out of a solver result.
 function nodesOf(profile,probe){
   const set=profile.probes;
   if(!set||!probe)return null;
-  return {time:probe.time,nodes:Object.values(set.nets).map(i=>probe.columns[set.list[i].name]).filter(Boolean)};
+  const nets=Object.entries(set.nets).filter(([,i])=>probe.columns[set.list[i].name]);
+  return {time:probe.time,names:nets.map(([n])=>n),nodes:nets.map(([,i])=>probe.columns[set.list[i].name])};
 }
 function run(graph,signal){
   return new Promise(resolve=>{
@@ -176,39 +201,44 @@ function run(graph,signal){
     }catch{done(null);}
   });
 }
-// A proposal that should switch at a stated rate or duty is simulated before it is
-// shown. A miss goes back to the assistant, twice at most; what still misses is said.
+// A proposal with a stated output, rate or duty is simulated before it is offered
+// for approval. A miss goes back to the assistant, twice at most; a circuit that
+// still misses is not offered, and the reply says what it measured.
 async function hold(text,answer,{parse,run:solve,again,signal,onCheck}){
   const want=answer.kind==='proposal'&&targets(text);
   if(!want)return answer;
+  let judged=want;
+  // undefined: nothing to judge. false: it could not be simulated.
   const measure=async proposal=>{
     try{
-      const stop=stopFor(parse(proposal.graph),want);
-      if(stop===null)return null;
-      // Long enough to show the behaviour, unless the request set a run length.
+      const todo=plan(parse(proposal.graph),want);
+      if(!todo)return undefined;
+      judged=todo.want;
       const given=proposal.graph.transientStopUs;
-      if(given===undefined)proposal.graph.transientStopUs=stop;
+      if(todo.stop!==undefined&&(given===undefined||judged.vout!==null&&given<todo.stop))proposal.graph.transientStopUs=todo.stop;
       onCheck?.();
       const probe=await solve(parse(proposal.graph),signal);
-      if(!probe){if(given===undefined)delete proposal.graph.transientStopUs;return null;}
-      return judge(want,probe,proposal.graph.transientStopUs);
-    }catch{return null;}
+      if(!probe){if(given===undefined)delete proposal.graph.transientStopUs;else proposal.graph.transientStopUs=given;return false;}
+      return judge(judged,probe,proposal.graph.transientStopUs);
+    }catch{return false;}
   };
   const lacks=a=>a.message.includes('Not in this circuit');
   let miss=await measure(answer);
   for(let round=0;round<2&&miss&&!signal?.aborted;round++){
     let next;
-    try{next=await again({title:answer.title,parts:answer.parts},{...miss,wantHz:want.hz,wantDuty:want.duty});}
+    const measured={...miss,...(judged.hz?{wantHz:judged.hz}:{}),...(judged.duty!=null?{wantDuty:judged.duty}:{}),...(judged.vout!=null?{wantVout:judged.vout}:{})};
+    try{next=await again({title:answer.title,parts:answer.parts},measured);}
     catch(err){if(err?.name==='AbortError')throw err;break;}
     // A correction may not cost a requested part.
     if(next.kind!=='proposal'||lacks(next)&&!lacks(answer))break;
     answer=next;miss=await measure(answer);
   }
+  if(miss===false&&judged.vout!=null)return {...answer,message:answer.message+' I could not simulate this to check the '+judged.vout+' V output, so check it before relying on it.'};
   if(!miss)return answer;
-  const asked=[want.hz?want.hz+' Hz':'',want.duty!==null?want.duty+' % duty':''].filter(Boolean).join(' and ');
-  return {...answer,message:answer.message+' In simulation '+words(miss)+'; you asked for '+asked+'.'};
+  const asked=[judged.vout!=null?judged.vout+' V out':'',judged.hz?judged.hz+' Hz':'',judged.duty!=null?judged.duty+' % duty':''].filter(Boolean).join(' and ');
+  return {kind:'clarify',message:'I couldn\u2019t get a circuit that does what you asked ('+asked+'). In simulation my best attempt '+words(miss)+', so I haven\u2019t offered it. Ask again, or give me values to use.'};
 }
 const base=globalThis.document?.currentScript?.src??'http://localhost/';
-const words=m=>m.hz===0?'nothing in it switches on and off':'it switches at '+m.hz+' Hz with '+m.duty+' % duty';
-globalThis.ohmspireRequestCheck=Object.freeze({targets,stopFor,cycle,judge,run,words,nodesOf,hold,maxStopUs});
+const words=m=>m.vout!==undefined?(m.settled?'gave '+m.vout+' V':'had not settled ('+m.vout+' V and still moving)'):m.hz===0?'had nothing switching on and off':'switched at '+m.hz+' Hz with '+m.duty+' % duty';
+globalThis.ohmspireRequestCheck=Object.freeze({targets,plan,cycle,judge,run,words,nodesOf,hold,maxStopUs});
 }
