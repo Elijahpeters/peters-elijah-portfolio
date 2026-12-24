@@ -87,7 +87,7 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - zener: terminals [anode, cathode]; value is the breakdown voltage, 1.8 to 30 V. For regulation, the cathode goes to the more positive node through a series resistor.
 - switch: single on/off switch (SPST), two terminals; value 1 for closed or 0 for open. For a switch that changes once during the run, set switchAtMs to that time in milliseconds (0.001 to 1000) and value to the state it changes to; it starts in the other state. To hold that state only for a while, also set switchUntilMs; it goes back afterwards.
 - pbno or pbnc: push button, normally open or normally closed, two terminals; value 0. To press it during the run, set switchAtMs (press) and switchUntilMs (release) in milliseconds; leave both out for a button nobody presses.
-- spdt: changeover switch, terminals [common, throw A, throw B]; value 0 rests at A, 1 rests at B. To move it to B during the run, set value 1 with switchAtMs, plus switchUntilMs to move back to A.
+- spdt: changeover switch, terminals [common, throw A, throw B]; value 0 rests at A, 1 rests at B. To move it to B during the run, set value 1 with switchAtMs, plus switchUntilMs to move back to A. A throw the circuit doesn't use may be left on a net of its own.
 - dpdt: two changeover poles that move together, terminals [common 1, A1, B1, common 2, A2, B2]; value and timing as for spdt. Throws of the two poles may share nodes (for example a reversing circuit), but a common never shares a node with its own throws.
 - pot (potentiometer): terminals [end 1, wiper, end 2]; value is the total resistance, 100 to 1000000 ohms; set wiperPercent (whole number 0 to 100, default 50) to the share of the resistance between end 1 and the wiper.
 - njfet or pjfet: terminals [drain, gate, source]; value 0 (generic JFET, pinch-off 2 V, about 5 mA with the gate at the source).
@@ -97,10 +97,10 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - ecap: electrolytic (polarised) capacitor, terminals [positive, negative]; value in farads, 1e-9 to 1e-3. The positive terminal goes to the more positive node.
 - lamp: filament lamp, two terminals; value is its rated power in watts, 0.05 to 100; set lampVolts to its rated voltage, 1 to 48. It runs as its hot resistance.
 - bridge: bridge rectifier, terminals [AC 1, AC 2, positive output, negative output]; value 0 (four generic silicon diodes). Feed the AC terminals from a vac source or transformer secondary.
-- relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect every terminal; common may share a node with one end of the coil.
+- relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect the coil and common; common may share a node with one end of the coil. A contact the circuit doesn't use (often normally closed) may be left unconnected: give it a net name of its own that nothing else uses, and never tie it to common or to the coil.
 - vreg: 78xx fixed linear regulator, terminals [input, ground, output]; value is the output voltage: 5, 9, 12 or 15 (7805, 7809, 7812, 7815). It needs at least 2 V more at the input than its output.
 - lm317: LM317 adjustable regulator, terminals [input, adjust, output]; value 0. The output sits 1.25 V above adjust: use 240 Ω from output to adjust and a resistor R2 from adjust to ground for Vout = 1.25 V × (1 + R2/240 Ω). It needs at least 2 V more at the input than its output.
-- ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Every terminal must connect.
+- ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Every terminal must connect, except control, which may be left on a net of its own.
 - lm358 and tl072: one section of a real LM358 (single supply) or TL072 (JFET input) op-amp, terminals [+ input, − input, positive supply, negative supply, output]; value 0. Power it from vdc rails (the negative supply may be 0). The output swings to about 1.5 V below the positive supply. Use these when the user names the part or wants real supply limits; use opamp for an ideal op-amp.
 - ldr: light-dependent resistor, two terminals; value is the light level in lux, 0.1 to 10000 (about 10 kΩ at 10 lux, 1 kΩ in bright room light).
 - ntc: NTC thermistor, two terminals; value is its resistance at 25 °C in ohms, 100 to 1e6; set ntcTempC to the temperature to simulate, -40 to 125 (25 if the user gives none).
@@ -177,7 +177,8 @@ function checkProposal(value){
  if(parts.length>23)return {error:'it had more than 23 parts'};
  const title=cleanTitle(value.title);
  let sources=0;
- const counts=new Map(),seen=new Map(),components=[],clean=[];
+ const counts=new Map(),seen=new Map(),components=[],clean=[],openNets=new Set();
+ const openPins={relay:[3,4],spdt:[1,2],dpdt:[1,2,4,5],ne555:[4]};
  const reserved=new Set();
  for(const p of parts){
   if(!p||!Object.hasOwn(p,'ref'))continue;
@@ -207,6 +208,8 @@ function checkProposal(value){
   if(!diodeConnected&&new Set(terminals).size!==terminals.length)return {error:name+' has an unsupported local pin short'};
   if(kind.source){if(type==='pulse'&&terminals[1]!=='0')return {error:name+' must have its negative terminal on ground (0)'};sources++;}
   for(const n of new Set(terminals))counts.set(n,(counts.get(n)||0)+1);
+  // An unused relay or switch contact, or a 555 control pin, may be left open, as on a real board.
+  for(const j of openPins[type]??[])openNets.add(terminals[j]);
   const pulseTiming=Object.hasOwn(p,'pulseHighUs')?{pulseHighUs:p.pulseHighUs}:{};
   if(Object.hasOwn(p,'pulseLowV')){
    const low=p.pulseLowV;
@@ -315,7 +318,7 @@ function checkProposal(value){
  if(sources<1)return {error:'it had no source'};
  if(sources>4)return {error:'it had more than four sources'};
  if(!counts.has('0'))return {error:'nothing connects to ground (net 0)'};
- const loose=[...counts].filter(([,c])=>c<2).map(([n])=>n);
+ const loose=[...counts].filter(([n,c])=>c<2&&!(openNets.has(n)&&n!=='0')).map(([n])=>n);
  if(loose.length)return {error:'net '+loose.slice(0,3).join(', ')+' connects to only one terminal'};
  const connected=new Set(['0']);
  for(const _ of clean)for(const p of clean)if(p.terminals.some(n=>connected.has(n)))p.terminals.forEach(n=>connected.add(n));
