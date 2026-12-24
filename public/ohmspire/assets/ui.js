@@ -130,8 +130,11 @@ if(app&&right&&panel&&chart&&simrow&&typeof matchMedia==='function'){
   else{chart.style.height='';chart.removeAttribute('preserveAspectRatio');chart.classList.remove('stretched');}fixShapes();};
  const cSet=v=>{cH=Math.round(clamp(v,120,900));paintC();};
  wire(cEdge,'y',()=>chart.getBoundingClientRect().height,cSet,()=>store(cKey,cH),()=>{cH=null;store(cKey,null);paintC();});
- chart.after(cEdge);
+ // The handle sits on the simulator card's bottom border, the same as the schematic's, and the graph
+ // inside grows or shrinks with it.
+ (document.getElementById('simcard')??chart).after(cEdge);
  if(beam&&typeof MutationObserver==='function')new MutationObserver(()=>{if(chart.style.height)fixShapes();}).observe(beam,{attributes:true,attributeFilter:['cy']});
+ const ticks=document.getElementById('sim-ticks');if(ticks&&typeof MutationObserver==='function')new MutationObserver(()=>{if(chart.style.height)fixShapes();}).observe(ticks,{childList:true});
  // Side by side: the edge between the schematic and the simulator.
  const sKey='ohmspire-side-split',sEdge=edge('resize-col','Resize the schematic and simulator columns','vertical');
  let sFrac=load(sKey);
@@ -850,10 +853,41 @@ if(app&&card&&runBtn){
  let anim=0,liveRun=false;
  // Readouts: solver noise such as -1.84e-14 V shows as 0, never as -0.000 or in e-notation.
  const fixed=(x,d)=>{const s=Number(x).toFixed(d);return /^-0(\.0+)?$/.test(s)?s.slice(1):s;};
- const axisVal=(v,span)=>Math.abs(v)<=Math.abs(span)*1e-6?'0':String(Number(v.toPrecision(3)));
- // The value labels sit left of the axis; a long one is squeezed so it never runs into the trace.
- const fitAxis=axes=>{for(const t of [axes[0],axes[1]]){t.removeAttribute('textLength');t.removeAttribute('lengthAdjust');
-  try{if((t.getComputedTextLength?.()??0)>47){t.setAttribute('textLength','47');t.setAttribute('lengthAdjust','spacingAndGlyphs');}}catch{}}};
+ // Graph frame, as in a SPICE plot window: numbered ticks on both axes with units, gridlines at
+ // the ticks, a colour for each waveform and a legend. A second axis on the right takes the other
+ // unit when voltages and currents are shown together.
+ const SVGNS=$('sim-chart').namespaceURI,ticksG=$('sim-ticks'),tracesG=$('sim-traces'),gridP=$('sim-grid'),axisP=$('sim-axis'),legend=$('sim-legend');
+ const PALETTE=['#4f8cff','#ff7a45','#2fbf71','#d55fd9','#e0a800','#17b3c4','#e5484d','#8d7bff'];
+ const niceStep=(span,n)=>{const raw=Math.abs(span)/n||1,mag=10**Math.floor(Math.log10(raw));for(const m of [1,2,2.5,5,10])if(m*mag>=raw*0.999)return m*mag;return 10*mag;};
+ const clean=v=>{const s=String(Number(v.toPrecision(6)));return s==='-0'?'0':s;};
+ // Ticks over lo..hi; the range widens to whole steps so the trace never touches the frame.
+ function niceAxis(lo,hi,n=5){
+  if(!(hi>lo)){const d=Math.abs(hi)||1;lo-=d/2;hi+=d/2;}
+  const step=niceStep(hi-lo,n),a=Math.floor(lo/step+1e-9)*step,b=Math.ceil(hi/step-1e-9)*step,ticks=[];
+  for(let v=a;v<=b+step*1e-6;v+=step)ticks.push(Math.abs(v)<step*1e-9?0:v);
+  return {lo:a,hi:b,ticks};
+ }
+ function timeTicks(end){const step=niceStep(end,5),ticks=[];for(let v=0;v<=end*(1+1e-9);v+=step)ticks.push(v);return ticks;}
+ const svgEl=(tag,attrs,text)=>{const e=document.createElementNS(SVGNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!=null)e.textContent=text;return e;};
+ // left/right: {lo,hi,unit} in display units (right may be null); time: end and unit, in display units.
+ function paintFrame(left,right,tEnd,tUnit){
+  const box={x0:55,x1:right?345:392,y0:10,y1:135};
+  const L=niceAxis(left.lo,left.hi),R=right?niceAxis(right.lo,right.hi,L.ticks.length-1):null;
+  const yL=v=>box.y1-(box.y1-box.y0)*(v-L.lo)/(L.hi-L.lo||1), yR=R?v=>box.y1-(box.y1-box.y0)*(v-R.lo)/(R.hi-R.lo||1):null;
+  const tt=timeTicks(tEnd),x=t=>box.x0+(box.x1-box.x0)*t/(tEnd||1);
+  let d='';for(const v of L.ticks)d+='M'+box.x0+' '+yL(v).toFixed(1)+'H'+box.x1;for(const t of tt)if(t>0)d+='M'+x(t).toFixed(1)+' '+box.y0+'V'+box.y1;
+  gridP.setAttribute('d',d);
+  axisP.setAttribute('d','M'+box.x0+' '+box.y0+'V'+box.y1+'H'+box.x1+(R?'V'+box.y0:''));
+  const kids=[];
+  for(const v of L.ticks)kids.push(svgEl('text',{x:box.x0-4,y:(yL(v)+3.5).toFixed(1),'text-anchor':'end'},clean(v)+left.unit));
+  if(R)for(const v of R.ticks)kids.push(svgEl('text',{x:box.x1+4,y:(yR(v)+3.5).toFixed(1),'text-anchor':'start'},clean(v)+right.unit));
+  tt.forEach((t,i)=>{const last=i===tt.length-1&&x(t)>box.x1-14;kids.push(svgEl('text',{x:x(t).toFixed(1),y:148,'text-anchor':i===0?'start':last?'end':'middle'},clean(t)+(i===tt.length-1?' '+tUnit:'')));});
+  ticksG.replaceChildren(...kids);
+  for(const t of chart0.querySelectorAll(':scope>text'))t.textContent='';
+  return {box,x,yL,yR,L,R};
+ }
+ const chart0=$('sim-chart');
+ function clearFrame(){ticksG?.replaceChildren();tracesG?.replaceChildren();gridP?.setAttribute('d','M55 10H392M55 45H392M55 80H392M55 115H392');axisP?.setAttribute('d','M55 10V135H392');if(legend){legend.hidden=true;legend.replaceChildren();}chart0.style.removeProperty('--trace');}
  // Scope sweep: once a run is shown, the trace keeps sweeping left to right like an oscilloscope.
  // It replays the samples ngspice already computed on a four-second loop (nothing new is simulated),
  // and follows the schematic's current-flow playhead whenever that is running, so both move together.
@@ -907,7 +941,7 @@ if(app&&card&&runBtn){
  const sweepNote=still?'':' The trace keeps sweeping through this same run, like a scope; nothing new is simulated.';
  function cardState(s,label,text){if(s!=='done')stopScope();card.dataset.state=s;st.textContent=label;if(text!==undefined)msg.textContent=text;}
  function reset(){stopScope();cancelAnimationFrame(anim);line.setAttribute('points','');T.textContent='—';I.textContent='—';N.textContent='0';OF.textContent='';
-  $('sim-chart').querySelectorAll('text').forEach(a=>a.textContent='');
+  $('sim-chart').querySelectorAll('text').forEach(a=>a.textContent='');clearFrame();
   I.closest('div').querySelector('span').textContent='Value';I.nextElementSibling.textContent='';T.nextElementSibling.textContent='';
  }
  function revealResult(){
@@ -928,16 +962,19 @@ if(app&&card&&runBtn){
   if(!total||!isCurrent())return;
   const view=out.view??studioSimulationDisplay(out.profileId);
   const min=view.min??0,range=view.max-min||1;
-  const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
+  const chart=$('sim-chart');
   chart.setAttribute('aria-label',view.quantity+' over time ('+view.unit+')');
-  axes[0].textContent=axisVal(view.max*view.valueScale,range*view.valueScale)+' '+view.unit;
-  axes[1].textContent=axisVal(min*view.valueScale,range*view.valueScale)+' '+view.unit;
-  axes[2].textContent=String(view.end*view.timeScale)+' '+view.timeUnit;
+  clearFrame();
+  const frame=paintFrame({lo:min*view.valueScale,hi:view.max*view.valueScale,unit:view.unit},null,view.end*view.timeScale,view.timeUnit);
+  chart.style.setProperty('--trace',PALETTE[0]);
+  if(legend){const chip=document.createElement('span');chip.className='sim-chip';chip.setAttribute('role','listitem');chip.style.setProperty('--trace',PALETTE[0]);
+   const it=document.createElement('button');it.type='button';it.setAttribute('aria-current','true');
+   const sw=document.createElement('i');sw.setAttribute('aria-hidden','true');it.append(sw,document.createTextNode(view.quantity+' ('+view.unit+')'));chip.append(it);legend.replaceChildren(chip);legend.hidden=false;}
   T.nextElementSibling.textContent=view.timeUnit;
   I.nextElementSibling.textContent=view.unit;
   I.closest('div').querySelector('span').textContent=view.unit.endsWith('V')?'Voltage':'Current';
-  const xy=([t,i])=>(55+337*t/view.end).toFixed(1)+','+(135-125*(i-min)/range).toFixed(1);
-  card.hidden=false;fitAxis(axes);OF.textContent='/ '+total;
+  const xy=([t,i])=>frame.x(t*view.timeScale).toFixed(1)+','+frame.yL(i*view.valueScale).toFixed(1);
+  card.hidden=false;OF.textContent='/ '+total;
   cardState('replay','Running','Simulation running, please wait… showing the samples ngspice computed, in order.');
   const dur=still||liveRun?0:2400,t0=performance.now();liveRun=false;
   const step=now=>{
@@ -979,29 +1016,57 @@ if(app&&card&&runBtn){
    out.push({key:'i'+i,label:row.label,title:hit.id+' '+row.label.toLowerCase(),unit:'A',values:col(i).map(x=>x*(row.sign??1))});}
   return out;
  }
- function draw(trace){
+ // Waveforms on the graph: each part or node you pick is added in its own colour, up to six;
+ // picking a part already shown swaps its waveform (voltage or current) in place.
+ let shown=[],active=null,colourNext=0;
+ function draw(trace,hit){
   cancelAnimationFrame(anim);
-  const view=lastRun.view,time=lastRun.probe.time,{f,u}=scaled(trace.values,trace.unit);
-  const lo=Math.min(0,...trace.values),hi=Math.max(0,...trace.values),span=hi-lo||1;
-  const chart=$('sim-chart'),axes=chart.querySelectorAll('text');
-  chart.setAttribute('aria-label',trace.title+' over time ('+u+')');
-  // Solver noise a millionth of the span below zero reads as 0, not -2.1e-7.
-  const tick=v=>Math.abs(v)<span*1e-6?'0':Number((v/f).toPrecision(4)).toString();
-  axes[0].textContent=tick(hi)+' '+u;
-  axes[1].textContent=tick(lo)+' '+u;
-  axes[2].textContent=String(Number((view.end*view.timeScale).toPrecision(4)))+' '+view.timeUnit;fitAxis(axes);
-  const pathXY=time.map((t,i)=>(55+337*t/view.end).toFixed(1)+','+(135-125*(trace.values[i]-lo)/span).toFixed(1));
-  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=fixed(trace.values[i]/f,3);N.textContent=String(i+1);};
+  const id=hit?(hit.kind+':'+hit.id):'pick';
+  const name=(hit?.kind==='net'?'Node '+hit.id:hit?.id??'')+(trace.label&&hit?.kind!=='net'?' '+trace.label.toLowerCase():'');
+  const at=shown.findIndex(s=>s.id===id);
+  const entry={id,hit,trace,name,colour:at>=0?shown[at].colour:PALETTE[colourNext++%PALETTE.length]};
+  if(at>=0)shown[at]=entry;else{shown.push(entry);if(shown.length>6)shown.shift();}
+  active=entry;
+  render();
+ }
+ function render(){
+  if(!active||!lastRun)return;
+  const view=lastRun.view,time=lastRun.probe.time,chart=$('sim-chart');
+  // One axis per unit: the active waveform's unit on the left, the other unit on the right.
+  const units=[active.trace.unit,...new Set(shown.map(s=>s.trace.unit).filter(u=>u!==active.trace.unit))];
+  const axisFor=u=>{const vals=shown.filter(s=>s.trace.unit===u).flatMap(s=>s.trace.values);
+   const {f,u:pu}=scaled(vals,u);return {f,unit:pu,lo:Math.min(0,...vals)/f,hi:Math.max(0,...vals)/f};};
+  const left=axisFor(units[0]),right=units[1]?axisFor(units[1]):null;
+  const frame=paintFrame(left,right,view.end*view.timeScale,view.timeUnit);
+  const xyOf=s=>{const ax=s.trace.unit===units[0]?left:right,y=s.trace.unit===units[0]?frame.yL:frame.yR;
+   return time.map((t,i)=>frame.x(t*view.timeScale).toFixed(1)+','+y(s.trace.values[i]/ax.f).toFixed(1));};
+  tracesG.replaceChildren(...shown.filter(s=>s!==active).map(s=>svgEl('polyline',{points:xyOf(s).join(' '),stroke:s.colour})));
+  chart.style.setProperty('--trace',active.colour);
+  chart.setAttribute('aria-label',shown.map(s=>s.name).join(', ')+' over time');
+  const f=active.trace.unit===units[0]?left.f:right.f,u=active.trace.unit===units[0]?left.unit:right.unit;
+  const showAt=i=>{T.textContent=String(Number((view.timeScale*time[i]).toPrecision(4)));I.textContent=fixed(active.trace.values[i]/f,3);N.textContent=String(i+1);};
   T.nextElementSibling.textContent=view.timeUnit;I.nextElementSibling.textContent=u;
-  I.closest('div').querySelector('span').textContent=trace.unit==='V'?'Voltage':'Current';
+  I.closest('div').querySelector('span').textContent=active.trace.unit==='V'?'Voltage':'Current';
   N.textContent=String(time.length);OF.textContent='/ '+time.length;
   showAt(time.length-1);
   chart.onpointermove=e=>{const r=chart.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*400;
-   const t=Math.max(0,Math.min(1,(x-55)/337))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;hover=true;showAt(k);};
+   const t=Math.max(0,Math.min(1,(x-frame.box.x0)/(frame.box.x1-frame.box.x0)))*view.end;let k=0;while(k<time.length-1&&time[k]<t)k++;hover=true;showAt(k);};
   chart.onpointerleave=()=>{hover=false;showAt(time.length-1);};
-  pickName.textContent=trace.title;
-  cardState('done','Complete','Showing '+trace.title+'. Move over the chart to read values. Click another part on the schematic to switch.'+sweepNote);
-  startScope(pathXY,time,showAt);
+  pickName.textContent=active.trace.title;
+  if(legend){
+   legend.replaceChildren(...shown.map(s=>{
+    const chip=document.createElement('span');chip.className='sim-chip';chip.setAttribute('role','listitem');chip.style.setProperty('--trace',s.colour);
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-current',String(s===active));
+    b.title=s===active?s.trace.title:'Read '+s.name;
+    const sw=document.createElement('i');sw.setAttribute('aria-hidden','true');b.append(sw,document.createTextNode(s.name));
+    b.addEventListener('click',()=>{active=s;render();});chip.append(b);
+    if(shown.length>1){const x=document.createElement('button');x.type='button';x.className='sim-chip-x';x.textContent='×';x.setAttribute('aria-label','Remove '+s.name+' from the graph');
+     x.addEventListener('click',()=>{shown=shown.filter(q=>q!==s);if(active===s)active=shown.at(-1);render();});chip.append(x);}
+    return chip;}));
+   legend.hidden=false;
+  }
+  cardState('done','Complete','Showing '+shown.map(s=>s.name).join(', ')+'. Tap another part to add its waveform in a new colour; tap a name below the graph to read it, or × to remove it.'+sweepNote);
+  startScope(xyOf(active),time,showAt);
  }
  function showPick(hit){
   picked=hit;
@@ -1020,7 +1085,7 @@ if(app&&card&&runBtn){
   pickModes.replaceChildren(...list.map(t=>{const b=document.createElement('button');b.type='button';b.textContent=t.label;
    b.setAttribute('aria-pressed',String(t.key===pickMode));b.addEventListener('click',()=>{pickMode=t.key;showPick(picked);});return b;}));
   pickModes.hidden=list.length<2;pickBox.hidden=false;
-  draw(list.find(t=>t.key===pickMode));
+  draw(list.find(t=>t.key===pickMode),hit);
   for(const b of partsRow.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.kind===hit.kind&&b.dataset.id===hit.id));
  }
  function listParts(){
@@ -1043,7 +1108,7 @@ if(app&&card&&runBtn){
   const out=e.detail;
   if(out.revision!==app.dataset.revision||app.dataset.integrity!=='valid'||$('series-results').dataset.runId!==String(out.runId))return;
   lastRun={revision:out.revision,runId:out.runId,probe:out.probe??null,probes:out.probes??null,view:out.view??studioSimulationDisplay(out.profileId)};
-  picked=null;pickBox.hidden=true;listParts();
+  picked=null;pickBox.hidden=true;shown=[];active=null;colourNext=0;listParts();
   if(keepPick){const k=keepPick;keepPick=null;showPick(k);}
   if(liveNoteText.startsWith('Running'))liveNote('Updated. The graph shows the new run.');
  });
