@@ -1105,6 +1105,16 @@ function tidyEdges(value){
   return q;
  })};
 }
+// Models sometimes name parts "BATTERY" or "LED1", which Studio's lettering
+// refuses. Drop such a name only when the user never wrote it.
+function dropInventedRefs(value,input){
+ if(!Array.isArray(value?.parts))return value;
+ const said=new Set((String((input?.userTurns??[]).join(' ')).match(/[A-Za-z0-9_]+/g)??[]).map(t=>t.toUpperCase()));
+ return {...value,parts:value.parts.map(p=>{
+  if(!p||!Object.hasOwn(p,'ref')||said.has(String(p.ref).toUpperCase())||validRef(p.ref,prefix[String(p.type??'').trim().toLowerCase()]))return p;
+  const {ref,...rest}=p;return rest;
+ })};
+}
 async function validate(value,env,input){
  if(!value||!['chat','clarify','proposal','unsupported'].includes(value.kind)||typeof value.message!=='string'||!value.message.trim())return {error:'the answer was not in the expected form'};
  const request=String(input?.userTurns?.at(-1)??'');
@@ -1141,7 +1151,7 @@ async function validate(value,env,input){
   const rows=spec.rows.filter(x=>x.sineHz!==undefined&&x.value===p.value&&sameIntentPins(p.terminals.map(cleanNet),x.terminals,false));
   return rows.length===1?{...p,sineHz:rows[0].sineHz}:p;
  })}:value;
- const named=bindRequestedRefs(tidyEdges(valueWithSine),spec);
+ const named=bindRequestedRefs(tidyEdges(dropInventedRefs(valueWithSine,input)),spec);
  if(named.error)return {error:named.error};
  const levels=bindPulseLevels(named.value,request);
  if(levels.error)return {error:levels.error};

@@ -79,3 +79,10 @@ test('a part name the user never wrote is dropped, so Studio numbers the part',a
  assert.equal(calls.length,1);
  assert.deepEqual(last.answer.parts.map(p=>p.ref),['V1','Rlimit','D1']);
 });
+
+test('Gemini answers with invented part names are numbered by Studio too',async()=>{
+ const p=(type,ref,value,terminals)=>({type,ref,value,terminals});
+ const reply={kind:'proposal',message:'A circuit.',title:'LED',parts:[p('vdc','BATTERY',9,['IN','0']),p('resistor','Rlim',890,['IN','A']),p('led','LED1',0,['A','0'])]};
+ const {last}=await send({GEMINI_API_KEY:'mock'},[()=>gemini(reply)],{turns:['Light an LED from 9 V']});
+ assert.deepEqual(last.answer.parts.map(x=>x.ref),['V1','Rlim','D1']);
+});
