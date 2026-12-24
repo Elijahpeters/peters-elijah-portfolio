@@ -1191,6 +1191,9 @@ function catchDiodeCheck(parts){
    const output=l.terminals.find(n=>n!==node);
    const wrong=diodes.find(d=>d.terminals[0]==='0'&&d.terminals[1]===output);
    if(wrong&&!diodes.some(d=>d.terminals.includes(node)))return wrong.ref+' is on the output '+output+'. The catch diode of a buck goes on the switch node: anode 0, cathode '+node;
+   // With nothing drawing current a converter's output climbs away from its setting.
+   if(diodes.some(d=>d.terminals[0]==='0'&&d.terminals[1]===node)&&!parts.some(p=>['resistor','lamp','motor'].includes(p.type)&&p.terminals.includes(output)))
+    return 'the converter has no load on its output '+output+'. Add a load resistor from '+output+' to 0';
   }
  }
  return null;
