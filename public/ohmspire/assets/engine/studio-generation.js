@@ -511,7 +511,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
           if(!to||to.kind==='part'){
             const ctm=svg.getScreenCTM?.();
             if(!ctm)return app.dispatchEvent(new CustomEvent('studio:wire-miss'));
-            const q=new DOMPoint(h.x+e.detail.dx,h.y+e.detail.dy).matrixTransform(ctm.inverse()), at=[Math.round(q.x/50)*50,Math.round(q.y/50)*50];
+            const q=new DOMPoint(h.x+e.detail.dx,h.y+e.detail.dy).matrixTransform(ctm.inverse());
+            // A corner stays on the sheet: past an edge it sits on the edge's last grid line.
+            const vb=(svg.getAttribute('viewBox')??'0 0 4800 4800').split(/\s+/).map(Number), fit=(v,max)=>Math.min(Math.max(50,Math.round(v/50)*50),Math.min(4750,Math.floor((max-50)/50)*50));
+            const at=[fit(q.x,vb[2]||4800),fit(q.y,vb[3]||4800)];
             if(!h.chain){bends=[];bendFrom=h.from.kind==='pin'?{kind:'pin',ref:h.from.ref,pin:h.from.pin}:{kind:'net',id:h.from.id,at:h.origin.map(v=>Math.round(v/50)*50)};}
             if(bends.length<8&&!(bends.length&&bends.at(-1)[0]===at[0]&&bends.at(-1)[1]===at[1]))bends.push(at);
             drawBends();
@@ -947,7 +950,11 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       request.shorted=graph.components.filter(p=>short(p)&&!(before.has(p.ref)&&short(before.get(p.ref)))).map(p=>p.ref);
       // The corners drawn for this wire stay with its node.
       const mine=bendFrom&&bends.length&&(bendFrom.kind==='pin'&&(bendFrom.ref===ref&&bendFrom.pin===pin||bendFrom.ref===request.toRef&&bendFrom.pin===toPin)||bendFrom.kind==='net'&&(bendFrom.id===request.toNet||bendFrom.id===a||bendFrom.id===b));
-      if(mine)layout.wire_hints={...(layout.wire_hints??{}),[keep]:bends.map(q=>[...q])};
+      if(mine){
+        const pts=bends.map(q=>q.map(v=>Math.min(4750,Math.max(50,Math.round(v/50)*50))));
+        layout.wire_hints={...(layout.wire_hints??{}),[keep]:pts};
+        layout.sheet=[Math.min(4800,Math.max(layout.sheet[0],...pts.map(q=>q[0]+100))),Math.min(4800,Math.max(layout.sheet[1],...pts.map(q=>q[1]+100)))];
+      }
       clearBends();
       relayout=true;
       fail='Studio couldn’t draw the circuit with that wire';
