@@ -1077,15 +1077,34 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const fresh={ref:newRef,type,value:type==='ground'?'0 V':value,pins:{}};
       for(const p of pins){fresh.pins[p]=type==='ground'?'0':freshLoose(graph,Object.values(fresh.pins));}
       graph.components.push(fresh);
-      // A finger rarely lands on a free grid spot, so try the tapped spot first, then the
-      // nearest free spots around it, closest first.
-      const tries=[[0,0]];
-      for(const r of [100,200,300])for(const [u,v] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]])tries.push([u*r,v*r]);
+      // A finger rarely lands on a free grid spot, so try the tapped spot first, then the nearest
+      // spots around it. Spots that would land on another part are skipped here, before any
+      // redraw, and only a few are tried, so placing a part never keeps the editor waiting.
+      const footprint=(t,[px,py,angle=0,flip=false])=>{
+        const sy=symbols[t];if(!sy?.body)return null;
+        const m=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0]][((angle%360)+360)%360/90|0].map((n,k)=>flip&&k>=2?-n:n);
+        const [b0,b1,b2,b3]=sy.body, pts=[[b0,b1],[b2,b1],[b0,b3],[b2,b3]];
+        for(const pin of Object.values(sy.pins))pts.push(pin.at,[pin.at[0]+pin.normal[0],pin.at[1]+pin.normal[1]]);
+        const xy=pts.map(([u,v])=>[px+m[0]*u+m[2]*v,py+m[1]*u+m[3]*v]);
+        return [Math.min(...xy.map(q=>q[0])),Math.min(...xy.map(q=>q[1])),Math.max(...xy.map(q=>q[0])),Math.max(...xy.map(q=>q[1]))];
+      };
+      const others=graph.components.filter(p=>p!==fresh&&layout.placements?.[p.ref]).map(p=>footprint(p.type,layout.placements[p.ref])).filter(Boolean);
+      const free=(px,py)=>{const f=footprint(type,[px,py,0]);return !f||f[0]>=50&&f[1]>=50&&!others.some(o=>f[0]<o[2]+50&&o[0]<f[2]+50&&f[1]<o[3]+50&&o[1]<f[3]+50);};
+      const spots=[];
+      for(let r=0;r<=900;r+=50)for(let dx=-r;dx<=r;dx+=50)for(const dy of r===0?[0]:Math.abs(dx)===r?Array.from({length:2*r/50+1},(_,i)=>-r+i*50):[-r,r]){
+        const px=x+dx, py=y+dy;
+        if(px>=50&&py>=50)spots.push([px,py,Math.hypot(dx,dy)]);
+      }
+      spots.sort((a,b)=>a[2]-b[2]);
+      const tries=spots.filter(([px,py])=>free(px,py)).slice(0,5);
+      if(!tries.length)tries.push([Math.max(100,x),Math.max(100,y)]);
       fail='Studio couldn’t find room for '+newRef+' near there. Try an open part of the drawing';
       editState('drawing',{op});
+      const started=Date.now();
       try{
-        for(const [ox,oy] of tries){
-          const px=Math.max(100,x+ox), py=Math.max(100,y+oy), attempt=structuredClone(layout);
+        for(const [px,py] of tries){
+          if(Date.now()-started>12000)break;
+          const attempt=structuredClone(layout);
           attempt.placements[newRef]=[px,py,0];
           if(type!=='ground')attempt.label_at[newRef]=[px+150,py-20];
           attempt.sheet=[Math.min(4800,Math.max(attempt.sheet[0],px+500)),Math.min(4800,Math.max(attempt.sheet[1],py+400))];
@@ -1153,7 +1172,10 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const args={graph,layout,relayout,rerun:'if-ran',fail,record,draft:true,labels};
       // A part dropped by hand settles in the nearest free spot if the exact one is taken.
       const nudges=request.nudge?[[0,0],[0,50],[0,-50],[50,0],[-50,0],[50,50],[-50,50],[50,-50],[-50,-50],[0,100],[0,-100],[100,0],[-100,0]]:[[0,0]];
+      const started=Date.now();
       for(const [nx,ny] of nudges){
+        // Stop looking after a while, so a drop or drag never leaves the editor waiting.
+        if(nx||ny)if(Date.now()-started>12000)break;
         const attempt=structuredClone(layout);
         for(const r of request.nudge??[]){const p=attempt.placements[r];if(!p)continue;p[0]+=nx;p[1]+=ny;const l=attempt.label_at?.[r];if(l){l[0]+=nx;l[1]+=ny;}}
         if((request.nudge??[]).some(r=>attempt.placements[r]&&(attempt.placements[r][0]<50||attempt.placements[r][1]<50)))continue;
