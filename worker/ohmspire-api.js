@@ -97,7 +97,7 @@ A drawable proposal contains a short ASCII title and an array of 2 to 23 parts (
 - ecap: electrolytic (polarised) capacitor, terminals [positive, negative]; value in farads, 1e-9 to 1e-3. The positive terminal goes to the more positive node.
 - lamp: filament lamp, two terminals; value is its rated power in watts, 0.05 to 100; set lampVolts to its rated voltage, 1 to 48. It runs as its hot resistance.
 - bridge: bridge rectifier, terminals [AC 1, AC 2, positive output, negative output]; value 0 (four generic silicon diodes). Feed the AC terminals from a vac source or transformer secondary.
-- relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect the coil and common; common may share a node with one end of the coil. A contact the circuit doesn't use (often normally closed) may be left unconnected: give it a net name of its own that nothing else uses, and never tie it to common or to the coil.
+- relay: single changeover relay, terminals [coil 1, coil 2, common, normally open, normally closed]; value is the rated coil voltage in volts, 3 to 48. To switch a load from the supply through a transistor, the five nets are [VCC, COL, VCC, LOAD, NC_UNUSED]; normally open and normally closed never go on a coil net. It runs as a generic 0.36 W coil that pulls in at 75% of its rating. Drive the coil from a source, switch or transistor, and put a diode across the coil (cathode to the positive end) when a transistor or switch turns it off. Connect the coil and common; common may share a node with one end of the coil. A contact the circuit doesn't use (often normally closed) may be left unconnected: give it a net name of its own that nothing else uses, and never tie it to common or to the coil.
 - vreg: 78xx fixed linear regulator, terminals [input, ground, output]; value is the output voltage: 5, 9, 12 or 15 (7805, 7809, 7812, 7815). It needs at least 2 V more at the input than its output.
 - lm317: LM317 adjustable regulator, terminals [input, adjust, output]; value 0. The output sits 1.25 V above adjust: use 240 Ω from output to adjust and a resistor R2 from adjust to ground for Vout = 1.25 V × (1 + R2/240 Ω). It needs at least 2 V more at the input than its output.
 - ne555: 555 timer, terminals [ground, trigger, output, reset, control, threshold, discharge, VCC] (pins 1 to 8); value 0. For an astable, use RA from VCC to discharge, RB from discharge to threshold, tie trigger to threshold, timing capacitor from threshold to ground, 10 nF from control to ground and reset to VCC. Never tie discharge to the threshold node. Frequency is 1.44 / ((RA + 2 RB) C); for about 50 % duty make RB at least 30 times RA, with RA at least 1 kΩ. Every terminal must connect, except control, which may be left on a net of its own.
@@ -205,7 +205,7 @@ function checkProposal(value){
    // A 555 may tie trigger to threshold, reset to VCC, or threshold or trigger to discharge.
    (type==='lm358'||type==='tl072')&&terminals[0]!==terminals[1]&&(terminals[4]===terminals[0]||terminals[4]===terminals[1])&&new Set(terminals.slice(0,4)).size===4||
    type==='ne555'&&terminals.every((a,i)=>terminals.every((b,j)=>j<=i||a!==b||['1|5','3|7','5|6','1|6'].includes(i+'|'+j)));
-  if(!diodeConnected&&new Set(terminals).size!==terminals.length)return {error:name+' has an unsupported local pin short'};
+  if(!diodeConnected&&new Set(terminals).size!==terminals.length)return {error:name+' has an unsupported local pin short'+(type==='relay'?'. Relay terminals are [coil 1, coil 2, common, normally open, normally closed] and no two may repeat except common sharing a coil net. To switch a load, use coil 1 on the supply, coil 2 on the transistor collector, common on the supply, normally open on the load, and normally closed on a net of its own such as NC_UNUSED':'')};
   if(kind.source){if(type==='pulse'&&terminals[1]!=='0')return {error:name+' must have its negative terminal on ground (0)'};sources++;}
   for(const n of new Set(terminals))counts.set(n,(counts.get(n)||0)+1);
   // An unused relay or switch contact, or a 555 control pin, may be left open, as on a real board.
@@ -1485,6 +1485,8 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
   const fix={...input,rejectedProposal:{title:last.value.title,parts:last.value.parts,reason:last.error}};
   const before=last,fixCall=()=>call(fixer,round,fix,'correction',0);
   let a=await fixCall();
+  // Groq's own JSON check fails now and then: ask it once more before moving on.
+  if(a?.http===400&&fixer===groqModel&&!a.cancelled)a=await fixCall()??a;
   // Groq has a per-minute limit, so a second call to it is often refused. Walk
   // down the backups until one of them answers.
   while(a?.http&&!a.cancelled&&order[order.indexOf(fixer)+1]){fixer=order[order.indexOf(fixer)+1];a=await fixCall()??a;}
@@ -1499,6 +1501,8 @@ async function converse(env,input,{cancel,progress,config=retryConfig(env),now=(
    a=await fixCall()??a;
   }
   if(!a)break;
+  // A reply Groq itself threw out is no new answer: keep the rule error and go round again.
+  if(a.http===400&&!a.cancelled)continue;
   corrected=true;
   if(before.timingMismatch&&!a.cancelled&&!a.result){last={result:{kind:'clarify',message:a.timingQuestion??before.timingQuestion},model:before.model};break;}
   last={...a,model:fixer};
