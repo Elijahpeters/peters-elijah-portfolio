@@ -137,7 +137,7 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     insist(typeof circuit?.name==='string'&&circuit.name===graph.title&&circuit.ground_net===reference&&
       stable(normal(circuit))===stable(normal(expectedCircuit)),'Graph differs from the canonical structural mapping');
 
-    insist(keys(layout,['sheet','placements','label_at'],['net_labels','wire_hints'])&&point(layout.sheet,600,4800,50)&&
+    insist(keys(layout,['sheet','placements','label_at'],['net_labels','wire_hints','ground_of'])&&point(layout.sheet,600,4800,50)&&
       keys(layout.placements,[...refs])&&keys(layout.label_at,graph.components.filter(p=>p.type!=='ground').map(p=>p.ref)),
       'Invalid layout or sheet budget');
     for(const a of Object.values(layout.placements))insist(Array.isArray(a)&&(a.length===3||a.length===4)&&point(a.slice(0,2),0,4800,50)&&
@@ -155,6 +155,8 @@ globalThis.createSchematicGraphAdmission = function createSchematicGraphAdmissio
     const hints=layout.wire_hints??{};
     insist(hints&&typeof hints==='object'&&!Array.isArray(hints)&&Object.keys(hints).length<=24&&
       Object.entries(hints).every(([n,ps])=>(n==='0'||netMap.has(n))&&Array.isArray(ps)&&ps.length>=1&&ps.length<=8&&ps.every(q=>point(q,50,4750,50))),'Invalid wire bends');
+    const groundRefs=new Set(graph.components.filter(p=>p.type==='ground').map(p=>p.ref)), chosen=layout.ground_of??{};
+    insist(chosen&&typeof chosen==='object'&&!Array.isArray(chosen)&&Object.entries(chosen).every(([r,g])=>refs.has(r)&&!groundRefs.has(r)&&groundRefs.has(g)),'Invalid ground choice');
     return {circuit,design:graph,layout};
   }
   return {admit,stable};

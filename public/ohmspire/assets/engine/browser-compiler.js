@@ -205,7 +205,7 @@ function validateElectricalGraph(graph,bank,draft=false){
   return {parts,refs,counts,circuit:{name:graph.title,ground_net:'SCHEMATIC_RETURN',components,nets:[...nets].map(([name,connections])=>({name,connections}))}};
 }
 function validateLayout(layout,{parts,refs,counts}){
-  fields(layout,['sheet','placements','label_at'],['net_labels','wire_hints']);
+  fields(layout,['sheet','placements','label_at'],['net_labels','wire_hints','ground_of']);
   pair(layout.sheet,600,4800,50);
   fields(layout.placements,refs);
   fields(layout.label_at,parts.filter(p=>p.type!=='ground').map(p=>p.ref));
@@ -222,6 +222,10 @@ function validateLayout(layout,{parts,refs,counts}){
       require(Array.isArray(points)&&points.length>=1&&points.length<=8,'Invalid wire bends');
       for(const p of points)pair(p,50,4750,50);
     }
+  }
+  if(hasOwn(layout,'ground_of')){
+    const grounds=new Set(parts.filter(p=>p.type==='ground').map(p=>p.ref));
+    require(object(layout.ground_of)&&Object.entries(layout.ground_of).every(([r,g])=>refs.has(r)&&!grounds.has(r)&&grounds.has(g)),'Invalid ground choice');
   }
   if(hasOwn(layout,'net_labels')){
     require(object(layout.net_labels)&&Object.keys(layout.net_labels).length<=Math.min(24,counts.size)&&
@@ -300,11 +304,13 @@ function symbolState(type,value){
 // With more than one ground symbol, each part's 0 V pins are wired to the ground symbol
 // placed nearest to it, so each ground symbol is drawn as its own small island.
 function groundGroups(graph,layout){
-  const grounds=graph.components.filter(p=>p.type==='ground'), out=new Map();
+  const grounds=graph.components.filter(p=>p.type==='ground'), out=new Map(), chosen=layout.ground_of??{};
   if(grounds.length<2)return out;
   for(const p of graph.components){
     if(p.type==='ground'){out.set(p.ref,p.ref);continue;}
     if(!Object.values(p.pins).includes('0'))continue;
+    // The ground symbol the user wired this part to, when known; otherwise the nearest one.
+    if(grounds.some(g=>g.ref===chosen[p.ref])){out.set(p.ref,chosen[p.ref]);continue;}
     const [x,y]=layout.placements[p.ref];let best=null;
     for(const g of grounds){const [u,v]=layout.placements[g.ref],d=Math.abs(u-x)+Math.abs(v-y);if(!best||d<best.d)best={d,ref:g.ref};}
     out.set(p.ref,best.ref);

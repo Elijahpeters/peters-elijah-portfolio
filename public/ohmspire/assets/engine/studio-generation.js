@@ -311,6 +311,11 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       for(const n of Object.keys(layout.wire_hints))if(looseNet.test(n)||!live.has(n))delete layout.wire_hints[n];
       if(!Object.keys(layout.wire_hints).length)delete layout.wire_hints;
     }
+    if(layout?.ground_of){
+      const by=new Map(graph.components.map(p=>[p.ref,p]));
+      for(const [r,g] of Object.entries(layout.ground_of))if(by.get(g)?.type!=='ground'||!by.has(r)||by.get(r).type==='ground'||!Object.values(by.get(r).pins).includes('0'))delete layout.ground_of[r];
+      if(!Object.keys(layout.ground_of).length)delete layout.ground_of;
+    }
     if(!layout?.net_labels)return;
     const nets=new Set(graph.components.flatMap(p=>Object.values(p.pins)));
     for(const n of Object.keys(layout.net_labels))if(n==='0'||looseNet.test(n)||!nets.has(n))delete layout.net_labels[n];
@@ -694,6 +699,20 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const used=new Set([...graph.components.flatMap(p=>Object.values(p.pins)),...extra]);
     let k=1;while(used.has('NC_'+k))k++;return 'NC_'+k;
   }
+  // Which ground symbol each part's 0 V pins are drawn to: the one the user wired it to,
+  // otherwise the nearest. The drawing uses the same rule.
+  function groundFor(graph,layout){
+    const grounds=graph.components.filter(p=>p.type==='ground'), out=new Map(), chosen=layout?.ground_of??{};
+    if(grounds.length<2||!layout?.placements)return out;
+    for(const p of graph.components){
+      if(p.type==='ground'||!Object.values(p.pins).includes('0')||!layout.placements[p.ref])continue;
+      if(grounds.some(g=>g.ref===chosen[p.ref])){out.set(p.ref,chosen[p.ref]);continue;}
+      const [x,y]=layout.placements[p.ref];let best=null;
+      for(const g of grounds){const at=layout.placements[g.ref];if(!at)continue;const d=Math.abs(at[0]-x)+Math.abs(at[1]-y);if(!best||d<best.d)best={d,ref:g.ref};}
+      if(best)out.set(p.ref,best.ref);
+    }
+    return out;
+  }
   function draftProblems(graph,layout){
     const parts=graph.components,out=[];
     if(!parts.some(p=>p.type!=='ground'))out.push({kind:'empty'});
@@ -706,13 +725,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     // so a ground symbol with no part near it on 0 V is still loose.
     const grounds=parts.filter(p=>p.type==='ground');
     if(grounds.length>1&&layout?.placements){
-      const used=new Set();
-      for(const p of parts){
-        if(p.type==='ground'||!Object.values(p.pins).includes('0')||!layout.placements[p.ref])continue;
-        const [x,y]=layout.placements[p.ref];let best=null;
-        for(const g of grounds){const at=layout.placements[g.ref];if(!at)continue;const d=Math.abs(at[0]-x)+Math.abs(at[1]-y);if(!best||d<best.d)best={d,ref:g.ref};}
-        if(best)used.add(best.ref);
-      }
+      const used=new Set(groundFor(graph,layout).values());
       for(const g of grounds)if(!used.has(g.ref))out.push({kind:'loose',ref:g.ref,type:'ground',pin:'REF'});
     }
     if(hasGround){
@@ -935,7 +948,15 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       const onWire=typeof request.toNet==='string'&&graph.components.some(p=>Object.values(p.pins).includes(request.toNet));
       if(!Object.hasOwn(part.pins,pin)||!onWire&&(!other||!Object.hasOwn(other.pins,toPin)))return;
       const a=part.pins[pin], b=onWire?request.toNet:other.pins[toPin];
-      if(a===b)return editState('failed',{op,ref,message:onWire?ref+' '+pin+' is already on that wire.':ref+' '+pin+' and '+other.ref+' '+toPin+' are already connected.'});
+      // Already on 0 V and wired to another ground symbol: the part is redrawn to that one.
+      const manyGrounds=graph.components.filter(p=>p.type==='ground').length>1;
+      if(a===b&&a==='0'&&manyGrounds&&!onWire&&(other?.type==='ground')!==(part.type==='ground')){
+        const g=other.type==='ground'?other:part, w=g===other?part:other;
+        if(layout.ground_of?.[w.ref]===g.ref)return editState('failed',{op,ref,message:w.ref+' is already wired to '+g.ref+'.'});
+        layout.ground_of={...(layout.ground_of??{}),[w.ref]:g.ref};clearBends();
+        fail='Studio couldn’t draw '+w.ref+' wired to '+g.ref;
+      }else if(a===b)return editState('failed',{op,ref,message:onWire?ref+' '+pin+' is already on that wire.':ref+' '+pin+' and '+other.ref+' '+toPin+' are already connected.'});
+      else{
       // The joined node keeps the name of the pin the wire was drawn to, or 0 if either side is ground.
       // A loose pin's own name (NC_…) gives way to a real one; two loose pins get a fresh node name.
       let keep=a==='0'||b==='0'?'0':looseNet.test(b)&&!looseNet.test(a)?a:b, drop=keep===a?b:a;
@@ -948,6 +969,9 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(shorted)return editState('failed',{op,ref,message:'That wire would join two pins of '+shorted.ref+' together and short it out.'});
       const before=new Map((admitted?.project?.design_inputs?.components??[]).map(p=>[p.ref,p]));
       request.shorted=graph.components.filter(p=>short(p)&&!(before.has(p.ref)&&short(before.get(p.ref)))).map(p=>p.ref);
+      // Wired straight to a ground symbol: the part is drawn to that one.
+      const gRef=other?.type==='ground'?other.ref:part.type==='ground'?ref:null, wired=gRef===ref?other:part;
+      if(gRef&&wired&&wired.type!=='ground'&&graph.components.filter(p=>p.type==='ground').length>1)layout.ground_of={...(layout.ground_of??{}),[wired.ref]:gRef};
       // The corners drawn for this wire stay with its node.
       const mine=bendFrom&&bends.length&&(bendFrom.kind==='pin'&&(bendFrom.ref===ref&&bendFrom.pin===pin||bendFrom.ref===request.toRef&&bendFrom.pin===toPin)||bendFrom.kind==='net'&&(bendFrom.id===request.toNet||bendFrom.id===a||bendFrom.id===b));
       if(mine){
@@ -958,6 +982,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       clearBends();
       relayout=true;
       fail='Studio couldn’t draw the circuit with that wire';
+      }
     }else if(op==='place'){
       // New parts from the editor's tray, each pin already wired to a node. Nodes the
       // tray made up (N1, N2…) must reach at least two pins, or the drawing would refuse them.
@@ -1040,6 +1065,13 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       let newRef='GND';
       if(type==='ground'){let k=2;while(taken.has(newRef))newRef='GND'+k++;}
       else{let k=1;while(taken.has((stems[type]+k).toUpperCase()))k++;newRef=stems[type]+k;}
+      // A new ground symbol takes no part's wire until a part is wired to it: every part keeps the ground it uses now.
+      if(type==='ground'&&graph.components.some(p=>p.type==='ground')){
+        const now=groundFor(graph,layout), only=graph.components.find(p=>p.type==='ground')?.ref;
+        const keep={...(layout.ground_of??{})};
+        for(const p of graph.components)if(p.type!=='ground'&&Object.values(p.pins).includes('0')&&!keep[p.ref])keep[p.ref]=now.get(p.ref)??only;
+        if(Object.keys(keep).length)layout.ground_of=keep;
+      }
       const fresh={ref:newRef,type,value:type==='ground'?'0 V':value,pins:{}};
       for(const p of pins){fresh.pins[p]=type==='ground'?'0':freshLoose(graph,Object.values(fresh.pins));}
       graph.components.push(fresh);
