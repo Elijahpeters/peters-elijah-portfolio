@@ -49,6 +49,25 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const menu=get('fixture-export'), reason=get('series-unavailable');
   let gate, job, admitted, run, epoch=0, stop=[], tuning=null, queued=null, history=[], future=[], flowOn=true, flowPaused=false, flowStop=[];
   let resetSimulation=()=>{};
+  // Engineering-only interface for the separately designed analysis controls.
+  // The app never receives raw mutable admitted state, a draft, or a generation
+  // bypass. Each advanced mode has a distinct explicit approval over its deck.
+  const advanced=globalThis.createStudioAnalysisBridge?.({
+    gate:{verify:c=>(gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy)).verify(c)},
+    current:()=>!tuning&&app.dataset.integrity==='valid'&&!admitted?.draft?admitted:null,
+    bank:globalThis.reviewPolicy.symbols,
+    metricProvider:()=>import(new URL('../assets/engine/observed-metrics.mjs',location.href)),
+    workerFactory:mode=>new Worker(new URL('../assets/engine/'+mode+'-worker.js',location.href)),
+    compile:async(graph,signal,base)=>{
+      const submitted={graph,layout:base.project.layout};
+      const candidate=await globalThis.compilePrivateSchematic(JSON.stringify(submitted),signal,false);
+      const verified=await (gate??=globalThis.createSchematicIntegrityGate(globalThis.reviewPolicy)).verify(candidate,submitted);
+      return {svg:verified.svg,project:verified.project};
+    },
+    onState:detail=>app.dispatchEvent(new CustomEvent('studio:analysis-state',{detail}))
+  });
+  if(advanced)Object.defineProperty(app,'ohmspireAnalysis',{value:advanced});
+
   const waveButton=menu.querySelector('[data-export=waveform]');
   const csvButton=menu.querySelector('[data-export=waveform-csv]');
   const ascButton=menu.querySelector('[data-export=asc]');
@@ -178,6 +197,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
   const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 
   function clear(){
+    advanced?.invalidate();
     history=[];future=[];stopFlow();for(const id of ["flow-schematic","flow-pause","flow-time"]){const el=get(id);if(el)el.hidden=true;}
     app.dispatchEvent(new CustomEvent('studio:flow-state',{detail:{live:false}}));
     ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
@@ -844,6 +864,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }catch{}
   }
   async function drawDraft(row,{graph,layout,record=true,fail}){
+    advanced?.invalidate();
     const id=epoch, live=()=>id===epoch&&admitted===row;
     const controller=tuning=new AbortController();
     try{
@@ -869,6 +890,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     }finally{if(tuning===controller)tuning=null;}
   }
   async function applyOnce(row,{graph,layout,relayout,rerun,fail,record=true,draft=false}){
+    advanced?.invalidate();
     if(draft&&draftProblems(graph,layout).length)return drawDraft(row,{graph,layout,record,fail});
     const id=epoch, live=()=>id===epoch&&admitted===row;
     const controller=tuning=new AbortController();

@@ -1,0 +1,40 @@
+import {parentPort,workerData} from 'node:worker_threads';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {performance} from 'node:perf_hooks';
+import {plan,sha,canonical,ENGINE_HASH} from './cases.mjs';
+const engine = new URL('../../public/ohmspire/assets/engine/',import.meta.url);
+const post=msg=>parentPort.postMessage({...msg,runId:workerData.runId});
+try{
+ const {spec,revision,runId}=workerData;
+ if(!Number.isSafeInteger(runId)||runId<1) throw Error('Invalid run ID');
+ const actual=plan(spec);
+ if(revision!==actual.revision)throw Error('Revision mismatch');
+ post({stage:'loading'});
+ const binary=readFileSync(new URL('ngspice.wasm',engine));
+ if(sha(binary)!==ENGINE_HASH)throw Error('Engine digest mismatch');
+ const wasm=await WebAssembly.compile(binary);
+ const scope=vm.createContext({console,WebAssembly,performance,TextEncoder,TextDecoder,URL,setTimeout,clearTimeout,WorkerGlobalScope:class{},location:{href:'http://localhost/scale-worker.js'}});
+ scope.self=scope;vm.runInContext(readFileSync(new URL('ngspice.js',engine),'utf8'),scope,{filename:'ngspice.js'});
+ const mod=await scope.createNgspice({instantiateWasm(imports,done){return done(new WebAssembly.Instance(wasm,imports));},noInitialRun:true});
+ let exit=false,failed=false,totalLines=0;const log=[];
+ mod.ngOut=line=>{
+   totalLines++;
+   if(/error:|singular matrix|dynamic gmin stepping|true gmin stepping|source stepping|simulation interrupted|no convergence|timestep too small/i.test(line))failed=true;
+   if(log.length<200)log.push(line.slice(0,512));
+ };
+ mod.ngExit=()=>{exit=true};
+ const init=mod.cwrap('ngw_init','number',[]),cmd=mod.cwrap('ngw_cmd','number',['string']);
+ if(init()!==0)throw Error('Engine initialization failed');
+ cmd('version');
+ if(!log.some(l=>l.includes('ngspice-47')))throw Error('Engine version mismatch');
+ mod.FS.writeFile('/scale.cir',actual.deck);
+ post({stage:'solving'});
+ const started=performance.now(),rc=cmd('source /scale.cir'),solveMs=performance.now()-started;
+ if(rc!==0||exit||failed)throw Error('Solver failure or unsupported convergence fallback: '+log.join('\n').slice(-1200));
+ post({stage:'extracting'});
+ const size=mod.FS.stat('/result.dat').size;
+ if(size<1||size>1048576)throw Error('Waveform size outside supported range');
+ const raw=mod.FS.readFile('/result.dat',{encoding:'utf8'});
+ post({result:{revision,receipt:actual.receipt,deck:actual.deck,raw,rawHash:sha(raw),diagnostic:{solveMs,heapBytes:mod.HEAPF64.buffer.byteLength,fileBytes:size,totalLines,log},status:'DESCRIPTIVE_ONLY',performanceVerdict:'NOT_TESTED'}});
+}catch(error){post({error:String(error.stack??error)})}

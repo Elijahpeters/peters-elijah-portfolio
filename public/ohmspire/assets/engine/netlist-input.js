@@ -57,6 +57,25 @@ function lines(text) {
   return out;
 }
 const nodeToken=/^[a-z0-9_][\w.:-]*$/i;
+// A missing SPICE title must not silently turn an unsupported device into
+// a title. Refuse device-like ambiguity and allow an explicit .title escape.
+function ambiguousUnsupportedFirstDevice(words) {
+  const [ref,...args]=words, kind=ref[0]?.toLowerCase();
+  if(!ident.test(ref)||!['b','e','f','g','h','s','w','x'].includes(kind))return false;
+  // A conventional numbered device ref is ambiguous even if malformed.
+  if(/^[a-z][a-z_]*\d[a-z0-9_]*$/i.test(ref))return true;
+  // For unnumbered names, look for device-specific terminal/operator
+  // shape. Do not refuse ordinary titles merely because their first letter
+  // happens to match an unsupported SPICE designator.
+  const term=n=>args.length>=n&&args.slice(0,n).every(w=>nodeToken.test(w));
+  if(kind==='x')return term(2)&&args.length>=3;
+  if(kind==='b')return term(2)&&/^[vi]\s*=/i.test(args.slice(2).join(' '));
+  if(kind==='e'||kind==='g')return term(4)&&args.length>=5&&number(args[4])!==null||
+    term(2)&&/^(?:value|poly|table|laplace)\s*(?:=|\(|\s)/i.test(args.slice(2).join(' '));
+  if(kind==='f'||kind==='h')return term(2)&&args.length>=4&&/^[vV]\w+$/.test(args[2])&&number(args[3])!==null;
+  if(kind==='s')return term(4)&&args.length>=5&&ident.test(args[4]);
+  return term(2)&&args.length>=4&&/^[vV]\w+$/.test(args[2])&&ident.test(args[3]);
+}
 function hasSpiceShape(line) {
   const [ref,...words]=line.split(/\s+/);
   if (!ident.test(ref)) return false;
@@ -121,6 +140,8 @@ function parseNetlist(text, title = 'Pasted netlist') {
       words.slice(1, 1 + pinCount).some(w => !/^(0|gnd)$/i.test(w) && others.has(w.toLowerCase()));
     const deviceRef=/^[rclvdqmij][a-z_]*\d[a-z0-9_]*$/i.test(head);
     const nodesPresent=words.length>pinCount && words.slice(1,1+pinCount).every(w=>nodeToken.test(w));
+    if(first&&ambiguousUnsupportedFirstDevice(words))
+      throw Error('Studio can’t distinguish the first unsupported device “'+head+'” from a title. Use an explicit .title line; unsupported devices cannot be omitted.');
     if (first && !hasSpiceShape(l) && !(isPart&&nodesPresent) && !deviceRef) {
       if (rows.length>1 && numbered[row+1].text.startsWith('+')) throw Error('A continuation needs a preceding component');
       title = l; first = false; continue;

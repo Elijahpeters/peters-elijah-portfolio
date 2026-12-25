@@ -36,3 +36,13 @@ test('JSON graph import identifies missing ref, pin mapping, and duplicate names
  const exported=parseGraph({format:'ohmspire-schematic-project-v1',design_inputs:graph,simulation_status:'completed'});
  assert.equal(JSON.stringify(graph),JSON.stringify(exported));
 });
+
+test('unsupported first-line device is not silently consumed as SPICE title',()=>{
+ const tail='V1 IN 0 DC 1\nR1 IN OUT 1k\nR2 OUT 0 1k\n.end';
+ for(const device of ['X1 IN OUT UNKNOWN','B1 OUT 0 V={v(IN)}','E1 OUT 0 IN 0 1','F1 OUT 0 V1 2','G1 OUT 0 IN 0 1m','H1 OUT 0 V1 1k','S1 OUT 0 IN 0 SM','W1 OUT 0 V1 SM','XBUF IN OUT foo']){
+  assert.throws(()=>parseNetlist(device+'\n'+tail),/explicit \.title/);
+  assert.throws(()=>parseNetlist('Ordinary title\n'+device+'\n'+tail),/can’t draw the part/);
+  assert.equal(parseNetlist('.title '+device+'\n'+tail).graph.components.length,4);
+ }
+ assert.equal(parseNetlist('Passive divider test\n'+tail).graph.components.length,4);
+});
