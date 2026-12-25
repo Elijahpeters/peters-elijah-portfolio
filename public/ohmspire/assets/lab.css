@@ -68,3 +68,5 @@
 .sim-traces polyline:nth-of-type(3n+1){stroke-dasharray:9 5}
 .sim-traces polyline:nth-of-type(3n+2){stroke-dasharray:2 5}
 .sim-traces polyline:nth-of-type(3n){stroke-dasharray:12 5 2 5}
+.studio-app .simrow{flex-wrap:wrap}
+.studio-app[data-layout=side] .studio-right>.lab{grid-column:1/-1;grid-row:5}
