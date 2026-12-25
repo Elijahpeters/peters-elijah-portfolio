@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" href="./assets/mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./assets/icon-180.png"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><script src="./assets/engine/assistant-client.js" defer></script><script src="./assets/engine/studio-handoff.js" defer></script><script src="./assets/engine/chat-scroll.js" defer></script><script src="./assets/landing.js" defer></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" href="./assets/mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./assets/icon-180.png"><title>Home | Ohmspire AI</title><link rel="stylesheet" href="./assets/landing.css"><link rel="stylesheet" href="./assets/lab.css"><script src="./assets/engine/assistant-client.js" defer></script><script src="./assets/engine/studio-handoff.js" defer></script><script src="./assets/engine/chat-scroll.js" defer></script><script src="./assets/landing.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
  <div class="wrap bar">
@@ -56,12 +56,12 @@
  <div class="wrap">
   <div>
    <h1>Imagine.<br>Design.<br><em>Simulate.</em></h1>
-   <p class="lede up d1">A circuit design workspace for engineering students and professionals. Follow the circuit, inspect the waveform, and see what the design actually did.</p>
+   <p class="lede up d1">A circuit design workspace for engineering students and professionals. Describe or paste a circuit, approve its parts, then simulate it and check what it actually did.</p>
    <div class="actions up d2">
     <a class="btn p" href="circuit-studio/">Explore Circuit Studio <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
     <a class="btn o" href="engineering-validation/">See validation</a>
    </div>
-   <p class="note up d3"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Ohmspire Beta · Free for all</p>
+   <p class="note up d3"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Ohmspire Beta · Free during beta</p>
   </div>
 
   <div class="win" id="featured-startup-waveform" aria-label="Featured buck converter example">
@@ -112,6 +112,7 @@
     <div><span>Startup peak, i(L1)</span><strong><span class="cu" data-v="2.33">2.33</span><small>A</small></strong></div>
    </div>
    <div class="spec num"><span><b>12 V</b> input</span><span><b>5 V</b> target</span><span><b>2 A</b> load</span><span><b>100 kHz</b> switching</span></div>
+   <details class="runinfo"><summary>Where these numbers come from</summary><dl><dt>Run</dt><dd>Design 1, corrected run, recorded earlier. It is not your circuit and it is not run again when you open this page.</dd><dt>Engine</dt><dd>ngspice 47</dd><dt>Run date, netlist and solver settings</dt><dd>Not published on this page.</dd><dt>What “Pass” means</dt><dd>The run met the benchmark’s original electrical limits. The individual limit values are not published here.</dd><dt>Limit</dt><dd>Simulation of an idealised switch. No hardware was tested.</dd></dl></details>
   </div>
  </div>
 </section>
@@ -176,7 +177,6 @@
    <button type="button" id="ask-go" class="ask-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
   </div>
   <p class="ask-note" id="ask-status" role="status"></p>
-  <p class="ask-note">Ask a question here, or tell Ohmspire what you’d like to build.</p>
   </div>
  </div>
 </section>
@@ -213,6 +213,7 @@
 <footer>
  <div class="wrap">
   <a class="brand" href="./" aria-label="Ohmspire AI home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8" fill="currentColor"/><path d="M6 18h5l4-9 4 12 3-5h3" fill="none" stroke="var(--mark)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ohmspire<i> AI</i></span></a>
+  <ul class="foot-links"><li><a href="./privacy/">Privacy</a></li><li><a href="./limitations/">Limitations</a></li><li><a href="./changelog/">Changelog</a></li><li><a href="./examples/">Examples</a></li><li><a href="./analysis-preview/">Analysis preview</a></li></ul>
  </div>
 </footer>
 </body></html>

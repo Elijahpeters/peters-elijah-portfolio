@@ -43,7 +43,7 @@ test('requests route only to existing examples, PCB is coming later, the rest is
 test('homepage offers conversation; Studio retains its offline fallback', () => {
   const home = readFileSync(join(process.cwd(), 'public/ohmspire/index.html'), 'utf8');
   const studio = readFileSync(join(process.cwd(), 'public/ohmspire/circuit-studio/index.html'), 'utf8');
-  assert.match(home, /Ask a question here/);
+  assert.match(home, /Electronics questions, or a circuit you want built/);
   assert.doesNotMatch(home, /assistant isn’t live yet/);
   assert.doesNotMatch(studio, /The AI assistant isn’t live yet/);
   assert.match(studio, /this chat matches keywords to circuits Ohmspire already has/);

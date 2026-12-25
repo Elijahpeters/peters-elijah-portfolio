@@ -871,7 +871,7 @@ if(app&&card&&runBtn){
  // the ticks, a colour for each waveform and a legend. A second axis on the right takes the other
  // unit when voltages and currents are shown together.
  const SVGNS=$('sim-chart').namespaceURI,ticksG=$('sim-ticks'),tracesG=$('sim-traces'),gridP=$('sim-grid'),axisP=$('sim-axis'),legend=$('sim-legend');
- const PALETTE=['#4f8cff','#ff7a45','#2fbf71','#d55fd9','#e0a800','#17b3c4','#e5484d','#8d7bff'];
+ const PALETTE=['#4f8cff','#e69f00','#22b08a','#d979ad','#e8d84a','#56b4e9','#e8602c','#b4a7ff'];
  const niceStep=(span,n)=>{const raw=Math.abs(span)/n||1,mag=10**Math.floor(Math.log10(raw));for(const m of [1,2,2.5,5,10])if(m*mag>=raw*0.999)return m*mag;return 10*mag;};
  const clean=v=>{const s=String(Number(v.toPrecision(6)));return s==='-0'?'0':s;};
  // Ticks over lo..hi; the range widens to whole steps so the trace never touches the frame.

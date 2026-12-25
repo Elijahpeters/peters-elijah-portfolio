@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const preview = join(root, 'public', 'ohmspire');
 const specs = join(root, 'tests', 'fixtures');
-const routes = ['', 'circuit-studio/', 'circuit-studio/editor/', 'engineering-validation/', 'about/', 'help/'];
+const routes = ['', 'circuit-studio/', 'circuit-studio/editor/', 'engineering-validation/', 'about/', 'help/', 'privacy/', 'limitations/', 'changelog/', 'examples/', 'analysis-preview/'];
 const documents = routes.map(route => route + 'index.html');
 const read = file => readFileSync(join(preview, file), 'utf8');
 const digest = path => createHash('sha256').update(readFileSync(join(preview, path))).digest('hex');
@@ -27,7 +27,7 @@ test('Preview manifest exactly covers all published Ohmspire bytes', () => {
   const expected = manifest('ohmspire-assets.sha256');
   const files = readdirSync(preview, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(preview.length + 1).split(sep).join('/')).sort();
-  assert.equal(expected.size, 52);
+  assert.equal(expected.size, 64);
   assert.deepEqual(files, [...expected.keys()].sort());
   for (const [path, hash] of expected) assert.equal(digest(path), hash, path);
 });
@@ -59,7 +59,7 @@ test('all four documents use only sibling Ohmspire routes and local assets', () 
 test('Ohmspire HTML and worker headers are scoped; only solver Worker can compile WASM', () => {
   const lines = readFileSync(join(root, 'public', '_headers'), 'utf8').trimEnd().split('\n').filter(line => !line.startsWith('#'));
   assert.deepEqual(lines, routes.flatMap(route => ['/ohmspire/' + route,
-    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self' https://formsubmit.co; worker-src 'self'" : "; font-src 'self'; connect-src 'self' https://formsubmit.co"),
+    '  Content-Security-Policy: ' + csp + (route === 'circuit-studio/' ? " blob:; font-src 'self'; connect-src 'self' https://formsubmit.co; worker-src 'self'" : route === 'analysis-preview/' ? " blob:; font-src 'self'; connect-src 'self' https://formsubmit.co" : "; font-src 'self'; connect-src 'self' https://formsubmit.co"),
     '  Referrer-Policy: no-referrer']).concat([
     '/ohmspire/assets/engine/series-worker.js',
     "  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'",
@@ -78,7 +78,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(html, /<meta name="referrer" content="no-referrer">/);
     assert.doesNotMatch(html, /<form\b|<iframe\b|<embed\b|<style\b|\son\w+=|\sstyle=|static\.cloudflareinsights|data-cf-beacon|google-analytics|gtag\b|plausible|umami/i);
     const scripts = [...html.matchAll(/<script\b([^>]+)>(.*?)<\/script>/gs)];
-    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 18 : path === 'index.html' ? 4 : 1);
+    assert.equal(scripts.length, path === 'circuit-studio/index.html' ? 21 : path === 'index.html' ? 4 : path === 'examples/index.html' || path === 'analysis-preview/index.html' ? 4 : 1);
     for (const [, attrs, body] of scripts) {
       assert.match(attrs, /src="(?:\.\/|(?:\.\.\/)+)assets\/(?:engine\/)?[a-z.-]+\.js"/);
       assert.equal(body, '');
@@ -86,7 +86,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
     assert.match(scripts[0][1], path === 'index.html' ? /src="\.\/assets\/engine\/assistant-client\.js"/ : path === 'circuit-studio/index.html' ? /src="\.\.\/assets\/engine\/chat-scroll\.js"/ : /src="(?:\.\/|(?:\.\.\/)+)assets\/ui\.js"/);
     assert.equal(scripts[0][2], '');
     // Only PCB Studio is still coming later; Studio and Help show no chips.
-    assert.equal((html.match(/data-upcoming>/g) ?? []).length, ['circuit-studio/index.html', 'help/index.html'].includes(path) ? 0 : 1);
+    assert.equal((html.match(/data-upcoming>/g) ?? []).length, ['', 'engineering-validation/', 'about/', 'circuit-studio/editor/'].some(r => path === r + 'index.html') ? 1 : 0);
     assert.doesNotMatch(html, /data-upcoming>\s*<(?:a|button)\b/i);
     // The one way to send anything is the feedback box, which posts only to this site.
     assert.match(html, /id="openF"/);
@@ -110,7 +110,7 @@ test('no indexing, tracking, inline script, embedded service or feedback collect
 test('approved landing and validation remain; the Studio advertises only the supported simulation', () => {
   const home = read('index.html');
   assert.match(home, /Imagine\.<br>Design\.<br><em>Simulate\.<\/em>/);
-  assert.match(home, /Ohmspire Beta · Free for all/);
+  assert.match(home, /Ohmspire Beta · Free during beta/);
   assert.match(home, /A circuit design workspace for engineering students and professionals\./);
   for (const path of documents) assert.doesNotMatch(read(path), /Simulated evidence, not hardware qualification|final-year/i, path);
   const css = read('assets/design.css');

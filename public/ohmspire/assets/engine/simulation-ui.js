@@ -138,6 +138,7 @@ globalThis.mountSeriesSimulation=({load,current,changed,verify,report=()=>{},vis
       job.deckHash=deckHash;job.profile=selected;
       worker.postMessage({graph,revision:checked.revision,runId:job.id,profileId:selected.id,deckHash});
       job.started=true;
+      status.textContent='Schematic checked. ngspice 47 is solving in this browser…';
     }catch(e){if(phase===job){
       clear();status.textContent=(visitor?'The simulation stopped: ':'Simulation blocked: ')+e.message;report(row,'failed');
     }}

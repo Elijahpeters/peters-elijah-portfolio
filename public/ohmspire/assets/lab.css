@@ -1,0 +1,70 @@
+/* Run record, drafts and next steps in Circuit Studio; uses the design tokens. */
+.lab{margin-top:14px;padding:16px 18px;border:1px solid var(--gline,var(--border));border-radius:28px;background:var(--glass,var(--surface));box-shadow:var(--shadow);min-width:0}
+.lab-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.lab-head h3{margin:0;font-size:18px}
+.lab-chip{font:600 12px/1.4 var(--sans);padding:5px 11px;border-radius:999px;border:1px solid var(--border);color:var(--sub)}
+.lab-chip[data-state=completed]{color:var(--good);background:var(--goodbg)}
+.lab-chip[data-state=stale],.lab-chip[data-state=failed],.lab-chip[data-state=startup_failed]{color:var(--hold);background:var(--holdbg)}
+.lab-note{font-size:13px;line-height:1.5;color:var(--sub);margin:8px 0}
+.lab-empty{font-size:14px;color:var(--sub);margin:8px 0;padding:12px 14px;border:1px dashed var(--border);border-radius:14px}
+.lab-section{border-top:1px solid var(--border);padding:4px 0;min-width:0}
+.lab summary{cursor:pointer;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center}
+.lab summary:focus-visible,.lab button:focus-visible,.lab pre:focus-visible,.lab input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.lab-code{max-height:260px;overflow:auto;background:var(--paper);border:1px solid var(--border);border-radius:14px;padding:12px;font:12px/1.55 var(--mono);white-space:pre;max-width:100%}
+.lab-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.lab-actions .button,.lab-inner>.button{min-height:40px}
+.lab-facts{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:4px 14px;font-size:13px;margin:10px 0}
+.lab-facts dt{color:var(--sub)}
+.lab-facts dd{margin:0;overflow-wrap:anywhere}
+.lab-scroll{overflow-x:auto;max-width:100%}
+.lab-table{width:100%;border-collapse:collapse;font-size:13px}
+.lab-table caption{text-align:left;color:var(--sub);padding:4px 0}
+.lab-table th,.lab-table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-weight:400}
+.lab-table thead th{font-weight:600}
+.lab-table tr.lab-on{background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.lab-pick{font:inherit;color:inherit;background:none;border:0;padding:4px 0;text-align:left;text-decoration:underline;cursor:pointer;min-height:28px}
+.lab-slider{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;margin:8px 0}
+.lab-slider input{flex:1;min-width:140px;min-height:32px}
+.lab-list{font-size:13px;line-height:1.6;padding-left:18px;margin:8px 0}
+.lab-draft,.lab-next{margin:8px 0;padding:10px 14px;border-radius:14px;border:1px solid var(--border);background:var(--paper);font-size:13px;line-height:1.5}
+.lab-draft p{margin:0}
+#schematic svg g.lab-hi{filter:drop-shadow(0 0 7px var(--hot)) drop-shadow(0 0 3px var(--hot))}
+.studio-app[data-view=simulator] .studio-right>.lab,.studio-app[data-view=schematic] .studio-right>.lab{display:block}
+@media(max-width:560px){.lab{padding:14px 12px;border-radius:22px}.lab-facts{grid-template-columns:1fr}.lab-facts dd{margin-bottom:6px}}
+/* Analysis sample preview and the text pages */
+.pv-banner{border:2px solid var(--bad);background:var(--badbg);color:var(--bad);border-radius:16px;padding:14px 18px;font-weight:600;line-height:1.5}
+.pv-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0;align-items:end}
+.pv-field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--sub);min-width:0}
+.pv-field input,.pv-field select{min-height:42px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--ink);padding:0 12px;font:inherit;font-size:15px;width:100%;box-sizing:border-box}
+#preview{padding:20px;border-radius:24px;border:1px solid var(--border);background:var(--surface);min-width:0}
+#preview h3{margin:18px 0 6px}
+.pv-flag{display:inline-block;margin:0 0 10px;padding:5px 12px;border-radius:999px;background:var(--badbg);color:var(--bad);font:700 12px/1.5 var(--sans);letter-spacing:.06em}
+.pv-chart{margin:8px 0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff}
+.pv-chart svg{display:block;width:100%;height:auto}
+.doc{max-width:760px;margin:0 auto 40px;line-height:1.65}
+.doc h2{font-size:22px;margin:30px 0 8px}
+.doc h3{font-size:17px;margin:20px 0 6px}
+.doc li{margin:4px 0}
+.doc .btn{display:inline-flex;align-items:center;min-height:42px}
+.case{border:1px solid var(--border);border-radius:20px;background:var(--surface);padding:18px 20px;margin:14px 0;min-width:0}
+.case pre{overflow:auto;background:var(--paper);border:1px solid var(--border);border-radius:12px;padding:12px;font:12px/1.55 var(--mono)}
+.foot-links{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0;list-style:none;font-size:14px}
+.foot-links a{color:var(--sub);display:inline-block;padding:6px 0}
+.studio-steps{display:flex;gap:6px;list-style:none;margin:8px 0;padding:0;font-size:12px;counter-reset:s;flex-wrap:wrap}
+.studio-steps li{counter-increment:s;padding:4px 10px;border:1px solid var(--border);border-radius:999px;color:var(--sub)}
+.studio-steps li:before{content:counter(s) ". "}
+.studio-steps li[aria-current=step]{border-color:var(--hot);color:var(--ink);font-weight:600}
+.studio-starts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--sub);margin:6px 0}
+.studio-starts button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--border);border-radius:999px;min-height:34px;padding:0 12px;cursor:pointer}
+.studio-starts button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.studio-more{font-size:13px;align-self:center}
+.studio-analysis{flex-basis:100%;font-size:13px;color:var(--sub);margin:4px 0 0}
+.studio-analysis a{color:inherit}
+.runinfo{margin:10px 0 0;font-size:13px;line-height:1.5}
+.runinfo summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+.runinfo dt{font-weight:600;margin-top:6px}
+.runinfo dd{margin:0}
+/* A dash pattern as well as a colour, so waveforms don't rely on colour alone. */
+.sim-traces polyline:nth-of-type(3n+1){stroke-dasharray:9 5}
+.sim-traces polyline:nth-of-type(3n+2){stroke-dasharray:2 5}
+.sim-traces polyline:nth-of-type(3n){stroke-dasharray:12 5 2 5}

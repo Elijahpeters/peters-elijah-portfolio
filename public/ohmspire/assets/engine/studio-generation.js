@@ -99,6 +99,22 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     const done=phase==='completed'?(total?(count?count+' of '+total+' waveforms chosen.':'Tick at least one waveform to export.'):'Waveform data is ready for this schematic.'):null;
     if(waveNotice)waveNotice.textContent=note??done??({running:'Simulation running…',failed:'No waveform was produced.',startup_failed:'No waveform was produced.'}[phase]??'Run Simulate to choose and export waveforms.');
   }
+  // A read-only record of the checked drawing and its latest run, for the run record panel.
+  // The netlist is the one the simulator hashes, so the page can prove they match.
+  function publish(){
+    let detail=null;
+    const row=admitted;
+    if(row&&!row.draft&&app.dataset.integrity==='valid'){
+      const graph=structuredClone(row.project.design_inputs);
+      const profile=globalThis.resolveStudioSimulation?.(graph);
+      const last=run?.row===row?run:null;
+      detail={revision:row.revision,graph,svg:row.svg,title:graph.title??row.example??'circuit',
+        deck:profile?.makeDeck()??null,probeDeck:profile?.makeProbeDeck?.()??null,probes:profile?.probes??null,
+        note:profile?.note??'',end:profile?.end??null,engineHash:profile?.engineHash??null,engineVersion:profile?.version??null,
+        phase:last?.phase??'not_run',provenance:last?.provenance??null,waveforms:last?.waveforms??null};
+    }
+    app.dispatchEvent(new CustomEvent('studio:record',{detail}));
+  }
   const checkedText='Schematic valid.';
   const sim=mountSeriesSimulation({
     visitor:true,
@@ -115,6 +131,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
       if(!row.status){}else if(phase==='failed'||phase==='startup_failed')row.status.textContent=message;
       else row.status.textContent=checkedText+(row.analysisNote?' '+row.analysisNote:'');
       app.dispatchEvent(new CustomEvent('studio:simulation-state',{detail:{phase,message}}));
+      publish();
     }
   });
   // Current flow dots, worked out from the finished run (current-flow.js).
@@ -166,6 +183,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     ++epoch;job?.abort();job=null;tuning?.abort();tuning=null;queued=null;admitted=null;run=null;updateWaveExport('not_run');
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:null}));
     app.dispatchEvent(new CustomEvent('studio:drawn',{detail:null}));
+    app.dispatchEvent(new CustomEvent('studio:record',{detail:null}));
     delete app.dataset.revision;delete app.dataset.integrity;resetSimulation();
     for(const dispose of stop)dispose();
     stop=[];
@@ -729,6 +747,7 @@ globalThis.createStudioGeneration = function createStudioGeneration(app) {
     app.dispatchEvent(new CustomEvent('studio:admitted',{detail:parts.length?{parts}:null}));
     const all=admitted?admitted.project.design_inputs.components.filter(p=>p.type!=='ground').map(p=>({ref:p.ref,type:p.type,value:p.value,pins:{...p.pins}})):null;
     app.dispatchEvent(new CustomEvent('studio:drawn',{detail:all?{parts:all,draft:admitted.draft?{problems:admitted.problems}:null,ground:admitted.project.design_inputs.components.some(p=>p.type==='ground')}:null}));
+    publish();
   }
   const tell=(phase,detail={})=>app.dispatchEvent(new CustomEvent('studio:retune',{detail:{phase,...detail}}));
   // Every change to a drawn circuit, from a live control or the editor, goes

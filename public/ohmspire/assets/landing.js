@@ -46,7 +46,6 @@ document.getElementById('closeS').addEventListener('click',()=>dlg.close());
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 for(const c of document.querySelectorAll('.card'))c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px')});
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-if(!still)for(const el of document.querySelectorAll('.cu')){const v=el.dataset.v,d=(v.split('.')[1]||'').length,n=parseFloat(v),t0=performance.now()+500;const step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/1100)),e=1-(1-k)**3;el.textContent=(n*e).toFixed(d);if(k<1)requestAnimationFrame(step);else el.textContent=v};el.textContent=(0).toFixed(d);requestAnimationFrame(step)}
 const ind=document.querySelector('.ind');
 function slide(b){ind.style.width=b.offsetWidth+'px';ind.style.transform=`translateX(${b.offsetLeft-4}px)`}
 const tw=document.getElementById('tw'),tc=document.getElementById('tc'),pw=document.getElementById('pw'),pc=document.getElementById('pc');
