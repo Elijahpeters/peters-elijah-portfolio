@@ -70,3 +70,13 @@
 .sim-traces polyline:nth-of-type(3n){stroke-dasharray:12 5 2 5}
 .studio-app .simrow{flex-wrap:wrap}
 .studio-app[data-layout=side] .studio-right>.lab{grid-column:1/-1;grid-row:5}
+.studio-app[data-layout=side] .studio-right>#run-record{grid-row:6}
+/* Analyses */
+#analysis .pv-field{margin-top:8px}
+#analysis .pv-form{margin:8px 0}
+#analysis .pv-form .pv-field{margin-top:0}
+#analysis .an-axis{grid-column:1/-1;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));margin:0}
+#analysis h4{margin:16px 0 4px;font-size:16px}
+#analysis .lab-next p{margin:0}
+#analysis button:disabled{opacity:.45;cursor:default}
+@media(max-width:700px){#analysis .an-axis{grid-template-columns:repeat(3,minmax(0,1fr))}#analysis .an-axis>.pv-field:first-child{grid-column:1/-1}}
