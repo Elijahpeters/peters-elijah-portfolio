@@ -13,16 +13,33 @@ const draftKey='ohmspire-draft-v1';
 let record=null,had=false,finishedAt=null,finishedRun=null,sequence=0;
 
 const panel=el('section',{class:'lab',id:'run-record','aria-labelledby':'lab-title'});
-right.append(panel);
-const title=el('h3',{id:'lab-title'},'Run record'),chip=el('span',{class:'lab-chip',role:'status'});
+// Analyses and the record use the full width under the chat and schematic.
+const wide=el('div',{class:'studio-wide'},panel);
+app.append(wide);
+// Shown when the plotted points are too far apart for the circuit (see coarseStep).
+const coarseBox=el('p',{class:'lab-warn',id:'sim-coarse',role:'status',hidden:true});
+$('sim-chart')?.before(coarseBox);
+function coarseText(){
+ const c=record?.graph&&globalThis.resolveStudioSimulation?.(record.graph)?.coarse;
+ if(!c)return '';
+ const fix=c.suggestedStop?' To check, set Run length to '+eng(c.suggestedStop,'s')+' under Edit simulation timing and run again.':' Treat sharp peaks and edges as unreliable.';
+ return 'Time step too coarse: points are '+eng(c.step,'s')+' apart, but '+c.refs.join(' with ')+(c.ringing?' can ring every ':' can change in about ')+eng(c.time,'s')+'. Peaks and edges may read much lower than they are.'+fix;
+}
+function renderCoarse(){
+ const text=record?coarseText():'';
+ coarseBox.textContent=text;coarseBox.hidden=!text;
+ warnRow.textContent=text;warnRow.hidden=!text;
+}
+const warnRow=el('p',{class:'lab-warn',hidden:true});
+const title=el('h3',{id:'lab-title'},'Transient run record'),chip=el('span',{class:'lab-chip',role:'status'});
 const intro=el('p',{class:'lab-note'});
 const body=el('div',{class:'lab-body'});
 panel.append(el('div',{class:'lab-head'},title,chip),intro,body);
 const section=(name,open)=>{const d=el('details',{class:'lab-section'},el('summary',{},name));d.open=!!open;const inner=el('div',{class:'lab-inner'});d.append(inner);return {d,inner};};
 const netlist=section('Exact netlist and provenance',true),models=section('Models used'),readings=section('Readings at a moment'),observed=section('What this run showed'),expected=section('Compare with the hand calculation',true),report=section('Lab report');
-body.append(netlist.d,models.d,readings.d,observed.d,expected.d,report.d);
+body.append(warnRow,netlist.d,models.d,readings.d,observed.d,expected.d,report.d);
 
-const phases={not_run:'Not run yet',running:'Running',completed:'Run complete',failed:'Run failed',startup_failed:'Simulator didn’t start'};
+const phases={not_run:'No transient run yet',running:'Running',completed:'Transient run complete',failed:'Transient run failed',startup_failed:'Simulator didn’t start'};
 function facts(rows){const dl=el('dl',{class:'lab-facts'});for(const [k,v] of rows)dl.append(el('dt',{},k),el('dd',{},v));return dl;}
 const hex=buffer=>[...new Uint8Array(buffer)].map(b=>b.toString(16).padStart(2,'0')).join('');
 const completed=()=>record?.phase==='completed'&&record.waveforms&&record.provenance?.circuit_revision===record.revision;
@@ -174,7 +191,7 @@ function reportHtml(){
   '<h1>'+e(record.title)+'</h1><p>Ohmspire lab report. Simulation only, not a hardware test. No pass or fail criterion was applied.</p>'+
   '<h2>Circuit</h2>'+record.svg+'<ul>'+rows.map(r=>'<li>'+e(r.ref+': '+r.value+'. '+modelNote(r).join('. '))+'</li>').join('')+'</ul>'+
   '<h2>Run identity</h2><ul>'+[['Engine',p.engine_version],['Engine SHA-256',p.engine_sha256],['Netlist SHA-256',p.deck_sha256],['Drawing revision',p.circuit_revision],['Run number',p.run_id],['Samples',p.sample_count],['Finished',finishedAt??'not recorded']].map(([k,v])=>'<li>'+e(k+': '+v)+'</li>').join('')+'</ul>'+
-  '<h2>Assumptions</h2><p>'+e(record.note||'None listed.')+'</p>'+
+  '<h2>Assumptions</h2><p>'+e(record.note||'None listed.')+'</p>'+(coarseText()?'<h2>Resolution warning</h2><p>'+e(coarseText())+'</p>':'')+
   '<h2>Exact netlist</h2><pre>'+e(record.deck)+'</pre>'+(record.probeDeck&&record.probeDeck!==record.deck?'<h2>Netlist used to record part signals</h2><pre>'+e(record.probeDeck)+'</pre>':'')+
   '<h2>Observed from the samples</h2><ul>'+observedRows().map(r=>'<li>'+e(describe(r))+'</li>').join('')+'</ul><p>These are not qualified measurements and carry no uncertainty figure.</p>'+
   '<h2>Raw samples (CSV)</h2><pre>'+e(csv)+'</pre><h2>Scope</h2><p>Heat, board layout, wiring parasitics, part tolerance and physical behaviour were not tested.</p></body></html>';
@@ -191,7 +208,8 @@ function render(){
  chip.dataset.state=empty?(had?'stale':'empty'):record.phase;
  chip.textContent=empty?(had?'Out of date':'Empty'):phases[record.phase]??record.phase;
  intro.textContent=empty?(had?'The circuit changed, so the earlier netlist, readings and report were removed. They come back after the new drawing passes its check.':'Approve a circuit and its netlist, models and run details appear here.'):'For the circuit on screen only. Any edit removes it, even if you change the value back.';
- if(empty){picked=null;return;}
+ if(empty){picked=null;renderCoarse();return;}
+ renderCoarse();
  renderNetlist();renderModels();renderReadings();renderObserved();renderExpected();renderReport();
 }
 app.addEventListener('studio:record',({detail})=>{

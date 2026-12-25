@@ -7,7 +7,7 @@ const sourceHashes=Object.freeze({
  'fixture-policy.js':'f94fc63d13c2a129db678c59a79e106f6ada8c0aaf23c1d47a022d9d7cc3488b',
  'graph-admission.js':'cd7d3c7ef5ab7fb867569ad8e13739380c33c44c39bfb0061acd508835b4e4bc',
  'series-rl.js':'d7c3396eda80d260aa6927d9a2a3fabc9d581ea79866c93b0aacb1173529b1aa',
- 'simulation-profile.js':'a640f2729ddc3edf6e972f2b26327a6ef91c005447f1cbd5343a5a81c0145295',
+ 'simulation-profile.js':'2c760b2bdde5f97c21199e985e0869a05f004f18f7658c1bd6698d93bf04c321',
  'ngspice.js':'c9a45398f234221faceee598bacbf411df0ad1e0fdbc38ca224ab151bbb25cf8',
  'ngspice.wasm':'82a58eb5fc62c021bb5195ccde95ef0bdd4adc25923dc99e7aafbc67e909e018'
 });

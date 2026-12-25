@@ -329,6 +329,39 @@ function probeControl(set,file,primary){
   return {before:lines,after,names};
 }
 const genericId='checked-graph-transient-v1';
+// Resolution check: are the plotted points close enough together to show the
+// quickest change the parts can make? Time constants are estimated from the
+// resistors beside each capacitor and inductor, so this is a warning, not proof.
+// A sine on its own changes slowly, so only step-like circuits are checked.
+function coarseStep(parts,pulses,switchTimes,dcOnly,step){
+  if(!pulses.length&&!switchTimes.length&&!dcOnly)return null;
+  const of=(...t)=>parts.filter(x=>t.includes(x.t));
+  const fixed=new Set(['0',...of('vdc','pulse','vac').filter(x=>x.r.pins.N==='0').map(x=>x.r.pins.P)]);
+  const free=x=>Object.values(x.r.pins).filter(n=>!fixed.has(n));
+  const beside=x=>of('resistor').filter(r=>Object.values(r.r.pins).some(n=>n!=='0'&&Object.values(x.r.pins).includes(n)));
+  let worst=null;
+  const consider=(limit,time,refs,ringing)=>{if(limit>0&&(!worst||limit<worst.limit))worst={limit,time,refs,ringing};};
+  for(const l of of('inductor')){
+    // L/R only where no capacitor shares the joint: a capacitor there holds the
+    // voltage, so a converter's output resistor does not set the pace.
+    const held=new Set(of('capacitor','ecap').flatMap(free));
+    const near=of('resistor').filter(r=>Object.values(r.r.pins).some(n=>n!=='0'&&!held.has(n)&&Object.values(l.r.pins).includes(n)));
+    if(near.length){const r=near.reduce((a,b)=>b.amount>a.amount?b:a),tau=l.amount/r.amount;consider(tau/5,tau,[l.r.ref,r.r.ref],false);}
+    for(const c of of('capacitor','ecap'))if(free(l).some(n=>free(c).includes(n))){const period=2*Math.PI*Math.sqrt(l.amount*c.amount);consider(period/10,period,[l.r.ref,c.r.ref],true);}
+  }
+  for(const c of of('capacitor','ecap')){
+    const near=beside(c);
+    if(free(c).length&&near.length){const r=near.reduce((a,b)=>b.amount<a.amount?b:a),tau=c.amount*r.amount;consider(tau/5,tau,[c.r.ref,r.r.ref],false);}
+  }
+  if(!worst||step<=worst.limit*1.001)return null;
+  // A set run length is plotted in 1000 steps: suggest one that resolves the
+  // change and still reaches every timed source and switch.
+  const latest=Math.max(0,...switchTimes,...pulses.map(({r})=>(r.pulseDelayUs??1000)/1e6));
+  const max=worst.limit*1000,mag=10**Math.floor(Math.log10(max));
+  const nice=[5,2,1].map(m=>m*mag).find(v=>v<=max*1.001);
+  const suggestedStop=nice>latest*1.2&&nice>=20e-6&&nice<=5?nice:null;
+  return Object.freeze({step,time:worst.time,refs:worst.refs,ringing:worst.ringing,suggestedStop});
+}
 // Preserve the existing default of 20 input cycles for the conventional
 // explicitly timed bridge. This selects an observation window, not admission.
 function conventionalBridge(graph){
@@ -568,6 +601,7 @@ function compileGeneric(graph,reject){
   // the last grid point cannot put it beyond tstop and drop a whole sample.
   const outputIntervals=Math.ceil(end/tstep-1e-9);
   const outputStep=(end/outputIntervals*(1-4e-13)).toExponential(16);
+  const coarse=coarseStep(parts,pulses,switchTimes,dcOnly,end/outputIntervals);
   const chosen=['and','or','nand','nor','xor','not','schmitt'].flatMap(byType)[0]??byType('motor')[0]??['opamp','lm358','tl072'].flatMap(byType)[0]??byType('npn')[0]??half[0];
   if(['opamp','lm358','tl072'].includes(chosen?.t)){observation='v('+node(chosen.r.pins.OUT)+')';quantity='Op-amp output';}
   else if(chosen?.t==='motor'){observation='i(v.x'+chosen.r.ref+'.vsense)';quantity='Armature current';unit='A';}
@@ -769,7 +803,7 @@ function compileGeneric(graph,reject){
   const vector='observed';
   const control=probeControl(probes,'/waveforms.dat',observation);
   const fast=end<2e-3;
-  return {id:genericId,vector,vectors:control.names,probes,end,note,
+  return {id:genericId,vector,vectors:control.names,probes,end,note,coarse,
     view:{quantity,unit,timeUnit:fast?'µs':'ms',timeScale:fast?1e6:1000,valueScale:1,end},
     deck:lines.concat([...models.values()].flat(),[
       (half.length?'.options method=trap':'.options method=gear'),'.control','set wr_singlescale','set wr_vecnames','option numdgt=16',
@@ -858,7 +892,7 @@ globalThis.resolveStudioSimulation=(graph,explain=()=>{})=>{
   const deck=()=>analysis.deck??makeDeck(graph);
   const probe=analysis.probes?null:referenceProbe(graph,deck());
   return Object.freeze({id:analysis.id,vector:analysis.vector,vectors:analysis.vectors??[analysis.vector],end:analysis.end,version,engineHash,hash,note:analysis.note,view:analysis.view,
-    probes:analysis.probes??probe?.set??null,probeVectors:analysis.probes?analysis.vectors.slice(1):probe?.names??null,
+    coarse:analysis.coarse??null,probes:analysis.probes??probe?.set??null,probeVectors:analysis.probes?analysis.vectors.slice(1):probe?.names??null,
     makeDeck:deck,makeProbeDeck:probe?()=>probe.deck:null});
 };
 globalThis.studioSimulationDisplay=profileId=>profileId===bridgeId?

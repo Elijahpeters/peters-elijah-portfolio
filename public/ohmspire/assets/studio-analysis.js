@@ -9,7 +9,7 @@ if(app&&right&&L){
 const {eng,el,download,chart,chartExports}=L;
 const panel=el('section',{class:'lab',id:'analysis','aria-labelledby':'an-title'});
 const record=document.getElementById('run-record');
-if(record)right.insertBefore(panel,record);else right.append(panel);
+if(record)record.before(panel);else app.append(panel);
 
 const chip=el('span',{class:'lab-chip',role:'status'});
 const intro=el('p',{class:'lab-note'},'Runs ngspice 47 in this browser on the checked circuit above. Check the settings, approve them, then run. Results are descriptive, not a pass or fail.');
@@ -149,7 +149,7 @@ const advice=[
 const explain=error=>{const text=String(error?.message??error),hit=advice.find(([re])=>re.test(text));return text+(/[.!?]$/.test(text)?'':'.')+(hit?' '+hit[1]:'');};
 
 // ---- state ----
-const names={empty:'Needs a circuit',stale:'Ready',planning:'Checking',review:'Check the settings',approved:'Approved',running:'Running',completed:'Run complete',failed:'Failed'};
+const names={empty:'Needs a circuit',stale:'Ready',planning:'Checking',review:'Check the settings',approved:'Approved',running:'Running',completed:'Analysis complete',failed:'Failed'};
 function paintState(){
  const why=drawing?unsupported(picker.value):null;
  const state=!drawing?'empty':phase;
@@ -251,7 +251,7 @@ run.addEventListener('click',async()=>{
    if(gains.length)derived=await api.describeAC({referenceGainDb:Math.max(...gains)}).catch(()=>null);
    if(mine!==token)return;
   }
-  busy=false;shown={envelope,derived};renderResult();message.textContent='Run '+envelope.runId+' finished and passed its checks.';
+  busy=false;shown={envelope,derived};renderResult();message.textContent='Analysis run '+envelope.runId+' finished and passed its checks.';
  }catch(e){if(mine!==token)return;busy=false;clearResult('No result.');message.textContent=explain(e);}
  paintState();
 });

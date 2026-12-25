@@ -1,0 +1,23 @@
+* Ohmspire generated from validated circuit graph
+.options method=gear reltol=1e-4 abstol=1e-8
+.model S1_MODEL SW(Ron=0.02 Roff=1000000 Vt=2.5 Vh=0.1)
+.model D1_MODEL D(Is=1e-09 N=1.2 Rs=0.03 Cjo=1e-10 Vj=0.7 M=0.33 Tt=3e-08)
+V1 vin 0 DC 12
+S1 vin sw pwm 0 S1_MODEL
+D1 0 sw D1_MODEL
+RL1_DCR sw n_l1_dcr 0.045
+L1 n_l1_dcr vout 5.6e-05
+RC1_ESR vout n_c1_esr 0.025
+C1 n_c1_esr 0 4.7e-05
+RLOAD vout 0 2.5
+VPWM pwm 0 PULSE(0 5 0 3e-08 3e-08 4.58201892744e-06 1e-05)
+.control
+set noaskquit
+set wr_singlescale
+set wr_vecnames
+option numdgt=16
+tran 1e-07 0.006 0 1e-07
+wrdata waveforms.dat v(vout) i(l1) v(sw) i(v1) v(vin)
+quit
+.endc
+.end

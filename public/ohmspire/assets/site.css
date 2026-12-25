@@ -180,3 +180,4 @@ dialog#feedback::backdrop{background:color-mix(in srgb,#070f27 40%,transparent);
 .fb-status[data-state=ok]{color:var(--good)}
 .fb-status[data-state=err]{color:var(--bad)}
 @media(max-width:420px){.fb span{display:none}.fb{width:48px;padding:0;justify-content:center}}
+.table-wrap.all{display:block;margin:12px 0}.table-wrap.all td code{font-size:12px;color:var(--sub)}

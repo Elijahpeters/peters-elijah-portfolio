@@ -29,7 +29,16 @@
 .lab-draft,.lab-next{margin:8px 0;padding:10px 14px;border-radius:14px;border:1px solid var(--border);background:var(--paper);font-size:13px;line-height:1.5}
 .lab-draft p{margin:0}
 #schematic svg g.lab-hi{filter:drop-shadow(0 0 7px var(--hot)) drop-shadow(0 0 3px var(--hot))}
-.studio-app[data-view=simulator] .studio-right>.lab,.studio-app[data-view=schematic] .studio-right>.lab{display:block}
+.studio-wide{grid-column:1/-1;min-width:0}
+@media(max-width:719px){.studio-app[data-view=chat] .studio-wide{display:none}}
+/* The chat stays beside the schematic and simulator instead of leaving its column empty. */
+@media(min-width:720px){.studio-app>.studio-left{align-self:stretch}.studio-app>.studio-left>.studio-ask{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;scrollbar-width:thin}}
+@media(min-width:1000px){
+ #analysis .an-view:has(>.pv-chart~.pv-chart){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+ #analysis .an-view:has(>.pv-chart~.pv-chart)>*{grid-column:1/-1;min-width:0}
+ #analysis .an-view:has(>.pv-chart~.pv-chart)>.pv-chart{grid-column:auto}
+}
+.lab-warn{margin:8px 0;padding:10px 14px;border-radius:14px;border:1px solid currentColor;color:var(--hold);background:var(--holdbg);font-size:13px;line-height:1.5}
 @media(max-width:560px){.lab{padding:14px 12px;border-radius:22px}.lab-facts{grid-template-columns:1fr}.lab-facts dd{margin-bottom:6px}}
 /* Analysis sample preview and the text pages */
 .pv-banner{border:2px solid var(--bad);background:var(--badbg);color:var(--bad);border-radius:16px;padding:14px 18px;font-weight:600;line-height:1.5}
@@ -39,8 +48,18 @@
 #preview{padding:20px;border-radius:24px;border:1px solid var(--border);background:var(--surface);min-width:0}
 #preview h3{margin:18px 0 6px}
 .pv-flag{display:inline-block;margin:0 0 10px;padding:5px 12px;border-radius:999px;background:var(--badbg);color:var(--bad);font:700 12px/1.5 var(--sans);letter-spacing:.06em}
-.pv-chart{margin:8px 0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff}
-.pv-chart svg{display:block;width:100%;height:auto}
+.pv-chart{margin:8px 0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--surface);--c0:light-dark(#0052b4,#62b0ff);--c1:light-dark(#b35900,#ffb454);--c2:light-dark(#00795c,#3fd0a5);--c3:light-dark(#8a2d6b,#e595d0)}
+.pv-chart svg{display:block;width:100%;height:auto;max-height:460px}
+/* On screen the charts follow the theme. These rules don't travel with the SVG, so exports stay light. */
+.pv-chart svg .c-bg{fill:var(--surface)}
+.pv-chart svg .c-ink{fill:var(--ink)}
+.pv-chart svg .c-sub{fill:var(--sub)}
+.pv-chart svg .c-grid{stroke:var(--border)}
+.pv-chart svg .c-cursor{stroke:var(--ink)}
+.pv-chart svg .c-mark{fill:var(--bad)}
+.pv-chart svg .c-dot{fill:var(--surface);stroke:var(--bad)}
+.pv-chart svg .c-s0{stroke:var(--c0)}.pv-chart svg .c-s1{stroke:var(--c1)}.pv-chart svg .c-s2{stroke:var(--c2)}.pv-chart svg .c-s3{stroke:var(--c3)}
+.pv-chart svg rect.c-s0{stroke:none;fill:var(--c0)}
 .doc{max-width:760px;margin:0 auto 40px;line-height:1.65}
 .doc h2{font-size:22px;margin:30px 0 8px}
 .doc h3{font-size:17px;margin:20px 0 6px}
@@ -69,8 +88,6 @@
 .sim-traces polyline:nth-of-type(3n+2){stroke-dasharray:2 5}
 .sim-traces polyline:nth-of-type(3n){stroke-dasharray:12 5 2 5}
 .studio-app .simrow{flex-wrap:wrap}
-.studio-app[data-layout=side] .studio-right>.lab{grid-column:1/-1;grid-row:5}
-.studio-app[data-layout=side] .studio-right>#run-record{grid-row:6}
 /* Analyses */
 #analysis .pv-field{margin-top:8px}
 #analysis .pv-form{margin:8px 0}
